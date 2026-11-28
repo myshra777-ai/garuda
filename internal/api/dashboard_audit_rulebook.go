@@ -151,7 +151,7 @@ func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, wor
 		  FROM entities e
 		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
 		 WHERE e.workspace_id = $1
-		   AND e.kind NOT IN ('external', 'package', 'file')
+		   AND e.kind NOT IN ('external', 'package', 'file')`+store.NotGeneratedSQL("e")+`
 		 GROUP BY e.id, e.package_path, e.package, e.name, e.kind, e.file_path
 		 ORDER BY callers_count DESC, e.name ASC
 		 LIMIT 8

@@ -940,7 +940,7 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		FROM entities e
 		JOIN claims c ON c.to_entity_id = e.id
 		LEFT JOIN repositories r ON r.id = e.repository_id
-		WHERE e.workspace_id = $1 AND e.kind != 'external'
+		WHERE e.workspace_id = $1 AND e.kind != 'external'`+store.NotGeneratedSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package, r.name
 		ORDER BY callers DESC
 		LIMIT 5

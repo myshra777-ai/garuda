@@ -1202,7 +1202,7 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 			       (SELECT COUNT(*)::int FROM claims c2 WHERE c2.from_entity_id = e.id AND c2.workspace_id = e.workspace_id) AS outbound
 			FROM entities e
 			WHERE e.workspace_id = $1
-			  AND e.kind NOT IN ('external', 'package', 'file', 'module')
+			  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.NotGeneratedSQL("e")+`
 			ORDER BY inbound DESC, outbound DESC, e.name ASC
 			LIMIT 15
 		`, workspaceID)

@@ -94,6 +94,20 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	stats := &HealthStats{TotalClaims: len(claims)}
 
 	for _, c := range claims {
+		if c.Subject == SubjectAnyCode {
+			status, reason, offender := e.evaluateAnyCodeRule(ctx, tenantID, workspaceID, c)
+			switch status {
+			case StatusSupported:
+				stats.Supported++
+			case StatusContradicted:
+				stats.Contradicted++
+			default:
+				stats.Unverified++
+			}
+			e.updateClaim(ctx, c.ID, offender, status, reason)
+			continue
+		}
+
 		status := StatusUnverified
 		var reason string
 
@@ -284,4 +298,103 @@ func (e *Evaluator) updateClaim(ctx context.Context, id uuid.UUID, entityID *uui
 		SET status = $1, contradiction_reason = $2, matched_entity_id = $3, updated_at = NOW() 
 		WHERE id = $4
 	`, string(status), reason, entityID, id)
+}
+
+// testPathFilter excludes test code: rules such as "never use panic in
+// non-test code" are about production code.
+const testPathFilter = `
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%_test.go'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%/tests/%'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%/test/%'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%/test\_%'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%.test.%'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%.spec.%'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%fixture%'
+	AND COALESCE(ef.file_path, '') NOT ILIKE '%/testdata/%'
+`
+
+// evaluateAnyCodeRule checks a rule that applies to all production code, such
+// as "Do not call `slog.Default()`" (subject "*", MUST_NOT CALLS slog.Default).
+//
+// The object may be qualified ("slog.Default", "session.commit"); the part
+// before the last dot is matched against the target's package path suffix or
+// receiver type, so "slog.Default" matches log/slog.Default and
+// "session.commit" matches AsyncSession.commit.
+//
+// A target that is not in the call graph at all is UNVERIFIED, not SUPPORTED:
+// built-ins such as panic, and calls through interfaces or variables, may not
+// be recorded, so absence proves nothing.
+func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspaceID uuid.UUID, c ClaimIR) (VerificationStatus, string, *uuid.UUID) {
+	predUpper := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
+	if c.Modality != ModalityMustNot || (predUpper != "CALLS" && predUpper != "IMPORTS") {
+		return StatusUnverified, "UNSUPPORTED_RULE_SHAPE: only 'no code may call/import X' rules are checked for all code", nil
+	}
+	name, qualifier := c.Object, ""
+	if dot := strings.LastIndex(c.Object, "."); dot > 0 {
+		qualifier, name = c.Object[:dot], c.Object[dot+1:]
+	}
+
+	var targets int
+	_ = e.pool.QueryRow(ctx, `
+		SELECT COUNT(*)::int FROM entities et
+		WHERE et.tenant_id = $1 AND et.workspace_id = $2
+		  AND et.name = $3
+		  AND ($4 = '' OR et.package = $4 OR et.package ILIKE '%/' || $4
+		       OR COALESCE(et.package_path, '') ILIKE '%' || $4
+		       OR COALESCE(et.receiver_type, '') ILIKE '%' || $4)
+	`, tenantID, workspaceID, name, qualifier).Scan(&targets)
+	if targets == 0 {
+		return StatusUnverified, fmt.Sprintf("NOT_IN_CALL_GRAPH: '%s' is not in the indexed call graph (built-ins and calls through interfaces or variables may not be recorded), so this rule could not be checked", c.Object), nil
+	}
+
+	rows, err := e.pool.Query(ctx, `
+		SELECT ef.id, ef.name, COALESCE(ef.package, ''), COALESCE(ef.file_path, ''), COALESCE(ef.line_start, 0)
+		FROM claims cl
+		JOIN entities ef ON ef.id = cl.from_entity_id
+		JOIN entities et ON et.id = cl.to_entity_id
+		WHERE cl.workspace_id = $2 AND ef.tenant_id = $1
+		  AND cl.claim_type IN ('CALLS', 'IMPORTS', 'REFERENCES')
+		  AND ef.kind != 'external'
+		  AND NOT COALESCE(ef.is_generated, false)
+		  AND et.name = $3
+		  AND ($4 = '' OR et.package = $4 OR et.package ILIKE '%/' || $4
+		       OR COALESCE(et.package_path, '') ILIKE '%' || $4
+		       OR COALESCE(et.receiver_type, '') ILIKE '%' || $4)
+	`+testPathFilter+`
+		ORDER BY ef.file_path, ef.line_start
+		LIMIT 50
+	`, tenantID, workspaceID, name, qualifier)
+	if err != nil {
+		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
+	}
+	defer rows.Close()
+
+	var first *uuid.UUID
+	var examples []string
+	count := 0
+	for rows.Next() {
+		var id uuid.UUID
+		var fn, pkg, file string
+		var line int
+		if rows.Scan(&id, &fn, &pkg, &file, &line) != nil {
+			continue
+		}
+		count++
+		if first == nil {
+			idCopy := id
+			first = &idCopy
+		}
+		if len(examples) < 3 {
+			examples = append(examples, fmt.Sprintf("%s (%s:%d)", fn, file, line))
+		}
+	}
+	if count == 0 {
+		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
+	}
+	more := ""
+	if count == 50 {
+		more = " or more"
+	}
+	return StatusContradicted, fmt.Sprintf("ARCHITECTURE CONTRADICTION: %d%s production call site(s) of '%s', for example %s",
+		count, more, c.Object, strings.Join(examples, "; ")), first
 }

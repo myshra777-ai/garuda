@@ -6,6 +6,7 @@ package markdown
 import (
 	"bufio"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -59,7 +60,24 @@ func compileModals(modals ...string) []modalBoundary {
 	return out
 }
 
-// ParseADR parses an Architecture Decision Record into structured claims.
+// ParseADR parses an Architecture Decision Record, design spec or AI agent
+// instruction file (AGENTS.md, CLAUDE.md, .cursorrules, ...) into claims.
+//
+// A Markdown list item or paragraph often wraps over several lines, so lines
+// are first joined into logical items, then split into sentences; a rule's
+// modal verb and the code names it mentions are only paired within one
+// sentence.
+//
+// Claims come from four shapes:
+//   - "`A` must call `B`" / "`A` must not import `B`": a calling verb between
+//     two code names. Two names without such a verb are not a call rule.
+//   - "Do not call `X`" / "Never use `X`": a prohibition with no subject,
+//     recorded with Subject "*" (any production code).
+//   - "`A` must be idempotent".
+//   - Plain-English rules ("The HTTP server MUST use the chi router") in
+//     normative ADR sections. Agent instruction files skip this shape: their
+//     prose is guidance for an assistant, and turning it into subject/verb/
+//     object triples produced claims no code could ever match.
 func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledge.ClaimIR, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -67,6 +85,7 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 	}
 	defer file.Close()
 
+	agentFile := isAgentInstructionFile(filePath)
 	var claims []knowledge.ClaimIR
 	scanner := bufio.NewScanner(file)
 	// Increase buffer for long lines
@@ -78,18 +97,32 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 	lineNumber := 0
 	inCodeBlock := false
 
+	// The logical item being assembled from one or more source lines.
+	var item strings.Builder
+	itemStart, itemEnd := 0, 0
+	itemSection := currentSection
+	flush := func() {
+		if item.Len() > 0 {
+			claims = append(claims, claimsFromItem(tenantID, workspace, filePath, docTitle, itemSection,
+				itemStart, itemEnd, item.String(), agentFile)...)
+		}
+		item.Reset()
+	}
+
 	for scanner.Scan() {
 		lineNumber++
 		rawLine := scanner.Text()
 		line := strings.TrimSpace(rawLine)
 
-		// Skip empty lines
+		// A blank line ends the current item.
 		if line == "" {
+			flush()
 			continue
 		}
 
 		// Toggle code block state
 		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			flush()
 			inCodeBlock = !inCodeBlock
 			continue
 		}
@@ -99,6 +132,7 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 
 		// Track Markdown sections
 		if matches := headerRegex.FindStringSubmatch(line); len(matches) == 3 {
+			flush()
 			level := len(matches[1])
 			text := strings.TrimSpace(matches[2])
 			if level == 1 && !docTitleSet {
@@ -109,82 +143,92 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 			continue
 		}
 
-		// Only parse sections likely to assert normative invariants
-		if !isNormativeSection(currentSection) {
+		// Skip blockquotes, tables and HTML lines; they end the current item.
+		if strings.HasPrefix(line, ">") || strings.HasPrefix(line, "|") || strings.HasPrefix(line, "<") {
+			flush()
 			continue
 		}
 
-		// Strip bullet prefix if present
-		content := stripBulletPrefix(line)
-		if content == "" {
-			continue
-		}
-
-		// Skip blockquotes and meta-lines
+		// A new bullet or numbered item starts a new logical item; any other
+		// line continues the current one.
+		content, isItemStart := stripListMarker(line)
 		if strings.HasPrefix(content, ">") || strings.HasPrefix(content, "|") {
+			flush()
+			continue
+		}
+		if isItemStart || item.Len() == 0 {
+			flush()
+			itemStart = lineNumber
+			itemSection = currentSection
+		} else {
+			item.WriteByte(' ')
+		}
+		item.WriteString(content)
+		itemEnd = lineNumber
+	}
+	flush()
+
+	return claims, scanner.Err()
+}
+
+// claimsFromItem extracts claims from one logical item (a joined list item or
+// paragraph).
+func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section string,
+	lineStart, lineEnd int, text string, agentFile bool) []knowledge.ClaimIR {
+
+	if isNonNormativeSection(section) {
+		return nil
+	}
+	normative := agentFile || isNormativeSection(section)
+
+	var out []knowledge.ClaimIR
+	add := func(subj string, mod knowledge.Modality, pred knowledge.Predicate, obj string,
+		prov knowledge.ProvenanceClass, conf float64, raw string) {
+		c := newClaim(tenantID, workspace, filePath, docTitle, section, lineStart, raw, subj, mod, pred, obj, prov, conf)
+		c.LineEnd = lineEnd
+		out = append(out, c)
+	}
+
+	for _, sentence := range splitSentences(stripEmphasis(text)) {
+		// "Do not call `X`", "Never use `X` in non-test code": any code.
+		if pred, objs := subjectlessProhibition(sentence); len(objs) > 0 {
+			for _, obj := range objs {
+				add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, pred, obj,
+					knowledge.ProvenanceExtracted, 0.90, sentence)
+			}
 			continue
 		}
 
-		// Detect modality
-		modality := detectModality(content)
+		modality := detectModality(sentence)
 		if modality == "" {
 			continue
 		}
+		symbols := codeIdentifiers(sentence)
 
-		// Extract backticked symbols
-		symbols := backtickRegex.FindAllStringSubmatch(content, -1)
-		hasIdempotency := idempotentWord.MatchString(content)
-
-		// -------------------------------------------------------------
-		// Scenario A: Two or more backticked symbols
-		// Example: "`RefundHandler` must call `PaymentGateway`"
-		// -------------------------------------------------------------
+		// "`A` must call `B`": only with a calling verb between the names.
 		if len(symbols) >= 2 {
-			subj := symbols[0][1]
-			obj := symbols[1][1]
-			pred := knowledge.PredicateCalls
-			if modality == knowledge.ModalityMustNot {
-				pred = knowledge.PredicateCalls
+			if pred, ok := callPredicateBetween(sentence, symbols[0], symbols[1]); ok {
+				add(symbols[0].name, modality, pred, symbols[1].name,
+					knowledge.ProvenanceExtracted, 0.95, sentence)
 			}
-			claims = append(claims, newClaim(
-				tenantID, workspace, filePath, docTitle, currentSection,
-				lineNumber, line, subj, modality, pred, obj,
-				knowledge.ProvenanceExtracted, 0.95,
-			))
 			continue
 		}
 
-		// -------------------------------------------------------------
-		// Scenario B: Single backticked symbol + idempotency keyword
-		// Example: "`RefundHandler` must be idempotent"
-		// -------------------------------------------------------------
-		if len(symbols) == 1 && hasIdempotency {
-			claims = append(claims, newClaim(
-				tenantID, workspace, filePath, docTitle, currentSection,
-				lineNumber, line, symbols[0][1], modality,
-				knowledge.PredicateIdempotent, "IdempotencyKey",
-				knowledge.ProvenanceExtracted, 0.90,
-			))
+		// "`A` must be idempotent".
+		if len(symbols) == 1 && idempotentWord.MatchString(sentence) {
+			add(symbols[0].name, modality, knowledge.PredicateIdempotent, "IdempotencyKey",
+				knowledge.ProvenanceExtracted, 0.90, sentence)
 			continue
 		}
 
-		// -------------------------------------------------------------
-		// Scenario C: Natural language normative statement
-		// Example: "The HTTP server MUST use the chi router."
-		// -------------------------------------------------------------
-		if len(symbols) == 0 {
-			subj, pred, obj := extractNaturalLanguageClaim(content, modality)
-			if subj != "" && obj != "" {
-				claims = append(claims, newClaim(
-					tenantID, workspace, filePath, docTitle, currentSection,
-					lineNumber, line, subj, modality, pred, obj,
-					knowledge.ProvenanceInferred, 0.75,
-				))
+		// Plain-English rule, ADR normative sections only.
+		if len(symbols) == 0 && normative && !agentFile && !strings.Contains(sentence, "`") {
+			if subj, pred, obj := extractNaturalLanguageClaim(sentence, modality); subj != "" && obj != "" {
+				add(subj, modality, pred, obj, knowledge.ProvenanceInferred, 0.75, sentence)
 			}
 		}
 	}
-
-	return claims, scanner.Err()
+	return out
 }
 
 // newClaim builds a ClaimIR with consistent defaults.
@@ -408,4 +452,162 @@ func ParseADRPublic(contentPath, sourcePath string, tenantID uuid.UUID, workspac
 		claims[i].DocumentPath = sourcePath
 	}
 	return claims, nil
+}
+
+var (
+	listMarkerRegex = regexp.MustCompile(`^(?:[-*+•]|\d{1,3}[.)])\s+`)
+	// identifierRegex accepts code names such as RefundHandler,
+	// slog.Default, context.Background() or session.commit().
+	identifierRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?$`)
+	// callVerbRegex is a verb that makes "A ... B" a call/dependency rule.
+	callVerbRegex = regexp.MustCompile(`(?i)\b(calls?|invokes?|uses?|imports?|depends? on|go(?:es)? through|routes? through|accesse?s?)\b`)
+	// prohibitionRegex is a sentence that forbids something without naming
+	// who: "Do not call", "Never use", "Avoid importing", "don't fall back to".
+	prohibitionRegex = regexp.MustCompile(`(?i)^(?:[a-z]+:\s*)?(?:do not|don't|never|avoid|must not)\s+(call(?:ing)?|us(?:e|ing)|introduc(?:e|ing)|invok(?:e|ing)|import(?:ing)?|fall(?:ing)? back to|rely(?:ing)? on|depend(?:ing)? on)\b`)
+	// conditionalTailRegex marks a prohibition that applies only in some
+	// situation ("... before X", "... unless Y", "... when Z").
+	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
+	fileExtensions       = map[string]bool{"yaml": true, "yml": true, "json": true, "md": true, "lock": true, "toml": true, "go": true, "py": true, "ts": true, "tsx": true, "js": true, "mod": true, "sum": true, "txt": true, "sh": true, "proto": true, "sql": true, "env": true, "cfg": true, "ini": true}
+	agentFileNames       = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
+	// Sections whose rules are explicitly not current: rejected options,
+	// history, examples.
+	nonNormativeSectionKeywords = []string{"alternative", "rejected", "considered", "history", "changelog", "example"}
+)
+
+type codeSymbol struct {
+	name string // without a trailing "()"
+	pos  int    // byte offset of the opening backtick in the sentence
+	end  int    // byte offset just after the closing backtick
+}
+
+// isAgentInstructionFile reports whether path is an AI agent instruction file.
+func isAgentInstructionFile(path string) bool {
+	base := strings.ToLower(filepath.Base(path))
+	return agentFileNames[base] || strings.HasSuffix(base, ".mdc")
+}
+
+func isNonNormativeSection(section string) bool {
+	lower := strings.ToLower(section)
+	for _, kw := range nonNormativeSectionKeywords {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// stripListMarker removes a leading bullet or "1." marker and reports whether
+// the line starts a new list item.
+func stripListMarker(line string) (string, bool) {
+	if loc := listMarkerRegex.FindStringIndex(line); loc != nil {
+		return strings.TrimSpace(line[loc[1]:]), true
+	}
+	return line, false
+}
+
+// stripEmphasis removes Markdown bold/italic markers outside code spans.
+func stripEmphasis(s string) string {
+	var b strings.Builder
+	inCode := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '`' {
+			inCode = !inCode
+		}
+		if !inCode && (ch == '*' || (ch == '_' && i+1 < len(s) && s[i+1] == '_')) {
+			if ch == '_' {
+				i++
+			}
+			continue
+		}
+		b.WriteByte(ch)
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// splitSentences splits on ". ", "; ", "! ", "? " outside code spans.
+func splitSentences(s string) []string {
+	var out []string
+	inCode := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '`':
+			inCode = !inCode
+		case '.', ';', '!', '?':
+			if !inCode && (i+1 == len(s) || s[i+1] == ' ') {
+				if seg := strings.TrimSpace(s[start : i+1]); seg != "" {
+					out = append(out, seg)
+				}
+				start = i + 1
+			}
+		}
+	}
+	if seg := strings.TrimSpace(s[start:]); seg != "" {
+		out = append(out, seg)
+	}
+	return out
+}
+
+// codeIdentifiers returns the backticked spans in a sentence that are code
+// names. File names (`.golangci.yaml`, `flake.lock`), paths, commands and
+// snippets (`return nil`) are left out.
+func codeIdentifiers(sentence string) []codeSymbol {
+	var out []codeSymbol
+	for _, loc := range backtickRegex.FindAllStringSubmatchIndex(sentence, -1) {
+		raw := strings.TrimSpace(sentence[loc[2]:loc[3]])
+		if !identifierRegex.MatchString(raw) {
+			continue
+		}
+		name := strings.TrimSuffix(raw, "()")
+		if dot := strings.LastIndex(name, "."); dot >= 0 && fileExtensions[strings.ToLower(name[dot+1:])] {
+			continue
+		}
+		out = append(out, codeSymbol{name: name, pos: loc[0], end: loc[1]})
+	}
+	return out
+}
+
+// callPredicateBetween returns CALLS (or IMPORTS) when a calling verb appears
+// between the two names; otherwise the names are not a call rule.
+func callPredicateBetween(sentence string, a, b codeSymbol) (knowledge.Predicate, bool) {
+	if b.pos <= a.end {
+		return "", false
+	}
+	between := sentence[a.end:b.pos]
+	m := callVerbRegex.FindString(between)
+	if m == "" {
+		return "", false
+	}
+	if strings.HasPrefix(strings.ToLower(m), "import") {
+		return knowledge.PredicateImports, true
+	}
+	return knowledge.PredicateCalls, true
+}
+
+// subjectlessProhibition handles "Do not call `X`" and similar: it returns the
+// code names after the verb, each forbidden for all production code.
+func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
+	loc := prohibitionRegex.FindStringSubmatchIndex(sentence)
+	if loc == nil {
+		return "", nil
+	}
+	pred := knowledge.PredicateCalls
+	if strings.HasPrefix(strings.ToLower(sentence[loc[2]:loc[3]]), "import") {
+		pred = knowledge.PredicateImports
+	}
+	var objs []string
+	lastEnd := 0
+	for _, sym := range codeIdentifiers(sentence) {
+		if sym.pos >= loc[1] {
+			objs = append(objs, sym.name)
+			lastEnd = sym.end
+		}
+	}
+	// "Do not use `Div` before exact rounding decisions" forbids a use in a
+	// situation, not every call; a call-graph check cannot see the situation.
+	if len(objs) > 0 && conditionalTailRegex.MatchString(sentence[lastEnd:]) {
+		return "", nil
+	}
+	return pred, objs
 }

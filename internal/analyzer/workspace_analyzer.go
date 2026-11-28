@@ -104,6 +104,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 	skippedCount := 0
 	var skippedSample []string
+	generatedFiles := make(map[string]bool)
 	const maxSkippedSample = 12
 
 	for _, pkgPath := range packagesToParse {
@@ -147,6 +148,9 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 				return nil, fmt.Errorf("failed to parse file %s: %w", filePath, err)
 			}
 			parsedFiles = append(parsedFiles, fileAst)
+			if ast.IsGenerated(fileAst) || IsGeneratedPath(filePath) {
+				generatedFiles[filePath] = true
+			}
 			result.Stats.Files++
 		}
 
@@ -235,6 +239,12 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	result.Relationships = append(result.Relationships, implRels...)
 	embedRels := deriveWorkspaceStructEmbeddings(result.Entities, result.Relationships)
 	result.Relationships = append(result.Relationships, embedRels...)
+
+	for i := range result.Entities {
+		if generatedFiles[result.Entities[i].File] || IsGeneratedPath(result.Entities[i].File) {
+			result.Entities[i].Generated = true
+		}
+	}
 
 	result.Stats.Packages = len(sortedPkgPaths)
 	for _, e := range result.Entities {

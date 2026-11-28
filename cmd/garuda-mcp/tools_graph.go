@@ -708,8 +708,6 @@ func (s *MCPServer) handleNeighbors(args map[string]interface{}) (interface{}, e
 		"total_outgoing_count": totalOutgoing,
 		"incoming_count":       len(incomingRows),
 		"outgoing_count":       len(outgoingRows),
-		"incoming":             incomingRows,
-		"outgoing":             outgoingRows,
 		"count":                len(results),
 		"returned_count":       len(results),
 		"total_count":          totalBoth,
@@ -718,9 +716,11 @@ func (s *MCPServer) handleNeighbors(args map[string]interface{}) (interface{}, e
 		"has_more":             isTruncated,
 		"status":               "ok",
 		"truncated":            isTruncated,
-		"neighbors":            results,
-		"results":              results,
-		"limit_used":           limit,
+		// Each row appears once; its "direction" field says incoming or
+		// outgoing. Returning the same rows under several keys tripled the
+		// response an agent had to read.
+		"results":    results,
+		"limit_used": limit,
 	}, nil
 }
 

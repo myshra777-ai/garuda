@@ -1238,19 +1238,28 @@ func (s *MCPServer) handleCriticalityTiers(args map[string]interface{}) (interfa
 	}
 	var pkgStats []pkgStat
 	if pool != nil && workspaceID != uuid.Nil {
+		// symbol_pattern is the package's most-called entity, not an
+		// arbitrary one (MAX(name) picked the alphabetically last symbol).
 		rows, err := pool.Query(ctx, `
-			SELECT COALESCE(NULLIF(e.package, ''), 'root') AS pkg,
-			       COUNT(DISTINCT e.id)::int AS ents,
-			       COUNT(DISTINCT c.from_entity_id)::int AS callers,
-			        COALESCE(MAX(e.name), '') AS sample_sym
-			FROM entities e
-			LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
-			WHERE e.workspace_id = $1
-			  AND e.kind NOT IN ('external', 'package', 'file', 'module')
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
-			  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-		`+ExcludeFixturesSQL("e.file_path", false)+`
-			GROUP BY COALESCE(NULLIF(e.package, ''), 'root')
+			WITH per_entity AS (
+				SELECT COALESCE(NULLIF(e.package, ''), 'root') AS pkg,
+				       e.name,
+				       COUNT(DISTINCT c.from_entity_id)::int AS callers
+				FROM entities e
+				LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
+				WHERE e.workspace_id = $1
+				  AND e.kind NOT IN ('external', 'package', 'file', 'module')
+				  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
+				  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
+			`+ExcludeFixturesSQL("e.file_path", false)+store.NotGeneratedSQL("e")+`
+				GROUP BY e.id, COALESCE(NULLIF(e.package, ''), 'root'), e.name
+			)
+			SELECT pkg,
+			       COUNT(*)::int AS ents,
+			       COALESCE(SUM(callers), 0)::int AS callers,
+			       COALESCE((ARRAY_AGG(name ORDER BY callers DESC, name ASC))[1], '') AS top_sym
+			FROM per_entity
+			GROUP BY pkg
 			ORDER BY callers DESC, ents DESC, pkg ASC
 			LIMIT 12
 		`, workspaceID)

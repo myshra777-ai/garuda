@@ -183,22 +183,6 @@ def main():
             f"{entity_name} has >= 1 inbound edges (got {inbound_edges})",
         ))
 
-        # 4. Subclasses / Embeds check
-        send(proc, {
-            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
-            "params": {
-                "name": "garuda.subclasses",
-                "arguments": {"workspace": WORKSPACE, "entity_id": entity_id, "limit": 3},
-            },
-        })
-        sc = read_response(proc)
-        scp = unpack_tool_payload(sc, "garuda.subclasses")
-        results.append(expect(scp.get("count", 0) >= 1, "subclasses returned >= 1"))
-        results.append(expect(
-            all(r.get("claim_type") in ("INHERITS", "EMBEDS", "IMPLEMENTS") for r in scp.get("results", [])),
-            "all subclass claim_type in (INHERITS, EMBEDS)",
-        ))
-
         # 5. Neighbors check
         send(proc, {
             "jsonrpc": "2.0", "id": 5, "method": "tools/call",
@@ -215,17 +199,28 @@ def main():
             "every neighbor has a direction field",
         ))
 
-        # 6. Implementers check
-        send(proc, {
-            "jsonrpc": "2.0", "id": 6, "method": "tools/call",
-            "params": {
-                "name": "garuda.implementers",
-                "arguments": {"workspace": WORKSPACE, "name": "Router", "limit": 3},
-            },
-        })
-        im = read_response(proc)
-        imp = unpack_tool_payload(im, "garuda.implementers")
-        results.append(expect(imp.get("count", 0) >= 1, f"implementers returned >= 1 (subject: {imp.get('subject', {}).get('name', 'auto')})"))
+        # 4 + 6. Subclasses and implementers. Called without a subject, each
+        # tool picks the most-embedded / most-implemented type in the workspace.
+        # A fixed subject is wrong here: the top hub is usually a method (no
+        # subclasses), and a name such as "Router" exists only in some repos.
+        for req_id, tool, kinds in ((4, "garuda.subclasses", ("INHERITS", "EMBEDS", "IMPLEMENTS")),
+                                    (6, "garuda.implementers", None)):
+            send(proc, {
+                "jsonrpc": "2.0", "id": req_id, "method": "tools/call",
+                "params": {"name": tool, "arguments": {"workspace": WORKSPACE, "limit": 3}},
+            })
+            payload_t = unpack_tool_payload(read_response(proc), tool)
+            subject = (payload_t.get("subject") or {}).get("name", "")
+            label = tool.split(".")[-1]
+            if not subject and payload_t.get("count", 0) == 0:
+                print(f"  skip: no type in workspace {WORKSPACE} has {label}")
+                continue
+            results.append(expect(payload_t.get("count", 0) >= 1, f"{label} returned >= 1 (subject: {subject})"))
+            if kinds:  # implementer rows carry no claim_type
+                results.append(expect(
+                    all(r.get("claim_type") in kinds for r in payload_t.get("results", [])),
+                    f"every {label} row has claim_type in {kinds}",
+                ))
 
         # 7. garuda.verify_policy_evaluation
         send(proc, {

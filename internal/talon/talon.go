@@ -193,7 +193,7 @@ func CompileContract(
 			  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
 			  AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
 			  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-			  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'
+			  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+store.NotGeneratedSQL("e")+`
 			GROUP BY e.id, e.name, e.kind, e.package, e.file_path
 			ORDER BY inbound DESC, e.name ASC
 			LIMIT 10

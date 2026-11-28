@@ -200,7 +200,7 @@ func queryWorkspaceSymbolHubs(ctx context.Context, pool *pgxpool.Pool, wsID uuid
 		  FROM entities e
 		  LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
 		 WHERE e.workspace_id = $1
-		   AND e.kind NOT IN ('external', 'package', 'file')
+		   AND e.kind NOT IN ('external', 'package', 'file')`+store.NotGeneratedSQL("e")+`
 		 GROUP BY e.id, e.package_path, e.name, e.kind, e.file_path, e.line_start, e.signature
 		 ORDER BY callers_count DESC, e.name ASC
 		 LIMIT $2

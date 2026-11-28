@@ -144,7 +144,7 @@ func (s *PostgresStore) GetTopArchitecturalHubs(ctx context.Context, workspaceID
 		  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
 		  AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
 		  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-		  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'
+		  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+NotGeneratedSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package
 		ORDER BY callers DESC, e.name ASC
 		LIMIT $2;
