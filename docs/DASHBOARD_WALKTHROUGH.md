@@ -178,6 +178,7 @@ Lists architectural decision records and their revision/supersession chains. Sel
 Click **Index Repo URL** in the top bar. Paste a Git URL or a folder path on the machine running the dashboard, choose the workspace, and optionally a branch or tag.
 
 - A URL is cloned (shallow) into `~/.garuda/repos/<owner>-<repo>`, or updated if it was cloned before. A folder path is analysed in place.
+- Indexing only reads the repository. It does not install hooks or rewrite `AGENTS.md`/`CLAUDE.md`; use **Install hooks** on the Talon page when you want them in that folder.
 - The dialog shows how long indexing has taken. The server does not report step-by-step progress, so there is no percentage.
 - When it finishes, the dialog shows how many functions, types and packages were indexed, with a button to open the workspace. If cloning or indexing fails, it shows the error and nothing is marked as indexed.
 

@@ -883,9 +883,10 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusInternalServerError, "indexing failed: "+lastLines(analyzeOutput, 3), map[string]any{"cli_output": analyzeOutput})
 		return
 	}
-	talonCmd := exec.CommandContext(ctx, garudaBin, "talon", "init", targetPath, "--workspace", wsName)
-	talonCmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
-	_ = talonCmd.Run()
+	// Indexing only reads the repository. It does not run `talon init`, which
+	// rewrites AGENTS.md and CLAUDE.md and installs Git hooks: that would change
+	// the code being scanned and mix Garuda's contract into the repository's own
+	// rules. Hooks are installed only when someone clicks Install hooks.
 
 	var entitiesCount, packagesCount, relsCount, reposCount int
 	if pg, ok := s.store.(*store.PostgresStore); ok && pg != nil && pg.Pool() != nil {
