@@ -243,10 +243,42 @@ stop_previous_garuda_api() {
     fi
 }
 
+# Name the program holding a port, when the system lets us see it.
+port_owner() {
+    local p="$1" owner=""
+    if command -v lsof >/dev/null 2>&1; then
+        owner="$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1" (pid "$2")"}')"
+    fi
+    if [[ -z "$owner" ]] && command -v ss >/dev/null 2>&1; then
+        owner="$(ss -ltnpH "sport = :$p" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 (pid \2)/p' | head -n1)"
+    fi
+    echo "$owner"
+}
+
+# First free port after the one asked for, so the suggestion actually works.
+next_free_port() {
+    local p=$(( $1 + 1 ))
+    while (( p < $1 + 50 )); do
+        if ! test_tcp_port 127.0.0.1 "$p"; then echo "$p"; return; fi
+        p=$(( p + 1 ))
+    done
+    echo ""
+}
+
 stop_previous_garuda_api
 if test_tcp_port 127.0.0.1 "$API_PORT"; then
-    echo "[ERROR] Port ${API_PORT} is in use by another program (not a Garuda API)." >&2
-    echo "        Pick a free port and re-run:  GARUDA_PORT=8081 ./setup.sh" >&2
+    owner="$(port_owner "$API_PORT")"
+    free_port="$(next_free_port "$API_PORT")"
+    if [[ -n "$owner" ]]; then
+        echo "[ERROR] Port ${API_PORT} is in use by ${owner}, which is not a Garuda dashboard." >&2
+    else
+        echo "[ERROR] Port ${API_PORT} is in use by another program (not a Garuda dashboard)." >&2
+    fi
+    if [[ -n "$free_port" ]]; then
+        echo "        Port ${free_port} is free. Re-run with:  GARUDA_PORT=${free_port} ./setup.sh" >&2
+    else
+        echo "        Pick a free port and re-run with:  GARUDA_PORT=<port> ./setup.sh" >&2
+    fi
     exit 1
 fi
 

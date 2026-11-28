@@ -260,3 +260,81 @@ func TestIsValidSubjectAndStopword(t *testing.T) {
 		t.Fatal("isStopword returned an unexpected result")
 	}
 }
+
+// agentGuide is shaped like real AGENTS.md files: wrapped bullets, numbered
+// invariants with bold labels, prohibitions with no subject, and backticked
+// file names and snippets that are not code entities.
+const agentGuide = "# Agent guide\n" +
+	"\n" +
+	"## Go conventions\n" +
+	"\n" +
+	"- Do not introduce `context.Background()` or `context.TODO()` to bypass context\n" +
+	"  propagation. Propagate the caller context.\n" +
+	"- Production constructors must receive a `*slog.Logger`; do not fall back to\n" +
+	"  `slog.Default()`.\n" +
+	"- Never use `panic` in non-test code.\n" +
+	"- New `OpenWriteSession` call sites require a justified lifecycle and must\n" +
+	"  satisfy `.golangci.yaml` enforcement.\n" +
+	"- Impossible states fail loudly: never silently `return nil` or `continue`.\n" +
+	"- Do not use `Div` before exact rounding decisions.\n" +
+	"\n" +
+	"## Non-negotiable invariants\n" +
+	"\n" +
+	"1. **Ledger writes:** `CheckoutHandler` must call `LedgerClient` before\n" +
+	"   returning.\n" +
+	"2. **CRITICAL: Never call `session.commit()`**\n" +
+	"3. `ReportBuilder` must not import `billing.Internal`.\n" +
+	"\n" +
+	"## Examples\n" +
+	"\n" +
+	"- Never call `os.Exit` here.\n"
+
+func TestParseADR_AgentInstructionFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "AGENTS.md")
+	if err := os.WriteFile(p, []byte(agentGuide), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, testTenant, "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type key struct {
+		subject string
+		mod     knowledge.Modality
+		pred    knowledge.Predicate
+		object  string
+	}
+	any := knowledge.SubjectAnyCode
+	want := map[key]bool{
+		{any, knowledge.ModalityMustNot, knowledge.PredicateCalls, "context.Background"}:             true,
+		{any, knowledge.ModalityMustNot, knowledge.PredicateCalls, "context.TODO"}:                   true,
+		{any, knowledge.ModalityMustNot, knowledge.PredicateCalls, "slog.Default"}:                   true,
+		{any, knowledge.ModalityMustNot, knowledge.PredicateCalls, "panic"}:                          true,
+		{any, knowledge.ModalityMustNot, knowledge.PredicateCalls, "session.commit"}:                 true,
+		{"CheckoutHandler", knowledge.ModalityMust, knowledge.PredicateCalls, "LedgerClient"}:        true,
+		{"ReportBuilder", knowledge.ModalityMustNot, knowledge.PredicateImports, "billing.Internal"}: true,
+	}
+	got := map[key]bool{}
+	for _, c := range claims {
+		k := key{c.Subject, c.Modality, c.Predicate, c.Object}
+		got[k] = true
+		if !want[k] {
+			t.Errorf("unexpected claim %+v (from %q)", k, c.RawStatement)
+		}
+		if k.subject == "CheckoutHandler" && (c.LineStart != 17 || c.LineEnd != 18) {
+			t.Errorf("wrapped item should span lines 17-18, got %d-%d", c.LineStart, c.LineEnd)
+		}
+	}
+	for k := range want {
+		if !got[k] {
+			t.Errorf("missing claim %+v", k)
+		}
+	}
+}
+
+func TestCodeIdentifiersSkipsFilesAndSnippets(t *testing.T) {
+	syms := codeIdentifiers("use `slog.Default()`, not `flake.lock`, `.golangci.yaml`, `return nil`, `pkg/x.Y` or `*slog.Logger`")
+	if len(syms) != 1 || syms[0].name != "slog.Default" {
+		t.Fatalf("want only slog.Default, got %+v", syms)
+	}
+}

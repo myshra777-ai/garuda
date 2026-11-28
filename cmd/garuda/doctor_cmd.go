@@ -259,7 +259,7 @@ var doctorCmd = &cobra.Command{
 		}
 		fmt.Println("")
 		if report.Healthy {
-			fmt.Println("🎉 All core systems healthy! Open http://localhost:8080/dashboard in your browser.")
+			fmt.Printf("🎉 All core systems healthy! Open %s/dashboard in your browser.\n", apiAddr)
 		} else {
 			fmt.Println("💡 Tip: Run `garuda doctor --fix` (or `./setup.sh` / `.\\setup.ps1`) to repair any warnings automatically.")
 		}

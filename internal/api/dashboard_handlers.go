@@ -22,6 +22,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/tenant"
 	"github.com/myshra777-ai/garuda/internal/types"
+	"github.com/myshra777-ai/garuda/internal/version"
 )
 
 // -----------------------------------------------------------------------------
@@ -31,6 +32,7 @@ import (
 type DashboardData struct {
 	TenantID      string
 	WorkspaceName string
+	Version       string
 }
 
 type HubDTO struct {
@@ -477,6 +479,8 @@ func (s *Server) HandleDashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	escapedWS := template.HTMLEscapeString(data.WorkspaceName)
 	rendered := strings.ReplaceAll(prodDashboardHTML, "{{ .WorkspaceName }}", escapedWS)
+	// The version comes from the build, so the page can never show a stale one.
+	rendered = strings.ReplaceAll(rendered, "{{ .Version }}", template.HTMLEscapeString(version.Version))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(rendered))
 }
@@ -936,7 +940,7 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		FROM entities e
 		JOIN claims c ON c.to_entity_id = e.id
 		LEFT JOIN repositories r ON r.id = e.repository_id
-		WHERE e.workspace_id = $1 AND e.kind != 'external'
+		WHERE e.workspace_id = $1 AND e.kind != 'external'`+store.NotGeneratedSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package, r.name
 		ORDER BY callers DESC
 		LIMIT 5
@@ -1008,7 +1012,9 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		WHERE tenant_id = $1
 	`, tenantID).Scan(&rootHash, &rootHeight)
 	if rootErr == nil {
-		trustStatus = "Verified"
+		// A root exists; that is an anchor, not a verification. Proofs are
+		// verified per record from the Evidence & Ledger page.
+		trustStatus = "Anchored"
 		latestHash = rootHash
 		latestBlock = rootHeight
 	}
@@ -1603,7 +1609,7 @@ func (s *Server) HandleDashboardPolicies(w http.ResponseWriter, r *http.Request)
 	resp := PolicyEnforcementResponse{
 		Workspace:         workspaceName,
 		LatestEvaluations: []PolicyEvaluationDTO{},
-		FinalDecision:     "ALLOW",
+		FinalDecision:     "NOT CHECKED",
 	}
 
 	if hasCode, _ := workspaceHasIndexedCode(ctx, pgStore, tenantID, workspaceID); hasCode {
@@ -1638,8 +1644,11 @@ func (s *Server) HandleDashboardPolicies(w http.ResponseWriter, r *http.Request)
 		resp.FinalDecision = "REVIEW"
 	case resp.WarnCount > 0:
 		resp.FinalDecision = "WARN"
-	default:
+	case resp.AllowCount > 0:
 		resp.FinalDecision = "ALLOW"
+	default:
+		// No evaluation recorded: say so instead of showing a pass.
+		resp.FinalDecision = "NOT CHECKED"
 	}
 
 	// Fetch proof bytes alongside the row so we can evaluate AnchorValid

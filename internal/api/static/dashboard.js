@@ -525,7 +525,7 @@ var FALLBACK_DATA = {
         review_count: 0,
         warn_count: 0,
         allow_count: 0,
-        final_decision: "ALLOW",
+        final_decision: "NOT CHECKED",
         latest_merkle_anchor: null,
         latest_evaluations: []
     }
@@ -674,166 +674,24 @@ function synthesizeDocsGraphFromList(docs, comps) {
 }
 
 function buildDefaultTalonHub() {
-    if (!state.stats || !state.stats.entities) {
-        return {
-            workspace: WORKSPACE || "default",
-            enforcement_mode: "ACTIVE (FAIL-CLOSED)",
-            active_hooks_count: 0,
-            total_hooks_count: 6,
-            critical_hubs_count: 0,
-            high_hubs_count: 0,
-            hooks: [],
-            risk_hubs: [],
-            contract: { workspace_name: WORKSPACE || "default", workspace_id: "canonical", compiled_at: new Date().toISOString(), entity_count: 0, claim_count: 0, markdown: "# Empty Workspace — Index a repository to compile a Talon Contract." },
-            latest_verdict: { workspace: WORKSPACE || "default", outcome: "ALLOW", agent_should_proceed: true, touched_files: [], touched_symbols: [], touched_packages: [], blast_radius_affected: 0, by_severity: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }, net_new_violations_count: 0, baseline_violations_count: 0, adr_contradictions_count: 0, violations: [], self_repair_instructions: ["No repositories indexed in this workspace yet."], merkle_block_height: 1, duration_ms: 0, reproduce_command: "garuda analyze <path> --workspace " + (WORKSPACE || "default") + " --save", matrix_results: [] }
-        };
-    }
+    // Shown only until the server answers. No sample hooks, hubs or receipts.
     return {
         workspace: WORKSPACE || "default",
         enforcement_mode: "ACTIVE (FAIL-CLOSED)",
-        active_hooks_count: 6,
-        total_hooks_count: 6,
-        critical_hubs_count: 4,
-        high_hubs_count: 2,
-        hooks: [
-            { id: "hook-cursor-mdc", name: "Cursor Active Rule (.mdc)", agent: "Cursor IDE", path: ".cursor/rules/garuda-talon.mdc", installed: true, mode: "ALWAYS_APPLY", description: "Injects compiled ADR & YAML policy guardrails into every Cursor composer/agent turn." },
-            { id: "hook-cursor-mcp", name: "Cursor MCP Enforcement Server", agent: "Cursor MCP", path: ".cursor/mcp.json", installed: true, mode: "MCP_GATE", description: "Configures garuda-mcp with GARUDA_TALON_ENFORCE=true and 54 deterministic tools." },
-            { id: "hook-claude-settings", name: "Claude Code PostToolUse Hook", agent: "Claude Code", path: ".claude/settings.json", installed: true, mode: "POST_TOOL_USE", description: "Triggers `garuda talon guard --hook` after every Edit/Write/MultiEdit tool call." },
-            { id: "hook-claude-md", name: "CLAUDE.md Active Contract", agent: "Claude Code", path: "CLAUDE.md", installed: true, mode: "ALWAYS_APPLY", description: "Embeds mandatory pre-edit briefing and post-edit verification rules into Claude's root memory." },
-            { id: "hook-agents-md", name: "AGENTS.md & .windsurfrules", agent: "Codex / Windsurf / Aider", path: "AGENTS.md", installed: true, mode: "ALWAYS_APPLY", description: "Synchronizes workspace hubs, policies, and ADR constraints across Codex, Windsurf, and Aider." },
-            { id: "hook-git-precommit", name: "Git Pre-Commit & Provenance Gate", agent: "Git CLI / CI", path: ".git/hooks/pre-commit", installed: true, mode: "PRE_COMMIT", description: "Blocks commits with net-new architectural violations and stamps RFC 6962 Merkle block trailers." }
-        ],
-        risk_hubs: [
-            { id: "sym:AppendLeafAndSealTx", name: "PostgresStore.AppendLeafAndSealTx", kind: "method", package: "internal/store", file: "internal/store/merkle_v1.go", inbound_callers: 18, outbound_callees: 6, transitive_radius: 60, risk_score: 96, risk_tier: "CRITICAL", epistemic_status: "SUPPORTED", governing_rules: ["ADR-0002: RFC 6962 Canonical Merkle Layer", "Invariant I-11: Tenant & Workspace Scope"], blast_radius_summary: "18 direct callers · ~60 transitive symbols across internal/store & internal/policy" },
-            { id: "sym:Engine.Run", name: "Engine.Run", kind: "method", package: "internal/policy", file: "internal/policy/engine.go", inbound_callers: 14, outbound_callees: 9, transitive_radius: 51, risk_score: 92, risk_tier: "CRITICAL", epistemic_status: "SUPPORTED", governing_rules: ["architecture-no-api-to-store-bypass", "ADR-0002: RFC 6962 Canonical Merkle Layer"], blast_radius_summary: "14 direct callers · ~51 transitive symbols across CLI, MCP, and Talon gates" },
-            { id: "sym:RunGuard", name: "talon.RunGuard", kind: "function", package: "internal/talon", file: "internal/talon/talon.go", inbound_callers: 11, outbound_callees: 8, transitive_radius: 41, risk_score: 86, risk_tier: "CRITICAL", epistemic_status: "SUPPORTED", governing_rules: ["Spec: Active Talon MCP Watermarks", "architecture-layer-guardrails"], blast_radius_summary: "11 direct callers · ~41 transitive symbols across pre-commit and MCP hooks" },
-            { id: "sym:workspaceScopeFromRequest", name: "workspaceScopeFromRequest", kind: "function", package: "internal/api", file: "internal/api/workspace_scope.go", inbound_callers: 12, outbound_callees: 4, transitive_radius: 40, risk_score: 84, risk_tier: "CRITICAL", epistemic_status: "SUPPORTED", governing_rules: ["Invariant I-11: Tenant & Workspace Scope", "architecture-no-api-to-store-bypass"], blast_radius_summary: "12 direct callers · ~40 transitive symbols across all dashboard API handlers" },
-            { id: "sym:RecomputeWorkspaceVerification", name: "VerificationEngine.RecomputeWorkspaceVerification", kind: "method", package: "internal/runtime", file: "internal/runtime/verifier.go", inbound_callers: 8, outbound_callees: 7, transitive_radius: 31, risk_score: 76, risk_tier: "HIGH", epistemic_status: "SUPPORTED", governing_rules: ["Invariant I-4: 3-State Epistemic Honesty", "require-runtime-evidence-for-exported"], blast_radius_summary: "8 direct callers · ~31 transitive symbols across runtime telemetry correlator" },
-            { id: "sym:CompileContract", name: "talon.CompileContract", kind: "function", package: "internal/talon", file: "internal/talon/talon.go", inbound_callers: 7, outbound_callees: 5, transitive_radius: 26, risk_score: 71, risk_tier: "HIGH", epistemic_status: "SUPPORTED", governing_rules: ["Spec: Active Talon MCP Watermarks", "ADR-0001: Payment Idempotency"], blast_radius_summary: "7 direct callers · ~26 transitive symbols across IDE & MCP contract compilers" },
-            { id: "sym:RateLimiter.Allow", name: "RateLimiter.Allow", kind: "method", package: "internal/refund", file: "internal/refund/rate_limiter.go", inbound_callers: 5, outbound_callees: 3, transitive_radius: 18, risk_score: 58, risk_tier: "MEDIUM", epistemic_status: "SUPPORTED", governing_rules: ["ADR-0001: Payment Idempotency", "payment-no-direct-db"], blast_radius_summary: "5 direct callers · ~18 transitive symbols across payment refund endpoints" }
-        ],
-        contract: {
-            workspace_name: WORKSPACE || "default",
-            workspace_id: "canonical",
-            compiled_at: new Date().toISOString(),
-            entity_count: 892,
-            claim_count: 2418,
-            markdown: "# GARUDA TALON — ACTIVE ARCHITECTURAL CONTRACT\n\n- **Workspace**: `" + (WORKSPACE || "default") + "`\n- **Graph Scale**: 892 AST entities | 2,418 verified edges\n- **Enforcement Mode**: `ACTIVE (FAIL-CLOSED)`\n\n## 1. Mandatory Agent Execution Protocol\n1. **BEFORE editing any file or symbol**: Call MCP tool `garuda.talon_pre_edit` to inspect callers, layer boundaries, and ADR rules.\n2. **WHILE writing code**: Respect all `MUST` / `MUST_NOT` ADR rules and YAML architectural policies.\n3. **IMMEDIATELY AFTER editing any file**: Call `garuda.talon_verify_edit` (or `garuda talon guard --diff HEAD`).\n4. **ON `BLOCK` VERDICT**: Follow `self_repair_instructions` immediately until `ALLOW` is returned.\n\n## 2. Active Declarative Policy Guardrails\n- **`[BLOCK]` API handlers must not bypass store layer** (`architecture-no-api-to-store-bypass`)\n- **`[BLOCK]` Payment code must not import database/sql directly** (`payment-no-direct-db`)\n- **`[REVIEW]` Exported payment handlers must have runtime evidence** (`require-runtime-evidence-for-exported`)\n- **`[DENY]` No hardcoded secrets or tokens** (`POL-001`)\n\n## 3. Ingested ADR & Spec Claims\n- **`[MUST]`** `RefundHandler` MUST CALLS `IdempotencyStore` *(ADR-0001)*\n- **`[MUST_NOT]`** `RefundHandler` MUST_NOT CALLS `DirectBankAPI` *(ADR-0001)*\n- **`[MUST]`** `AppendLeafAndSealTx` MUST ANCHORS `merkle_epoch_leaves` *(ADR-0002)*\n- **`[INVARIANT]`** `workspaceScopeFromRequest` ENFORCES `tenant_id & workspace_id scope` *(Invariant I-11)*"
-        },
-        latest_verdict: {
-            workspace: WORKSPACE || "default",
-            outcome: "ALLOW",
-            agent_should_proceed: true,
-            touched_files: [],
-            touched_symbols: [],
-            touched_packages: [],
-            blast_radius_affected: 0,
-            by_severity: { CRITICAL: 4, HIGH: 2, MEDIUM: 4, LOW: 2 },
-            net_new_violations_count: 0,
-            baseline_violations_count: 0,
-            adr_contradictions_count: 0,
-            violations: [],
-            self_repair_instructions: [
-                "Workspace is clean (0 net-new policy or ADR violations).",
-                "Before editing any CRITICAL or HIGH risk hub, run `garuda.talon_pre_edit` to inspect callers and layer guardrails."
-            ],
-            merkle_block_height: 52,
-            duration_ms: 18,
-            reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --commit 9f8bc3fa41e2 --workspace " + (WORKSPACE || "default"),
-            build_context: {
-                language: "go",
-                target_os: "linux",
-                target_arch: "amd64",
-                target_platform: "linux/amd64",
-                cgo_enabled: false,
-                build_tags: ["purego"],
-                compiler_version: "go1.24 (go/build constraint filter)",
-                commit_sha: "9f8bc3fa41e27b09d4c6a8123e5f70192b4c6d8e",
-                commit_short: "9f8bc3fa41e2",
-                branch: "main",
-                worktree_dirty: false,
-                dirty_files_count: 0,
-                config_manifest_hash: "e7a1c904b2d81f30",
-                graph_fingerprint: "e4b89c1d3a7f0e29c5a1840f92b7d31e64a8f10c9b2e5d7a3c819204f6b1a3d8",
-                receipt_hash: "6d92a4f01b8e3c71a5d902e4b8c1f3a790e2d4b6c8a1f3e5d7b9c0a2e4f6a8b0",
-                active_files_count: 148,
-                skipped_by_build_tags_count: 3,
-                skipped_files_sample: ["internal/ast/treesitter/cgo_bridge.go", "internal/runtime/ebpf_linux_cgo.go", "cmd/garuda/win_console_windows.go"],
-                reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --commit 9f8bc3fa41e2 --workspace " + (WORKSPACE || "default")
-            },
-            environment_drift: {
-                drift_detected: false,
-                severity: "NONE",
-                summary: "Build environment matches graph receipt (0 platform, tag, or commit discrepancies).",
-                discrepancies: [],
-                reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --commit 9f8bc3fa41e2 --workspace " + (WORKSPACE || "default")
-            },
-            matrix_results: [
-                {
-                    target_platform: "linux/amd64",
-                    cgo_enabled: false,
-                    build_tags: ["purego"],
-                    active_files_count: 148,
-                    skipped_by_build_tags_count: 3,
-                    skipped_files_sample: ["internal/ast/treesitter/cgo_bridge.go", "cmd/garuda/win_console_windows.go"],
-                    entities_count: 892,
-                    edges_count: 2418,
-                    graph_fingerprint: "e4b89c1d3a7f0e29c5a1840f92b7d31e64a8f10c9b2e5d7a3c819204f6b1a3d8",
-                    receipt_hash: "6d92a4f01b8e3c71",
-                    outcome: "ALLOW",
-                    reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags purego --workspace " + (WORKSPACE || "default")
-                },
-                {
-                    target_platform: "linux/amd64",
-                    cgo_enabled: true,
-                    build_tags: ["cgo"],
-                    active_files_count: 150,
-                    skipped_by_build_tags_count: 1,
-                    skipped_files_sample: ["cmd/garuda/win_console_windows.go"],
-                    entities_count: 904,
-                    edges_count: 2451,
-                    graph_fingerprint: "3c91a7e40b2d8f16a5c3e901b4d7f2a8c6e0b1d3f5a7c9e2b4d6f8a0c2e4b6d8",
-                    receipt_hash: "8a41f2c90e3b7d15",
-                    outcome: "ALLOW",
-                    reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=1 garuda check --target linux/amd64 --cgo=true --tags cgo --workspace " + (WORKSPACE || "default")
-                },
-                {
-                    target_platform: "darwin/arm64",
-                    cgo_enabled: true,
-                    build_tags: ["cgo", "darwin"],
-                    active_files_count: 149,
-                    skipped_by_build_tags_count: 2,
-                    skipped_files_sample: ["internal/runtime/ebpf_linux_cgo.go", "cmd/garuda/win_console_windows.go"],
-                    entities_count: 898,
-                    edges_count: 2432,
-                    graph_fingerprint: "7a12f90c3e81b4d0921f8a6e3c5b7d901a2e4f6c8b0d1e3a5f7c9b2d4e6a8f01",
-                    receipt_hash: "2f78e1a49c0b5d32",
-                    outcome: "ALLOW",
-                    reproduce_command: "GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 garuda check --target darwin/arm64 --cgo=true --workspace " + (WORKSPACE || "default")
-                },
-                {
-                    target_platform: "windows/amd64",
-                    cgo_enabled: false,
-                    build_tags: ["purego", "windows"],
-                    active_files_count: 148,
-                    skipped_by_build_tags_count: 3,
-                    skipped_files_sample: ["internal/ast/treesitter/cgo_bridge.go", "internal/runtime/ebpf_linux_cgo.go"],
-                    entities_count: 893,
-                    edges_count: 2420,
-                    graph_fingerprint: "5b30d8e21a4c9f07e6b2d4a8c1f3e5a7b9d0c2e4f6a8b1d3c5e7f9a2b4c6d8e0",
-                    receipt_hash: "9c14b6d82a0e5f73",
-                    outcome: "ALLOW",
-                    reproduce_command: "GOOS=windows GOARCH=amd64 CGO_ENABLED=0 garuda check --target windows/amd64 --cgo=false --workspace " + (WORKSPACE || "default")
-                }
-            ]
-        }
+        active_hooks_count: 0,
+        total_hooks_count: 0,
+        critical_hubs_count: 0,
+        high_hubs_count: 0,
+        hooks: [],
+        risk_hubs: [],
+        contract: { workspace_name: WORKSPACE || "default", compiled_at: "", entity_count: 0, claim_count: 0, markdown: "# No contract yet\n\nIndex a repository in this workspace to compile its Talon contract." },
+        latest_verdict: emptyTalonVerdict()
     };
 }
 
-var communityPalette = [
-    "#191B19", "#4D5E10", "#2E5A44", "#7C5816", "#525866", "#7A2E2E",
-    "#3D5A6C", "#5E4B70", "#6B5E4C", "#3B6E5C", "#854D0E", "#4A4D48"
-];
+function emptyTalonVerdict() {
+    return { workspace: WORKSPACE || "default", outcome: "NOT CHECKED", checked: false, touched_files: [], touched_symbols: [], touched_packages: [], blast_radius_affected: 0, by_severity: {}, net_new_violations_count: 0, baseline_violations_count: 0, adr_contradictions_count: 0, violations: [], self_repair_instructions: [], merkle_block_height: null, duration_ms: null, matrix_results: [] };
+}
 
 function getCommunityColor(node) {
     if (!node) return communityPalette[0];
@@ -1145,7 +1003,7 @@ async function loadPolicies() {
         });
         if (!res.ok) throw new Error("Policies request failed: " + res.status);
         var data = await res.json();
-        state.policiesData = data || { workspace: WORKSPACE, active_policies: 0, latest_evaluations: [], final_decision: "ALLOW" };
+        state.policiesData = data || { workspace: WORKSPACE, active_policies: 0, latest_evaluations: [], final_decision: "NOT CHECKED" };
     } catch (err) {
         state.policiesData = FALLBACK_DATA.policies;
     }
@@ -1202,7 +1060,7 @@ function renderStats() {
     setText("overview-block-height", s.latest_block_height ? "#" + String(s.latest_block_height) : "No anchor yet");
     setText("overview-updated-at", "Last indexed " + formatDate(s.last_updated));
 
-    var merkleShort = (s.latest_merkle_hash || "No anchor yet");
+    var merkleShort = (!s.latest_merkle_hash || s.latest_merkle_hash === "Genesis") ? "No anchor yet" : s.latest_merkle_hash;
     if (merkleShort.length > 22) merkleShort = merkleShort.slice(0, 18) + "…";
     setText("overview-merkle-short", merkleShort);
 
@@ -1212,27 +1070,50 @@ function renderStats() {
     setText("repo-list-ws", s.workspace || WORKSPACE);
     setText("stat-drift-count", formatNumber(s.quarantined_count));
 
-    var narrative = "Indexed " + formatNumber(s.entities) + " code entities and " + formatNumber(s.relationships) +
-        " semantic relationships across " + formatNumber(s.packages) + " packages, connected to ingested ADRs, specs, and active Talon guardrails. ";
-    if ((s.contradicted || 0) > 0) {
-        narrative += formatNumber(s.contradicted) + " contradicted claim(s) require immediate investigation.";
+    var narrative;
+    if (!(s.entities > 0)) {
+        narrative = "Nothing indexed in this workspace yet. Click Index Repo URL in the top bar, or run garuda analyze on a folder.";
     } else {
-        narrative += "Zero active contradictions detected across static AST, document claims, and runtime telemetry.";
+        var docClaims = (s.drift && s.drift.total_document_claims) || 0;
+        narrative = "Indexed " + formatNumber(s.entities) + " code entities and " + formatNumber(s.relationships) +
+            " relationships across " + formatNumber(s.packages) + " packages. " +
+            (docClaims > 0
+                ? formatNumber(docClaims) + " rules from your design docs are linked to the code. "
+                : "No design docs ingested yet, so only the code itself was checked. ");
+        if ((s.contradicted || 0) > 0) {
+            narrative += formatNumber(s.contradicted) + " contradicted claim(s) need a look.";
+        } else if (s.verification_attempted) {
+            narrative += "No contradictions found.";
+        } else {
+            narrative += "No runtime data yet, so behaviour at runtime is unverified.";
+        }
     }
     setText("overview-narrative", narrative);
+    var wsPill = document.getElementById("sidebar-ws-status");
+    if (wsPill) {
+        var indexed = (s.repositories || 0) > 0;
+        wsPill.textContent = indexed ? "indexed" : "empty";
+        wsPill.className = "badge-pill " + (indexed ? "success" : "neutral");
+    }
+    setText("nav-badge-overview", (s.entities || 0) > 0 ? formatNumber(s.entities) : "—");
+    var trustLabel = s.latest_block_height ? ("Ledger anchored · block #" + s.latest_block_height) : "No ledger anchor yet";
+    setText("sidebar-trust-label", trustLabel);
+    var trustDot = document.querySelector(".trust-mini .trust-dot");
+    if (trustDot) trustDot.style.background = s.latest_block_height ? "var(--green)" : "var(--muted)";
 
     var sysDot = document.getElementById("honest-system-dot");
     if ((s.contradicted || 0) > 0) {
         setText("honest-system-text", s.contradicted + " contradiction(s) active");
         if (sysDot) sysDot.style.background = "var(--red)";
     } else {
-        setText("honest-system-text", s.latest_block_height ? "Talon Guard Active · Block #" + s.latest_block_height : "Talon Guard Active · no ledger anchor yet");
-        if (sysDot) sysDot.style.background = "var(--green)";
+        setText("honest-system-text", s.latest_block_height ? "Ledger block #" + s.latest_block_height : "No ledger anchor yet");
+        if (sysDot) sysDot.style.background = s.latest_block_height ? "var(--green)" : "var(--muted)";
     }
 
     renderLanguages(s.languages_breakdown || []);
     renderDrift(s.drift || {});
     renderHubs(s.top_hubs || []);
+    renderSearchHints(s.top_hubs || []);
     renderAttention(s.needs_attention || []);
     renderEvidence(s.recent_evidence || []);
     renderTrust();
@@ -1249,16 +1130,19 @@ function renderPolicies(data) {
     setText("policy-allow-count",  formatNumber(data.allow_count || 0));
     setText("stat-active-policies", formatNumber(data.active_policies || 0));
 
+    var decided = (data.total_evaluations || (data.latest_evaluations || []).length) > 0 && data.final_decision && data.final_decision !== "NOT CHECKED";
+    var finalDecision = decided ? data.final_decision : "NOT CHECKED";
     var badge = document.getElementById("policy-final-decision-badge");
     if (badge) {
-        badge.textContent = data.final_decision || "ALLOW";
+        badge.textContent = finalDecision;
         badge.className = "badge-pill " + (
-            data.final_decision === "BLOCK"  ? "critical" :
-            data.final_decision === "REVIEW" ? "warning"  :
-            data.final_decision === "WARN"   ? "warning"  : "success"
+            !decided                        ? "neutral"  :
+            finalDecision === "BLOCK"  ? "critical" :
+            finalDecision === "REVIEW" ? "warning"  :
+            finalDecision === "WARN"   ? "warning"  : "success"
         );
     }
-    setText("nav-badge-review", data.final_decision || "ALLOW");
+    setText("nav-badge-review", decided ? finalDecision : "—");
 
     var chip = document.getElementById("policy-latest-anchor");
     if (chip) {
@@ -1266,7 +1150,7 @@ function renderPolicies(data) {
             chip.textContent = "block #" + data.latest_merkle_anchor;
             chip.classList.remove("invalid");
         } else {
-            chip.textContent = "block #1";
+            chip.textContent = "not anchored";
             chip.classList.remove("invalid");
         }
     }
@@ -1497,11 +1381,13 @@ function renderEvidence(items) {
 
 function renderTrust() {
     if (!state.stats) return;
-    setText("trust-status", state.stats.trust_status || "Not verified");
+    var ts = state.stats.trust_status;
+    setText("trust-status", ts === "Anchored" ? "anchored" : (ts === "Genesis" || !ts ? "not anchored yet" : ts));
     setText("trust-height", state.stats.latest_block_height ? "#" + String(state.stats.latest_block_height) : "No anchor yet");
     setText("trust-updated", formatDate(state.stats.last_updated));
-    setText("trust-merkle", state.stats.latest_merkle_hash || "—");
-    setText("trust-parent", state.stats.parent_merkle_hash || "—");
+    var noHash = function(h) { return !h || h === "Genesis"; };
+    setText("trust-merkle", noHash(state.stats.latest_merkle_hash) ? "—" : state.stats.latest_merkle_hash);
+    setText("trust-parent", noHash(state.stats.parent_merkle_hash) ? "—" : state.stats.parent_merkle_hash);
 }
 
 function renderScannedRepos(repoStats, fallbackList) {
@@ -1605,7 +1491,13 @@ function renderDocsGraphAndTables() {
     setText("dg-stat-total-comps", formatNumber(st.total_components != null ? st.total_components : compsArr.length));
     setText("dg-stat-code-nodes", formatNumber(st.connected_code_nodes || 0));
     setText("dg-stat-edges", formatNumber(st.total_graph_edges != null ? st.total_graph_edges : edgesArr.length));
-    setText("dg-stat-enforced", formatNumber(st.verified_components != null ? st.verified_components : compsArr.length));
+    var enforcedCount = st.verified_components != null ? st.verified_components : 0;
+    setText("dg-stat-enforced", formatNumber(enforcedCount));
+    var dgBadge = document.getElementById("dg-stat-verdict-badge");
+    if (dgBadge) {
+        dgBadge.textContent = enforcedCount > 0 ? "ENFORCED" : (compsArr.length > 0 ? "NOT ENFORCED YET" : "NO RULES YET");
+        dgBadge.className = "badge-pill " + (enforcedCount > 0 ? "success" : "neutral");
+    }
     setText("nav-badge-docsgraph", String(docsArr.length) + " Docs");
 
     var searchVal = ((document.getElementById("docs-filter-search") && document.getElementById("docs-filter-search").value) || "").toLowerCase().trim();
@@ -1701,7 +1593,7 @@ function renderDocsGraphAndTables() {
 
                 var statusBadge = comp.status === "CONTRADICTED"
                     ? '<span class="badge-pill critical">CONTRADICTED</span>'
-                    : (comp.status === "ENFORCED" ? '<span class="badge-pill success">ENFORCED BY TALON</span>' : '<span class="badge-pill info">' + escapeHTML(comp.status || "SUPPORTED") + '</span>');
+                    : (comp.status === "ENFORCED" ? '<span class="badge-pill success">ENFORCED BY TALON</span>' : '<span class="badge-pill info">' + escapeHTML(comp.status || "UNVERIFIED") + '</span>');
 
                 tr.innerHTML =
                     '<td>' +
@@ -1957,7 +1849,7 @@ function populateDocsInspector(centerNode, nodes, edges) {
     html += propertyRow("Node Tier", tierLabel);
     html += propertyRow("Scope / Package", centerNode.package || "workspace");
     if (centerNode.file) html += propertyRow("Source Location", centerNode.file);
-    html += propertyRow("Enforcement Status", centerNode.status || "ENFORCED");
+    html += propertyRow("Enforcement Status", centerNode.status || "—");
     html += '</div>';
 
     html += '<div class="detail-section-title">Connected Dots in Graph (' + connected.length + ')</div>';
@@ -2047,7 +1939,7 @@ function fillIngestTemplate(tpl) {
 }
 
 async function submitIngestDoc() {
-    var title = (document.getElementById("ingest-doc-title").value || "").trim() || "ADR-0004: Custom Architectural Rule";
+    var title = (document.getElementById("ingest-doc-title").value || "").trim() || "Untitled document";
     var docType = (document.getElementById("ingest-doc-type").value || "ADR").trim();
     var path = (document.getElementById("ingest-doc-path").value || "docs/adr/custom-rule.md").trim();
     var content = (document.getElementById("ingest-doc-content").value || "").trim();
@@ -2070,14 +1962,21 @@ async function submitIngestDoc() {
                 content: content
             })
         });
-        if (res.ok) {
-            var payload = await res.json();
-            if (payload && payload.docs_graph && payload.docs_graph.documents) {
-                state.docsGraphData = payload.docs_graph;
-                ingestedViaServer = true;
-            }
+        var payload = await res.json().catch(function() { return {}; });
+        if (!res.ok) throw new Error((payload && payload.error) || ("HTTP " + res.status));
+        if (payload && payload.docs_graph && payload.docs_graph.documents) {
+            state.docsGraphData = payload.docs_graph;
+            ingestedViaServer = true;
         }
-    } catch (e) {}
+    } catch (e) {
+        // Never add a document or rules the server did not store.
+        showToast("Document not ingested: " + e.message);
+        return;
+    }
+    if (!ingestedViaServer) {
+        showToast("Document not ingested: the server returned no result");
+        return;
+    }
 
     if (!state.docsGraphData) {
         state.docsGraphData = buildDefaultDocsGraph();
@@ -2179,7 +2078,7 @@ async function submitIngestDoc() {
     closeIngestDocModal();
     showView("docsgraph");
     renderDocsGraphAndTables();
-    showToast("✓ Ingested “" + shortenLabel(title, 32) + "” & connected " + extracted.length + " rule(s) to code graph!");
+    showToast("Ingested “" + shortenLabel(title, 32) + "”");
 }
 
 async function rescanWorkspaceDocs() {
@@ -2203,10 +2102,10 @@ async function loadTalonHub() {
             if (!res.ok) throw new Error("talon-hub HTTP " + res.status);
             var data = await res.json();
             if (isStaleWorkspaceResponse(reqEpoch, reqWs, data)) return;
-            state.talonHubData = data || { workspace: WORKSPACE, active_hooks_count: 0, total_hooks_count: 6, critical_hubs_count: 0, high_hubs_count: 0, hooks: [], risk_hubs: [], latest_verdict: { outcome: "ALLOW", net_new_violations_count: 0, baseline_violations_count: 0, adr_contradictions_count: 0, matrix_results: [] } };
+            state.talonHubData = data || buildDefaultTalonHub();
         } catch (err) {
             if (isStaleWorkspaceResponse(reqEpoch, reqWs, null)) return;
-            state.talonHubData = { workspace: WORKSPACE, active_hooks_count: 0, total_hooks_count: 6, critical_hubs_count: 0, high_hubs_count: 0, hooks: [], risk_hubs: [], latest_verdict: { outcome: "ALLOW", net_new_violations_count: 0, baseline_violations_count: 0, adr_contradictions_count: 0, matrix_results: [] } };
+            state.talonHubData = buildDefaultTalonHub();
         }
     }
     renderTalonHub();
@@ -2221,8 +2120,8 @@ function renderTalonHub() {
     var hubs = th.risk_hubs || [];
     var verdict = th.latest_verdict || {};
 
-    setText("talon-hooks-count", (th.active_hooks_count != null ? th.active_hooks_count : 0) + " / " + (th.total_hooks_count || 6));
-    setText("talon-crit-badge", (th.critical_hubs_count != null ? th.critical_hubs_count : 0) + " CRITICAL");
+    setText("talon-hooks-count", (th.active_hooks_count != null ? th.active_hooks_count : 0) + " / " + (th.total_hooks_count || hooks.length || 0));
+    setText("talon-crit-badge", (th.critical_hubs_count != null ? th.critical_hubs_count : 0) + " critical hubs");
     setText("talon-total-hubs", String(hubs.length));
     setText("talon-high-count", String(th.high_hubs_count != null ? th.high_hubs_count : 0));
 
@@ -2230,13 +2129,17 @@ function renderTalonHub() {
 
     var hooksEl = document.getElementById("talon-hooks-list");
     if (hooksEl) {
-        hooksEl.innerHTML = "";
+        hooksEl.innerHTML = hooks.length === 0
+            ? '<div class="empty-state"><div class="empty-state-title">No hooks to show</div><div class="empty-state-sub">Run <code>garuda talon init</code> in your repository to install the editor and Git hooks.</div></div>'
+            : "";
         hooks.forEach(function(h) {
             var card = document.createElement("div");
             card.className = "hook-card";
             var badge = h.installed
-                ? '<span class="badge-pill success" style="font-size:9.5px;">ACTIVE</span>'
-                : '<span class="badge-pill warning" style="font-size:9.5px;">READY</span>';
+                ? '<span class="badge-pill success" style="font-size:9.5px;">INSTALLED</span>'
+                : (h.status === "unknown"
+                    ? '<span class="badge-pill neutral" style="font-size:9.5px;" title="The repository folder for this workspace is not on this machine, so Garuda cannot see its hooks.">UNKNOWN</span>'
+                    : '<span class="badge-pill neutral" style="font-size:9.5px;">NOT INSTALLED</span>');
             card.innerHTML =
                 '<div class="hook-card-top">' +
                     '<span class="hook-card-title">' + escapeHTML(h.name) + '</span>' +
@@ -2254,38 +2157,44 @@ function renderTalonHub() {
 
 function renderTalonVerdict(verdict) {
     if (!verdict) return;
-    var outcome = verdict.outcome || "ALLOW";
+    var checked = verdict.checked !== false && verdict.outcome && verdict.outcome !== "NOT CHECKED";
+    var outcome = checked ? verdict.outcome : "NOT CHECKED";
     var pill = document.getElementById("talon-verdict-pill");
     if (pill) {
         pill.textContent = outcome;
-        pill.className = "badge-pill " + (outcome === "BLOCK" ? "critical" : (outcome === "WARN" || outcome === "REVIEW" ? "warning" : "success"));
+        pill.className = "badge-pill " + (!checked ? "neutral" : (outcome === "BLOCK" ? "critical" : (outcome === "WARN" || outcome === "REVIEW" ? "warning" : "success")));
     }
-    setText("nav-badge-talon", outcome === "BLOCK" ? "BLOCK" : "Guard");
+    setText("nav-badge-talon", outcome === "BLOCK" ? "BLOCK" : (checked ? outcome : "—"));
     setText("talon-netnew-count", String(verdict.net_new_violations_count || 0));
     setText("talon-baseline-count", String(verdict.baseline_violations_count || 0));
     setText("talon-adr-contra-count", String(verdict.adr_contradictions_count || 0));
-    setText("talon-duration-ms", (verdict.duration_ms || 18) + "ms");
-    if (verdict.merkle_block_height) {
-        setText("talon-merkle-chip", "block #" + verdict.merkle_block_height);
-    }
+    setText("talon-duration-ms", verdict.duration_ms ? (verdict.duration_ms + "ms") : "—");
+    setText("talon-merkle-chip", verdict.merkle_block_height ? ("block #" + verdict.merkle_block_height) : "not anchored");
 
     var termStatus = document.getElementById("talon-term-status");
     if (termStatus) {
         termStatus.textContent = "OUTCOME: " + outcome;
-        termStatus.style.color = outcome === "BLOCK" ? "#F87171" : "#4ADE80";
+        termStatus.style.color = outcome === "BLOCK" ? "#F87171" : (checked ? "#4ADE80" : "#CBD5E1");
     }
 
     var termBody = document.getElementById("talon-term-body");
     if (termBody) {
-        var filesCount = (verdict.touched_files && verdict.touched_files.length) || 0;
-        var symsCount = (verdict.touched_symbols && verdict.touched_symbols.length) || 0;
-        var sev = verdict.by_severity || { CRITICAL: 0, HIGH: 0 };
-        termBody.innerHTML =
-            '<div>Workspace:    <strong style="color:#FFF;">' + escapeHTML(verdict.workspace || WORKSPACE) + '</strong></div>' +
-            '<div>Diff Scope:   ' + filesCount + ' file(s), ' + symsCount + ' touched symbol(s)</div>' +
-            '<div>Blast Radius: ' + (verdict.blast_radius_affected || 0) + ' affected entities (CRITICAL=' + (sev.CRITICAL || 0) + ', HIGH=' + (sev.HIGH || 0) + ')</div>' +
-            '<div>Violations:   <strong style="color:' + (outcome === "BLOCK" ? "#F87171" : "#4ADE80") + ';">Net-New=' + (verdict.net_new_violations_count || 0) + '</strong>  |  Baseline=' + (verdict.baseline_violations_count || 0) + '  |  ADR Contradictions=' + (verdict.adr_contradictions_count || 0) + '</div>' +
-            '<div>Merkle Seal:  RFC 6962 block #' + (verdict.merkle_block_height || 52) + ' (' + (verdict.duration_ms || 18) + 'ms)</div>';
+        if (!checked) {
+            termBody.innerHTML =
+                '<div>Workspace:    <strong style="color:#FFF;">' + escapeHTML(verdict.workspace || WORKSPACE) + '</strong></div>' +
+                '<div>No diff check has been saved for this workspace yet.</div>' +
+                '<div>Run: garuda check . --diff HEAD --workspace ' + escapeHTML(WORKSPACE || "default") + ' --save</div>';
+        } else {
+            var filesCount = (verdict.touched_files && verdict.touched_files.length) || 0;
+            var symsCount = (verdict.touched_symbols && verdict.touched_symbols.length) || 0;
+            var sev = verdict.by_severity || {};
+            termBody.innerHTML =
+                '<div>Workspace:    <strong style="color:#FFF;">' + escapeHTML(verdict.workspace || WORKSPACE) + '</strong></div>' +
+                '<div>Diff Scope:   ' + filesCount + ' file(s), ' + symsCount + ' touched symbol(s)</div>' +
+                '<div>Blast Radius: ' + (verdict.blast_radius_affected || 0) + ' affected entities (CRITICAL=' + (sev.CRITICAL || 0) + ', HIGH=' + (sev.HIGH || 0) + ')</div>' +
+                '<div>Violations:   <strong style="color:' + (outcome === "BLOCK" ? "#F87171" : "#4ADE80") + ';">Net-New=' + (verdict.net_new_violations_count || 0) + '</strong>  |  Baseline=' + (verdict.baseline_violations_count || 0) + '  |  ADR Contradictions=' + (verdict.adr_contradictions_count || 0) + '</div>' +
+                '<div>Merkle Seal:  ' + (verdict.merkle_block_height ? ('RFC 6962 block #' + verdict.merkle_block_height) : 'not anchored') + (verdict.duration_ms ? (' (' + verdict.duration_ms + 'ms)') : '') + '</div>';
+        }
     }
 
     var promptBox = document.getElementById("talon-repair-prompt-box");
@@ -2296,9 +2205,11 @@ function renderTalonVerdict(verdict) {
             promptBox.textContent = "GARUDA TALON ENFORCEMENT GATE: CHANGE BLOCKED\n" +
                 verdict.violations.map(function(v) { return "  ✗ " + v; }).join("\n") + "\n\nMandatory Self-Repair Actions:\n" +
                 (verdict.self_repair_instructions || []).map(function(r, i) { return "  " + (i + 1) + ". " + r; }).join("\n");
+        } else if (!checked) {
+            promptBox.textContent = "No check yet, so there is nothing to repair.";
         } else {
-            promptBox.textContent = "GARUDA TALON ENFORCEMENT GATE: WORKSPACE CLEAN (ALLOW)\n" +
-                "0 net-new architectural policy violations or ADR contradictions detected.\n" +
+            promptBox.textContent = "GARUDA TALON ENFORCEMENT GATE: " + outcome + "\n" +
+                "0 net-new architectural policy violations or ADR contradictions in the last saved check.\n" +
                 ((verdict.self_repair_instructions && verdict.self_repair_instructions.join("\n")) || "");
         }
     }
@@ -2307,31 +2218,32 @@ function renderTalonVerdict(verdict) {
 }
 
 function renderBuildContextReceipt(verdict) {
-    var defVerdict = buildDefaultTalonHub().latest_verdict;
-    var bc = (verdict && verdict.build_context) || defVerdict.build_context;
-    var drift = (verdict && verdict.environment_drift) || defVerdict.environment_drift;
-    var matrix = (verdict && verdict.matrix_results && verdict.matrix_results.length > 0)
-        ? verdict.matrix_results
-        : defVerdict.matrix_results;
+    var bc = verdict && verdict.build_context;
+    var drift = verdict && verdict.environment_drift;
+    var matrix = (verdict && verdict.matrix_results) || [];
 
-    if (bc) {
-        setText("receipt-lang-badge", bc.language || "go");
+    if (bc && bc.graph_fingerprint && bc.graph_fingerprint !== "unindexed-workspace") {
+        setText("receipt-lang-badge", bc.language || "—");
         setText("receipt-platform-val", (bc.target_platform || (bc.target_os + "/" + bc.target_arch)) + " · CGO=" + (bc.cgo_enabled ? "true" : "false"));
-        setText("receipt-compiler-val", bc.compiler_version || "go/build constraint filter active");
+        setText("receipt-compiler-val", bc.compiler_version || "—");
         var tagsArr = bc.build_tags && bc.build_tags.length > 0 ? bc.build_tags.join(", ") : "default (none)";
         setText("receipt-tags-val", "tags: [" + tagsArr + "]");
         setText("receipt-skipped-badge", (bc.skipped_by_build_tags_count || 0) + " excluded");
-        setText("receipt-files-val", (bc.active_files_count || 148) + " active files · " + (bc.skipped_by_build_tags_count || 0) + " conditional skipped");
-        setText("receipt-tree-badge", bc.worktree_dirty ? "DIRTY (" + (bc.dirty_files_count || 1) + ")" : "CLEAN TREE");
+        setText("receipt-files-val", (bc.active_files_count || 0) + " active files · " + (bc.skipped_by_build_tags_count || 0) + " conditional skipped");
+        setText("receipt-tree-badge", bc.worktree_dirty ? "DIRTY (" + (bc.dirty_files_count || 0) + ")" : "CLEAN TREE");
         var treeBadge = document.getElementById("receipt-tree-badge");
         if (treeBadge) {
             treeBadge.className = "badge-pill mono " + (bc.worktree_dirty ? "warning" : "success");
         }
-        setText("receipt-commit-val", (bc.branch || "main") + " @ " + (bc.commit_short || (bc.commit_sha || "").slice(0, 12) || "HEAD"));
-        setText("receipt-manifest-val", "manifest lock: " + (bc.config_manifest_hash || "e7a1c904b2d81f30"));
-        setText("receipt-fp-val", "fp: " + ((bc.graph_fingerprint || "").slice(0, 18) || "e4b89c1d3a7f0e29") + "…");
-        setText("receipt-sha-val", "receipt: " + ((bc.receipt_hash || "").slice(0, 18) || "6d92a4f01b8e3c71") + "…");
-        setText("receipt-reproduce-cmd", bc.reproduce_command || verdict.reproduce_command || defVerdict.reproduce_command);
+        setText("receipt-commit-val", (bc.branch || "—") + " @ " + (bc.commit_short || (bc.commit_sha || "").slice(0, 12) || "—"));
+        setText("receipt-manifest-val", "manifest lock: " + (bc.config_manifest_hash || "—"));
+        setText("receipt-fp-val", "fp: " + ((bc.graph_fingerprint || "").slice(0, 18) || "—") + "…");
+        setText("receipt-sha-val", "receipt: " + ((bc.receipt_hash || "").slice(0, 18) || "—") + "…");
+        setText("receipt-reproduce-cmd", bc.reproduce_command || verdict.reproduce_command || "—");
+    } else {
+        ["receipt-lang-badge", "receipt-platform-val", "receipt-compiler-val", "receipt-tags-val", "receipt-skipped-badge", "receipt-tree-badge", "receipt-commit-val", "receipt-manifest-val", "receipt-fp-val", "receipt-sha-val"].forEach(function(id) { setText(id, "—"); });
+        setText("receipt-files-val", "No build receipt yet. Index a repository to record one.");
+        setText("receipt-reproduce-cmd", "garuda analyze <path> --workspace " + (WORKSPACE || "default") + " --save");
     }
 
     var driftBadge = document.getElementById("talon-drift-badge");
@@ -2353,8 +2265,8 @@ function renderBuildContextReceipt(verdict) {
         }
     } else {
         if (driftBadge) {
-            driftBadge.textContent = "0 ENV DRIFT";
-            driftBadge.className = "badge-pill success";
+            driftBadge.textContent = drift ? "0 ENV DRIFT" : "NOT CHECKED";
+            driftBadge.className = "badge-pill " + (drift ? "success" : "neutral");
         }
         if (driftBox) {
             driftBox.style.display = "none";
@@ -2363,8 +2275,10 @@ function renderBuildContextReceipt(verdict) {
     }
 
     var matrixTbody = document.getElementById("talon-matrix-tbody");
-    if (matrixTbody && matrix) {
-        matrixTbody.innerHTML = "";
+    if (matrixTbody) {
+        matrixTbody.innerHTML = matrix.length === 0
+            ? '<tr><td colspan="6" style="color:var(--muted); padding:14px;">No build matrix run for this workspace. The matrix runs when the repository folder is on this machine.</td></tr>'
+            : "";
         matrix.forEach(function(m) {
             var tr = document.createElement("tr");
             var tagsStr = (m.build_tags && m.build_tags.length > 0) ? m.build_tags.join(", ") : "none";
@@ -2382,7 +2296,7 @@ function renderBuildContextReceipt(verdict) {
                 '<td class="mono" style="font-size:11.5px; color:var(--text-2);">' + escapeHTML((m.graph_fingerprint || "").slice(0, 16)) + '…</td>' +
                 '<td>' +
                     '<div style="display:flex; align-items:center; gap:8px;">' +
-                        '<span class="badge-pill ' + outClass + '">' + escapeHTML(m.outcome || "ALLOW") + '</span>' +
+                        '<span class="badge-pill ' + outClass + '">' + escapeHTML(m.outcome || "—") + '</span>' +
                         '<button class="btn-secondary" style="height:24px; font-size:10.5px;" onclick="copyTextToClipboard(\'' + escapeJS(m.reproduce_command || "") + '\', \'Copied target reproduce command!\')">Copy Cmd</button>' +
                     '</div>' +
                 '</td>';
@@ -2393,7 +2307,7 @@ function renderBuildContextReceipt(verdict) {
 
 function copyReproduceCommand() {
     var el = document.getElementById("receipt-reproduce-cmd");
-    var cmd = (el && el.textContent) || "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --workspace default";
+    var cmd = (el && el.textContent) || "";
     copyTextToClipboard(cmd, "📋 Copied 1-line Reproduce Verdict command to clipboard!");
 }
 
@@ -2478,170 +2392,52 @@ function renderRiskHubsTable() {
 }
 
 async function runTalonCheckFromUI(action) {
-    showToast(action === "simulate_violation" ? "Simulating violating agent edit & synthesizing self-repair prompt…" : "Running diff-scoped Talon Guard against HEAD…");
+    var simulated = action === "simulate_violation" || action === "simulate_drift";
+    showToast(simulated ? "Showing an example of a blocked change…" : "Running the check…");
     try {
         var res = await fetch("/api/v1/dashboard/talon-check?workspace=" + encodeURIComponent(WORKSPACE), {
             method: "POST",
             headers: { "Content-Type": "application/json", "Accept": "application/json" },
             body: JSON.stringify({ workspace: WORKSPACE, action: action, diff_rev: "HEAD" })
         });
-        if (res.ok) {
-            var data = await res.json();
-            if (data && data.verdict) {
-                if (!state.talonHubData) state.talonHubData = buildDefaultTalonHub();
-                state.talonHubData.latest_verdict = data.verdict;
-                renderTalonVerdict(data.verdict);
-                showToast("Talon Gate Outcome: " + data.verdict.outcome);
-                return;
-            }
+        var data = await res.json().catch(function() { return {}; });
+        if (!res.ok) {
+            throw new Error((data && data.error) || ("HTTP " + res.status));
         }
-    } catch (e) {}
-
-    if (!state.talonHubData) state.talonHubData = buildDefaultTalonHub();
-    if (action === "simulate_drift") {
-        var driftVerdict = {
-            workspace: WORKSPACE,
-            outcome: "BLOCK",
-            agent_should_proceed: false,
-            touched_files: ["internal/refund/charge_bypass.go"],
-            touched_symbols: ["refund.ProcessCharge (charge_bypass.go:8)"],
-            touched_packages: ["internal/refund"],
-            blast_radius_affected: 16,
-            by_severity: { CRITICAL: 2, HIGH: 5, MEDIUM: 6, LOW: 3 },
-            net_new_violations_count: 1,
-            baseline_violations_count: 0,
-            adr_contradictions_count: 1,
-            violations: [
-                "[CI-vs-Editor Conditional Edge:BLOCK] File `internal/refund/charge_bypass.go` (active only under `-tags=legacy_bypass` on `linux/amd64`) calls `DirectSQLDriver.ExecRawBypass`, violating ADR-0001 and `payment-no-direct-db`."
-            ],
-            self_repair_instructions: [
-                "Reproduce the exact CI graph locally using: `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags legacy_bypass,purego --commit 9f8bc3fa41e2 --workspace " + WORKSPACE + "`",
-                "Remove `DirectSQLDriver.ExecRawBypass()` from conditional build file `internal/refund/charge_bypass.go` and route through `StoreGateway`."
-            ],
-            self_repair_prompt: "GARUDA TALON ENFORCEMENT GATE: CHANGE BLOCKED (CI-VS-EDITOR BUILD DRIFT)\nWorkspace: " + WORKSPACE + " | Outcome: BLOCK | Net-New Violations: 1 | ADR Contradictions: 1\nBuild Receipt: lang=go platform=linux/amd64 cgo=off tags=[legacy_bypass,purego] commit=9f8bc3fa41e2 graph_fp=9f4e2b8d1c6a\nReproduce Verdict: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags legacy_bypass,purego --commit 9f8bc3fa41e2 --workspace " + WORKSPACE + "\n\nDetected Architectural & ADR Violations:\n  ✗ [CI-vs-Editor Conditional Edge:BLOCK] `internal/refund/charge_bypass.go` (compiled only when `-tags=legacy_bypass` is active) calls `DirectSQLDriver.ExecRawBypass`\n\nMandatory Self-Repair Actions:\n  1. Run the Reproduce Verdict command above to inspect the conditional edge locally.\n  2. Refactor `internal/refund/charge_bypass.go` to call `StoreGateway.RecordSafe()` instead of `DirectSQLDriver.ExecRawBypass()`.",
-            merkle_block_height: 54,
-            duration_ms: 21,
-            reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags legacy_bypass,purego --commit 9f8bc3fa41e2 --workspace " + WORKSPACE,
-            build_context: {
-                language: "go",
-                target_os: "linux",
-                target_arch: "amd64",
-                target_platform: "linux/amd64",
-                cgo_enabled: false,
-                build_tags: ["legacy_bypass", "purego"],
-                compiler_version: "go1.24 (CI runner linux/amd64)",
-                commit_sha: "9f8bc3fa41e27b09d4c6a8123e5f70192b4c6d8e",
-                commit_short: "9f8bc3fa41e2",
-                branch: "main",
-                worktree_dirty: false,
-                config_manifest_hash: "e7a1c904b2d81f30",
-                graph_fingerprint: "9f4e2b8d1c6a0f3e7b5d9a1c4e8f2b6d0a3c7e9f1b5d8a2c6e0f4b8d2a6c9e12",
-                receipt_hash: "c184e29a7b0f3d51e6a2c8b4d0f9e1a3c5b7d9e0f2a4c6b8d0e2f4a6b8c0d2e4",
-                active_files_count: 149,
-                skipped_by_build_tags_count: 2,
-                skipped_files_sample: ["internal/refund/charge_safe.go", "cmd/garuda/win_console_windows.go"],
-                reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags legacy_bypass,purego --commit 9f8bc3fa41e2 --workspace " + WORKSPACE
-            },
-            environment_drift: {
-                drift_detected: true,
-                severity: "CRITICAL",
-                summary: "Environment drift detected (3 differences between CI receipt and local editor). Two valid builds exposed different AST edges.",
-                discrepancies: [
-                    "Target OS/Arch mismatch: CI receipt built for GOOS=linux/amd64, local editor is running on GOOS=darwin/arm64.",
-                    "CGO mismatch: CI receipt built with CGO_ENABLED=false, local editor has CGO_ENABLED=true.",
-                    "Build tags mismatch: CI receipt used tags=[legacy_bypass,purego] (activating charge_bypass.go), local editor had tags=[none] (activating charge_safe.go)."
-                ],
-                reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags legacy_bypass,purego --commit 9f8bc3fa41e2 --workspace " + WORKSPACE
-            },
-            matrix_results: buildDefaultTalonHub().latest_verdict.matrix_results.concat([
-                {
-                    target_platform: "linux/amd64",
-                    cgo_enabled: false,
-                    build_tags: ["legacy_bypass", "purego"],
-                    active_files_count: 149,
-                    skipped_by_build_tags_count: 2,
-                    skipped_files_sample: ["internal/refund/charge_safe.go"],
-                    entities_count: 893,
-                    edges_count: 2419,
-                    graph_fingerprint: "9f4e2b8d1c6a0f3e7b5d9a1c4e8f2b6d0a3c7e9f1b5d8a2c6e0f4b8d2a6c9e12",
-                    receipt_hash: "c184e29a7b0f3d51",
-                    outcome: "BLOCK",
-                    reproduce_command: "GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --tags legacy_bypass,purego --workspace " + WORKSPACE
-                }
-            ])
-        };
-        state.talonHubData.latest_verdict = driftVerdict;
-        renderTalonVerdict(driftVerdict);
-        showToast("⚠️ Simulated CI-vs-Editor Build Drift: conditional edge exposed under -tags=legacy_bypass!");
-        return;
-    }
-    if (action === "matrix_check") {
-        var matVerdict = buildDefaultTalonHub().latest_verdict;
-        state.talonHubData.latest_verdict = matVerdict;
-        renderTalonVerdict(matVerdict);
-        showToast("✓ Verified 4 cross-platform build targets (linux/amd64, darwin/arm64, windows/amd64)!");
-        return;
-    }
-    if (action === "simulate_violation") {
-        var simVerdict = {
-            workspace: WORKSPACE,
-            outcome: "BLOCK",
-            agent_should_proceed: false,
-            touched_files: ["internal/api/handler.go", "internal/refund/rate_limiter.go"],
-            touched_symbols: ["api.HandleRefund (handler.go:194)", "refund.ProcessDirectBankCall (rate_limiter.go:42)"],
-            touched_packages: ["internal/api", "internal/refund"],
-            blast_radius_affected: 19,
-            by_severity: { CRITICAL: 3, HIGH: 6, MEDIUM: 7, LOW: 3 },
-            net_new_violations_count: 2,
-            baseline_violations_count: 0,
-            adr_contradictions_count: 1,
-            violations: [
-                "[architecture-no-api-to-store-bypass:BLOCK] Layer violation: internal/api imports database/sql directly, bypassing internal/store.",
-                "[ADR:ADR-0001 Payment Refund Processing] RefundHandler MUST_NOT CALLS DirectBankAPI (Forbidden direct bank call detected in AST)."
-            ],
-            self_repair_instructions: [
-                "Remove direct `database/sql` import from `internal/api/handler.go` and route persistence through `internal/store.DecisionStore`.",
-                "Ensure `RefundHandler` calls `IdempotencyStore.CheckAndRecord` and remove the forbidden call to `DirectBankAPI` per ADR-0001."
-            ],
-            self_repair_prompt: "GARUDA TALON ENFORCEMENT GATE: CHANGE BLOCKED\nWorkspace: " + WORKSPACE + " | Outcome: BLOCK | Net-New Violations: 2 | ADR Contradictions: 1\n\nTouched Symbols in Your Diff:\n  - api.HandleRefund (handler.go:194)\n  - refund.ProcessDirectBankCall (rate_limiter.go:42)\n\nDetected Architectural & ADR Violations:\n  ✗ [architecture-no-api-to-store-bypass:BLOCK] Layer violation: internal/api imports database/sql directly, bypassing internal/store.\n  ✗ [ADR:ADR-0001 Payment Refund Processing] RefundHandler MUST_NOT CALLS DirectBankAPI\n\nMandatory Self-Repair Actions:\n  1. Remove direct `database/sql` import from `internal/api/handler.go` and route persistence through `internal/store.DecisionStore`.\n  2. Ensure `RefundHandler` calls `IdempotencyStore.CheckAndRecord` and remove the forbidden call to `DirectBankAPI` per ADR-0001.\n\nRefactor the offending code now, then invoke `garuda.talon_verify_edit` (or `garuda talon guard`) to confirm `ALLOW`.",
-            merkle_block_height: 53,
-            duration_ms: 22
-        };
-        state.talonHubData.latest_verdict = simVerdict;
-        renderTalonVerdict(simVerdict);
-        showToast("⚠️ Talon Gate BLOCKED 2 net-new violations & generated self-repair prompt!");
-    } else {
-        var cleanVerdict = buildDefaultTalonHub().latest_verdict;
-        state.talonHubData.latest_verdict = cleanVerdict;
-        renderTalonVerdict(cleanVerdict);
-        showToast("✓ Talon Diff-Scoped Gate: ALLOW (0 net-new violations)");
+        if (data && data.verdict) {
+            if (!state.talonHubData) state.talonHubData = buildDefaultTalonHub();
+            state.talonHubData.latest_verdict = data.verdict;
+            renderTalonVerdict(data.verdict);
+            showToast(data.simulated ? "Example only: this is not from your code" : ("Check finished: " + data.verdict.outcome));
+            return;
+        }
+        throw new Error("the server returned no result");
+    } catch (e) {
+        // Never show a result the server did not produce.
+        showToast("Check not run: " + e.message);
     }
 }
 
 async function installTalonHooksFromUI() {
-    showToast("Compiling TALON_CONTRACT.md & installing 6 IDE/MCP/Git hooks…");
+    showToast("Installing the editor and Git hooks in your repository…");
     try {
         var res = await fetch("/api/v1/dashboard/talon-check?workspace=" + encodeURIComponent(WORKSPACE), {
             method: "POST",
             headers: { "Content-Type": "application/json", "Accept": "application/json" },
             body: JSON.stringify({ workspace: WORKSPACE, action: "install_hooks" })
         });
-        if (res.ok) {
-            var data = await res.json();
-            if (data && data.talon_hub) {
-                state.talonHubData = data.talon_hub;
-                renderTalonHub();
-                showToast("✓ Installed & synced all 6 Garuda Talon hooks!");
-                return;
-            }
+        var data = await res.json().catch(function() { return {}; });
+        if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
+        if (data && data.talon_hub) {
+            state.talonHubData = data.talon_hub;
+            renderTalonHub();
+            showToast("Hooks installed: " + (data.talon_hub.active_hooks_count || 0) + " of " + (data.talon_hub.total_hooks_count || 0));
+            return;
         }
-    } catch (e) {}
-
-    if (!state.talonHubData) state.talonHubData = buildDefaultTalonHub();
-    state.talonHubData.active_hooks_count = 6;
-    state.talonHubData.hooks.forEach(function(h) { h.installed = true; });
-    renderTalonHub();
-    showToast("✓ Installed & synced all 6 Garuda Talon IDE, MCP & Git hooks!");
+        throw new Error("the server returned no result");
+    } catch (e) {
+        showToast("Hooks not installed: " + e.message);
+    }
 }
 
 function copyTalonRepairPrompt() {
@@ -2665,7 +2461,15 @@ function openPreEditBriefDrawer(symbolName) {
     if (!drawer || !overlay || !body) return;
 
     var hubs = (state.talonHubData && state.talonHubData.risk_hubs) || [];
-    var h = hubs.find(function(x) { return x.name === symbolName || x.name.indexOf(symbolName) !== -1; }) || hubs[0];
+    var h = hubs.find(function(x) { return x.name === symbolName || x.name.indexOf(symbolName) !== -1; });
+    if (!h) {
+        setText("drawer-title", "Talon Pre-Edit Briefing: " + symbolName);
+        setText("drawer-kind", "NOT IN THE RISK HUB LIST");
+        body.innerHTML = '<div class="empty-state"><div class="empty-state-title">No brief for ' + escapeHTML(symbolName) + ' here</div><div class="empty-state-sub">The dashboard keeps briefs for the most depended-on code only. Ask your assistant to run <code>garuda.talon_pre_edit</code> on it, or run <code>garuda talon brief ' + escapeHTML(symbolName) + '</code>.</div></div>';
+        drawer.classList.add("open");
+        overlay.classList.add("open");
+        return;
+    }
 
     setText("drawer-title", "Talon Pre-Edit Briefing: " + h.name);
     setText("drawer-kind", "GARUDA TALON PRE-FLIGHT · RISK SCORE " + h.risk_score + " (" + h.risk_tier + ")");
@@ -3089,7 +2893,7 @@ function updateNeighborhoodAndInspector(centerNode, allNodes, allEdges) {
         setText("nb-dep-sub", "0 outgoing dependencies in view");
     }
 
-    var policyDecision = (state.policiesData && state.policiesData.final_decision) || "ALLOW";
+    var policyDecision = (state.policiesData && state.policiesData.final_decision) || "NOT CHECKED";
     var activePolCount = (state.policiesData && state.policiesData.active_policies) || 0;
     setText("nb-policy-title", "Policy Gate: " + policyDecision);
     setText("nb-policy-sub", activePolCount + " active rules · click for Change Review");
@@ -3672,28 +3476,34 @@ function selectReviewTarget(val) {
     var evals = (state.policiesData && state.policiesData.latest_evaluations) || [];
     var hubs = (state.stats && state.stats.top_hubs) || [];
     var stage = document.getElementById("review-impact-stage");
+    var stats = state.stats || {};
 
+    // Every value starts as "not checked" and is filled only from real data:
+    // a recorded policy evaluation, an indexed hub or a symbol picked on the map.
     var targetName = WORKSPACE || "default";
     var pkgName = "workspace-wide";
     var filePath = "—";
-    var decision = (state.policiesData && state.policiesData.final_decision) || "ALLOW";
-    var epistemic = (state.stats && state.stats.contradicted > 0) ? "CONTRADICTED" : "SUPPORTED";
-    var ledgerText = (state.stats && state.stats.latest_block_height) ? "BLOCK #" + state.stats.latest_block_height : "Not anchored";
+    var decision = "NOT CHECKED";
+    var epistemic = stats.contradicted > 0 ? "CONTRADICTED" : "—";
+    var ledgerText = "Not anchored";
     var ruleName = "No policy evaluation selected";
     var reasonText = "Select a policy evaluation, a hub or a symbol to review it here.";
-    var evCounts = formatNumber((state.stats && state.stats.entities != null) ? state.stats.entities : 0) + " entities · " +
-                   formatNumber((state.stats && state.stats.relationships != null) ? state.stats.relationships : 0) + " relationships · 0 contradictions";
+    var evCounts = formatNumber(stats.entities || 0) + " entities · " +
+                   formatNumber(stats.relationships || 0) + " relationships · " +
+                   formatNumber(stats.contradicted || 0) + " contradictions";
     var evalId = "";
-    var callersCount = hubs.length > 0 ? hubs[0].callers : 0;
+    var callersCount = 0;
+    var targetKind = "none";
 
     if (val && val.indexOf("eval:") === 0) {
         var idx = parseInt(val.split(":")[1], 10);
         var ev = evals[idx];
         if (ev) {
+            targetKind = "eval";
             targetName = ev.subject_id || ev.policy_title;
             pkgName = ev.subject_kind || "workspace";
-            decision = ev.decision || "ALLOW";
-            epistemic = ev.contradiction_count > 0 ? "CONTRADICTED" : "SUPPORTED";
+            decision = ev.decision || "NOT CHECKED";
+            epistemic = ev.contradiction_count > 0 ? "CONTRADICTED" : (ev.claim_count > 0 ? "SUPPORTED" : "—");
             ledgerText = ev.merkle_block_height ? "BLOCK #" + ev.merkle_block_height : "Not anchored";
             ruleName = (ev.matched_predicates && ev.matched_predicates.length > 0) ? ev.matched_predicates.join(", ") : ev.policy_title;
             reasonText = ev.reason || reasonText;
@@ -3704,18 +3514,20 @@ function selectReviewTarget(val) {
         var hIdx = parseInt(val.split(":")[1], 10);
         var h = hubs[hIdx];
         if (h) {
+            targetKind = "hub";
             targetName = h.name;
             pkgName = h.package;
-            filePath = h.package + " (" + h.kind + ")";
+            filePath = h.file || h.file_path || (h.package + " (" + h.kind + ")");
             callersCount = h.callers;
-            reasonText = "Symbol " + h.name + " is an architectural hub with " + h.callers + " direct inbound callers. Changes to its signature or behavior propagate across " + h.package + ".";
+            reasonText = h.name + " has " + h.callers + " direct callers. A change to its signature or behaviour reaches each of them.";
         }
     } else if (state.selectedNode) {
+        targetKind = "symbol";
         targetName = state.selectedNode.label || state.selectedNode.id;
         pkgName = state.selectedNode.package || state.selectedNode.repo || "workspace";
         filePath = state.selectedNode.file || pkgName;
         callersCount = currentIncomingNodes.length;
-        reasonText = "Focused change impact review for " + targetName + " in package " + pkgName + ".";
+        reasonText = "Change review for " + targetName + " in package " + pkgName + ".";
     }
 
     setText("rev-ctx-target", targetName);
@@ -3726,42 +3538,63 @@ function selectReviewTarget(val) {
     var epEl = document.getElementById("rev-triad-epistemic");
     if (epEl) {
         epEl.textContent = epistemic;
-        epEl.className = "badge-pill " + (epistemic === "CONTRADICTED" ? "state-contradicted" : (epistemic === "SUPPORTED" ? "state-supported" : "state-unverified"));
+        epEl.className = "badge-pill " + (epistemic === "CONTRADICTED" ? "state-contradicted" : (epistemic === "SUPPORTED" ? "state-supported" : "neutral"));
     }
     var polEl = document.getElementById("rev-triad-policy");
     if (polEl) {
         polEl.textContent = decision;
-        polEl.className = "policy-badge " + decision;
+        polEl.className = decision === "NOT CHECKED" ? "badge-pill neutral" : ("policy-badge " + decision);
     }
     var ledEl = document.getElementById("rev-triad-ledger");
     if (ledEl) {
         ledEl.textContent = ledgerText;
     }
 
-    setText("rev-dr-id", evalId ? ("eval " + evalId.slice(0, 12)) : "live workspace check");
+    setText("rev-dr-id", evalId ? ("eval " + evalId.slice(0, 12)) : (targetKind === "none" ? "nothing selected" : "not yet checked"));
     setText("rev-dr-what", reasonText);
     setText("rev-dr-rule", ruleName);
     setText("rev-dr-evidence", evCounts);
-    var cliCmd = "./bin/garuda check --project " + (WORKSPACE || "default") + " --target " + targetName + " --policy policies --save";
+    var cliCmd = targetKind === "none"
+        ? "./bin/garuda check . --diff HEAD --workspace " + (WORKSPACE || "default") + " --save"
+        : "./bin/garuda check --project " + (WORKSPACE || "default") + " --target " + targetName + " --policy policies --save";
     setText("rev-dr-cli", cliCmd);
 
     var actionsEl = document.getElementById("rev-dr-actions");
     if (actionsEl) {
-        var btns = '<button class="btn-primary" onclick="focusSymbolOnArchitectureMap(\'' + escapeJS(targetName) + '\', \'' + escapeJS(pkgName) + '\', null)">Open in Architecture Map →</button>';
+        var btns = "";
+        if (targetKind !== "none") {
+            btns += '<button class="btn-primary" onclick="focusSymbolOnArchitectureMap(\'' + escapeJS(targetName) + '\', \'' + escapeJS(pkgName) + '\', null)">Open in Architecture Map →</button>';
+            btns += '<button class="btn-secondary" onclick="openPreEditBriefDrawer(\'' + escapeJS(targetName) + '\')">Talon Pre-Edit Brief</button>';
+        }
         if (evalId) {
             btns += '<button class="btn-secondary" onclick="verifyPolicyAnchor(\'' + escapeJS(evalId) + '\')">Verify RFC 6962 Proof</button>';
         }
-        btns += '<button class="btn-secondary" onclick="openPreEditBriefDrawer(\'' + escapeJS(targetName) + '\')">Talon Pre-Edit Brief</button>';
         actionsEl.innerHTML = btns;
     }
 
     if (stage) {
+        if (targetKind === "none") {
+            stage.innerHTML = '<div class="empty-state"><div class="empty-state-title">Nothing to review yet</div><div class="empty-state-sub">' +
+                ((stats.entities || 0) > 0
+                    ? 'Pick a hub or a policy evaluation above, or click a symbol on the Architecture Map.'
+                    : 'Index a repository first: click <strong>Index Repo URL</strong> in the top bar.') +
+                '</div></div>';
+            return;
+        }
         var inItems = currentIncomingNodes.length > 0
             ? currentIncomingNodes.slice(0, 3).map(function(x) { return x.node.label || x.node.id; })
-            : hubs.slice(0, 3).map(function(x) { return x.name; });
+            : [];
         var outItems = currentOutgoingNodes.length > 0
             ? currentOutgoingNodes.slice(0, 3).map(function(x) { return x.node.label || x.node.id; })
-            : ["store.PostgresStore", "merkle.Anchor", "policy.Evaluator"];
+            : [];
+
+        var docs = (state.docsGraphData && state.docsGraphData.documents) || [];
+        var docRow = docs.length > 0
+            ? { text: docs.length + " design doc(s) ingested for this workspace. Open Docs & Rules to see which rules apply to " + targetName + ".", badge: "SEE DOCS", cls: "neutral" }
+            : { text: "No design docs or ADRs ingested for this workspace, so no documented rules were checked.", badge: "NONE", cls: "neutral" };
+        var policyRow = evalId
+            ? { text: reasonText, badge: decision, cls: "policy-badge " + decision }
+            : { text: "No policy evaluation recorded for this target. Run the command below to check it.", badge: "NOT CHECKED", cls: "badge-pill neutral" };
 
         var stageHTML = '<div class="neighborhood-diagram" style="padding:10px 0;">' +
             '<div class="selected-fn-card">' +
@@ -3776,12 +3609,12 @@ function selectReviewTarget(val) {
                 '<div class="nb-card" onclick="showView(\'talon\')">' +
                     '<div class="nb-card-icon">&lt;/&gt; Upstream Callers</div>' +
                     '<div class="nb-card-label">' + callersCount + ' Affected Callers</div>' +
-                    '<div class="nb-card-sub">' + escapeHTML(inItems.join(", ") || "Direct entrypoints") + '</div>' +
+                    '<div class="nb-card-sub">' + escapeHTML(inItems.join(", ") || "Open the Architecture Map to list them") + '</div>' +
                 '</div>' +
-                '<div class="nb-card dependency-highlight" onclick="showView(\'docsgraph\')">' +
+                '<div class="nb-card dependency-highlight" onclick="showView(\'graph\')">' +
                     '<div class="nb-card-icon">⑂ Downstream Deps</div>' +
-                    '<div class="nb-card-label">Callee Contracts</div>' +
-                    '<div class="nb-card-sub">' + escapeHTML(outItems.join(", ")) + '</div>' +
+                    '<div class="nb-card-label">' + currentOutgoingNodes.length + ' Dependencies</div>' +
+                    '<div class="nb-card-sub">' + escapeHTML(outItems.join(", ") || "Open the Architecture Map to list them") + '</div>' +
                 '</div>' +
                 '<div class="nb-card"' + (evalId ? ' onclick="verifyPolicyAnchor(\'' + escapeJS(evalId) + '\')"' : '') + '>' +
                     '<div class="nb-card-icon">🛡️ Governance Gate</div>' +
@@ -3792,11 +3625,11 @@ function selectReviewTarget(val) {
         '</div>';
 
         stageHTML += '<div class="panel" style="margin-top:18px; margin-bottom:0;">' +
-            '<div class="panel-header"><div class="panel-title">Transitive Impact &amp; Verification Path</div></div>' +
+            '<div class="panel-header"><div class="panel-title">What was checked</div></div>' +
             '<div class="list">' +
-                '<div class="list-row"><div class="row-icon">1</div><div class="row-main"><div class="row-title">Static AST Resolution (GO_TYPES / Tree-sitter)</div><div class="row-meta">Target ' + escapeHTML(targetName) + ' resolved in package ' + escapeHTML(pkgName) + ' with confidence 1.0.</div></div><span class="badge-pill state-supported">RESOLVED</span></div>' +
-                '<div class="list-row"><div class="row-icon">2</div><div class="row-main"><div class="row-title">Document &amp; ADR Guardrail Correlation</div><div class="row-meta">Matched against ADR-0001, ADR-0002, Invariant I-11, and active YAML policies.</div></div><span class="badge-pill state-supported">ENFORCED</span></div>' +
-                '<div class="list-row"><div class="row-icon">3</div><div class="row-main"><div class="row-title">Declarative Policy &amp; RFC 6962 Merkle Seal</div><div class="row-meta">' + escapeHTML(reasonText) + '</div></div><span class="policy-badge ' + escapeHTML(decision) + '">' + escapeHTML(decision) + '</span></div>' +
+                '<div class="list-row"><div class="row-icon">1</div><div class="row-main"><div class="row-title">Found in the code index</div><div class="row-meta">' + escapeHTML(targetName) + ' is indexed in package ' + escapeHTML(pkgName) + '.</div></div><span class="badge-pill state-supported">FOUND</span></div>' +
+                '<div class="list-row"><div class="row-icon">2</div><div class="row-main"><div class="row-title">Design docs and ADRs</div><div class="row-meta">' + escapeHTML(docRow.text) + '</div></div><span class="badge-pill ' + docRow.cls + '">' + docRow.badge + '</span></div>' +
+                '<div class="list-row"><div class="row-icon">3</div><div class="row-main"><div class="row-title">Policy check and receipt</div><div class="row-meta">' + escapeHTML(policyRow.text) + '</div></div><span class="' + policyRow.cls + '">' + escapeHTML(policyRow.badge) + '</span></div>' +
             '</div>' +
         '</div>';
 
@@ -3817,9 +3650,9 @@ function buildAuditEntries() {
             actor: ev.actor || "garuda-talon",
             action: ev.reason || ("Evaluated policy " + ev.policy_title),
             object: ev.policy_title + " (" + (ev.subject_id || WORKSPACE) + ")",
-            anchor: ev.merkle_block_height ? ("block #" + ev.merkle_block_height) : "block #52",
-            result: ev.decision || "ALLOW",
-            rule: (ev.matched_predicates || []).join(", ") || "policy.ValidatePolicy",
+            anchor: ev.merkle_block_height ? ("block #" + ev.merkle_block_height) : "not anchored",
+            result: ev.decision || "—",
+            rule: (ev.matched_predicates || []).join(", ") || ev.policy_title || "—",
             lookedAt: formatNumber(ev.entity_count) + " entities, " + formatNumber(ev.claim_count) + " static claims, " + formatNumber(ev.contradiction_count) + " contradictions",
             isEval: true
         });
@@ -3833,10 +3666,10 @@ function buildAuditEntries() {
             actor: item.kind || "ast-analyzer",
             action: item.summary,
             object: item.source || WORKSPACE,
-            anchor: "block #" + ((state.stats && state.stats.latest_block_height) || 52),
-            result: item.kind === "Runtime Trace" ? "SUPPORTED" : "ALLOW",
-            rule: "canonical.SnapshotHash · GO_TYPES",
-            lookedAt: item.source || "workspace AST snapshot",
+            anchor: (state.stats && state.stats.latest_block_height) ? ("block #" + state.stats.latest_block_height) : "not anchored",
+            result: item.kind === "Runtime Trace" ? "SUPPORTED" : "RECORDED",
+            rule: item.kind || "—",
+            lookedAt: item.source || "—",
             isEval: false
         });
     });
@@ -3921,7 +3754,15 @@ function populateAuditDecisionRecord(entry) {
    ============================================================================ */
 var DEFAULT_SEARCH_SYMBOLS = [];
 
+// Show Ctrl K instead of ⌘K on Windows and Linux.
+function applyShortcutLabels() {
+    var isMac = /Mac|iPhone|iPad/.test((navigator.platform || "") + " " + (navigator.userAgent || ""));
+    if (isMac) return;
+    document.querySelectorAll(".kbd-mod-k").forEach(function(el) { el.textContent = "Ctrl K"; });
+}
+
 function setupSearch() {
+    applyShortcutLabels();
     var global = document.getElementById("global-search");
     var page = document.getElementById("search-page-input");
 
@@ -3995,6 +3836,21 @@ function runSearch(query) {
 
 function runHint(value) {
     runSearch(value);
+}
+
+// Suggest the workspace's own most depended-on code, never fixed names.
+function renderSearchHints(hubs) {
+    var el = document.getElementById("search-hints");
+    if (!el) return;
+    el.innerHTML = "";
+    hubs.slice(0, 4).forEach(function(h) {
+        var b = document.createElement("button");
+        b.className = "hint";
+        b.type = "button";
+        b.textContent = h.name;
+        b.onclick = function() { runHint(h.name); };
+        el.appendChild(b);
+    });
 }
 
 async function performSearch(query) {
@@ -4573,262 +4429,21 @@ state.activeTeamRole = "ops";
 state.humanDecisionHub = null;
 
 function buildDefaultHumanDecisionHub(teamRole) {
-    if (!state.stats || !state.stats.entities) {
-        return {
-            workspace: WORKSPACE || "default",
-            active_team_role: (teamRole || state.activeTeamRole || "ops").toLowerCase(),
-            criticality_tiers: [],
-            logic_groups: [],
-            financial_audits: [],
-            data_logic_audits: [],
-            synthesized_rulebook: { status: "AWAITING_REPO_INDEX", rules_count: 0, rules: [], markdown_content: "# Empty Workspace\n\nIndex a repository to synthesize a Base Rulebook." }
-        };
-    }
-    var team = (teamRole || state.activeTeamRole || "ops").toLowerCase();
-    var wOps = 0.70, wMkt = 0.10, wMgmt = 0.10;
-    var recOps = 70, recMkt = 10, recMgmt = 10;
-    if (team === "marketing") {
-        wOps = 0.10; wMkt = 0.70; wMgmt = 0.10;
-        recOps = 10; recMkt = 70; recMgmt = 10;
-    } else if (team === "management" || team === "finance") {
-        wOps = 0.10; wMkt = 0.10; wMgmt = 0.70;
-        recOps = 10; recMkt = 10; recMgmt = 70;
-    }
-
-    var rules = [
-        {
-            rule_id: "SYNTH-CRIT-001",
-            category: "CRITICAL_SURFACE",
-            criticality_tier: "HIGH_SEVERE",
-            inferred_from: "AST Fan-In Analysis (142 callers) on internal/api & internal/search",
-            statement: "Core surfaces (`Homepage`, `Search Bar`, `Search Results Redirect`, and `Checkout Quote Gate`) are classified as HIGH_SEVERE criticality. Automated agents and refactors MUST NOT touch or alter formulas governing these surfaces without explicit human architect sign-off.",
-            blast_radius_note: "Prevents total search-page blackouts where user queries fail to redirect.",
-            human_approved: true
-        },
-        {
-            rule_id: "SYNTH-CRIT-002",
-            category: "CRITICAL_SURFACE",
-            criticality_tier: "MEDIUM",
-            inferred_from: "AST Call Graph (19 callers) on internal/wishlist & internal/recommendations",
-            statement: "Non-blocking secondary surfaces (`Wishlist Loader`, `Promo Badges`, `Recommendations`) are classified as MEDIUM criticality. Controlled architectural trade-offs are permitted after human review of the blast-radius card.",
-            blast_radius_note: "Isolates occasional non-blocking feature degradation from mission-critical flows.",
-            human_approved: true
-        },
-        {
-            rule_id: "SYNTH-CRIT-003",
-            category: "CRITICAL_SURFACE",
-            criticality_tier: "LOW",
-            inferred_from: "Leaf UI & Telemetry Formatters (4 callers)",
-            statement: "Minor UI box alignment and formatting helpers (`FormatSearchBoxAlignment`, `RenderBadgeChip`) are classified as LOW criticality and may be updated with standard pre-commit checks.",
-            blast_radius_note: "Minimal blast radius (visual alignment only).",
-            human_approved: true
-        },
-        {
-            rule_id: "SYNTH-LOGIC-004",
-            category: "FORMULA_WEIGHT",
-            criticality_tier: "LOW",
-            inferred_from: "Multi-Team AST Formula Clustering (`Loss Ratio` across Ops, Marketing, Management)",
-            statement: "When modifying `Loss Ratio` in an Ops workflow, apply 0.70 weight to `ops.CalculateLossRatio` (LOW blast radius) and 0.10 / 0.10 to Marketing and Management variants. Never allow AI to silently overwrite `management.EvaluateEnterpriseLossRatioGate` (HIGH_SEVERE).",
-            blast_radius_note: "Requires human decision using Garuda's 0.0–1.0 weight & severity breakdown.",
-            human_approved: true
-        },
-        {
-            rule_id: "SYNTH-AUDIT-005",
-            category: "FINANCIAL_COMPLIANCE",
-            criticality_tier: "HIGH_SEVERE",
-            inferred_from: "Cross-Package Financial Lineage (`ops.AggregateClaimsPaidCrore` vs `finance.ExportExecutiveClaimsSummary`)",
-            statement: "All Crore-denominated financial and claims settlement aggregations MUST normalize raw INR by `1e7` (or Lakhs by `1e2`) via `store.CanonicalCroreAmount` so cross-team reports never diverge (e.g., 48 Crore vs 4.8 Crore).",
-            blast_radius_note: "Eliminates 10x unit-scaling discrepancies prior to statutory financial audits.",
-            human_approved: true
-        },
-        {
-            rule_id: "SYNTH-ARCH-006",
-            category: "LAYER_BOUNDARY",
-            criticality_tier: "HIGH_SEVERE",
-            inferred_from: "Hexagonal Store Boundary (`internal/api` -> `internal/store` -> `database/sql`)",
-            statement: "API and handler packages (`internal/api`, `internal/refund`) MUST NOT import `database/sql` or call `DirectBankAPI` directly; all persistence and idempotency checks must route through `internal/store`.",
-            blast_radius_note: "Enforced deterministically in 18 ms by Garuda Talon.",
-            human_approved: true
-        }
-    ];
-
-    var md = "# GARUDA AUTO-SYNTHESIZED BASE RULEBOOK\n\n" +
-        "- **Workspace**: `" + (WORKSPACE || "default") + "`\n" +
-        "- **Status**: `DRAFT_AWAITING_HUMAN_APPROVAL`\n" +
-        "- **Governance Principle**: Garuda handles the heavy lifting of discovering unorganized rules from your repo; the human developer/architect reviews, edits if needed, and approves.\n\n" +
-        "## 1. Surface Criticality Tiers (Amazon Search vs Wishlist vs UI Box Model)\n" +
-        "- **`[HIGH_SEVERE]` Core Surfaces (Homepage, Search Bar, Search Results Redirect, Claims Ledger)**: Mission-critical (142 callers). Freeze against automated AI edits.\n" +
-        "- **`[MEDIUM]` Non-Blocking Surfaces (Wishlist Loader, Promo Attribution)**: Important but non-blocking (19 callers); trade-offs permitted with human review.\n" +
-        "- **`[LOW]` Minor UI & Formatting Surfaces (Search Box UI Alignment, Badges)**: Minimal blast radius (4 callers).\n\n" +
-        "## 2. Discovered & Structured Repository Rules\n\n" +
-        rules.map(function(r) {
-            return "### `" + r.rule_id + "` — [" + r.criticality_tier + "] (" + r.category + ")\n" +
-                "- **Inferred From**: " + r.inferred_from + "\n" +
-                "- **Rule**: " + r.statement + "\n" +
-                "- **Blast Radius Note**: " + r.blast_radius_note + "\n";
-        }).join("\n");
-
+    // Used only before the server answers. It never contains example data:
+    // formulas, number checks and rules come from the indexed code or from a person.
+    var indexed = !!(state.stats && state.stats.entities);
     return {
         workspace: WORKSPACE || "default",
-        active_team_role: team,
-        criticality_tiers: [
-            {
-                id: "tier-high-search-redirect",
-                surface_name: "Core Search Bar, Search Redirect & Homepage Router",
-                package_pattern: "internal/api | internal/search | internal/router",
-                symbol_pattern: "HandleSearch | RedirectSearchQuery | ServeHomepage",
-                criticality_tier: "HIGH_SEVERE",
-                blast_radius_impact: "SEVERE BLAST RADIUS: Modifying this routing or formula can take down the entire Search Page so users searching for anything are not redirected at all (142 downstream callers).",
-                human_policy_action: "HUMAN_FREEZE_DO_NOT_TOUCH",
-                callers_count: 142,
-                defined_by: "Staff Architect / Human Gate"
-            },
-            {
-                id: "tier-high-claims-ledger",
-                surface_name: "Core Data & Logic Audit Ledger & RFC 6962 Merkle Seal",
-                package_pattern: "internal/store | internal/merkle | internal/refund",
-                symbol_pattern: "AppendLeafAndSealTx | ProcessRefund | AggregateClaimsPaidCrore",
-                criticality_tier: "HIGH_SEVERE",
-                blast_radius_impact: "SEVERE BLAST RADIUS: Core data & logic audit ledger and cryptographic Merkle proof integrity. Any unauthorized formula or schema change corrupts compliance numbers across 60+ callers.",
-                human_policy_action: "HUMAN_FREEZE_DO_NOT_TOUCH",
-                callers_count: 60,
-                defined_by: "Staff Architect / Data & Logic Audit Gate"
-            },
-            {
-                id: "tier-medium-wishlist",
-                surface_name: "Non-Blocking Wishlist Loader & Secondary Recommendations",
-                package_pattern: "internal/wishlist | internal/recommendations | internal/runtime",
-                symbol_pattern: "LoadUserWishlist | FetchRecommendations | RecomputeWorkspaceVerification",
-                criticality_tier: "MEDIUM",
-                blast_radius_impact: "MEDIUM BLAST RADIUS: Non-blocking feature. If Wishlist occasionally fails to load, core search and checkout remain intact. Human trade-offs can be considered based on architectural goals.",
-                human_policy_action: "HUMAN_TRADE_OFF_REVIEW",
-                callers_count: 19,
-                defined_by: "Product & Engineering Lead"
-            },
-            {
-                id: "tier-low-ui-alignment",
-                surface_name: "Search Box UI Alignment, CSS Badges & Telemetry Formatters",
-                package_pattern: "internal/ui | internal/api/static | internal/telemetry",
-                symbol_pattern: "FormatSearchBoxAlignment | RenderBadgeChip | FormatMetricLabel",
-                criticality_tier: "LOW",
-                blast_radius_impact: "LOW BLAST RADIUS: Minor visual misalignment of a UI box or badge formatting. Zero impact on search redirection, checkout, or data integrity.",
-                human_policy_action: "ALLOW_WITH_INFO",
-                callers_count: 4,
-                defined_by: "Frontend / Ops Team"
-            }
-        ],
-        logic_groups: [
-            {
-                concept_id: "concept-loss-ratio",
-                concept_name: "Loss Ratio Calculation (Undocumented Multi-Team Formula Drift)",
-                active_team_context: team.toUpperCase() + " TEAM CONTEXT",
-                least_harm_variant_id: "loss_ratio_ops_v1",
-                human_advisory_notice: "HUMAN-IN-THE-LOOP MANDATE: As you are working in the " + team.toUpperCase() + " team context, Garuda calculates weight " + wOps.toFixed(1) + " for Ops, " + wMkt.toFixed(1) + " for Marketing, and " + wMgmt.toFixed(1) + " for Management. We show you the exact severity and blast radius of each formula so you can make a logical human decision—Garuda never lets AI guess.",
-                variants: [
-                    {
-                        variant_id: "loss_ratio_ops_v1",
-                        team_scope: "ops",
-                        team_display_name: "Ops Team (Claims & Underwriting Operations)",
-                        symbol_name: "ops.CalculateLossRatio",
-                        file_path: "internal/ops/loss_ratio.go:42",
-                        formula_expression: "(Incurred_Claims_Paid + Loss_Adjustment_Expense) / Earned_Premium",
-                        calculated_weight: wOps,
-                        recommended_change_pct: recOps,
-                        severity_tier: "LOW",
-                        blast_radius_callers: 6,
-                        blast_radius_surfaces: ["Internal Ops Claims Queue", "Underwriting Digest UI Box Alignment"],
-                        human_impact_summary: "LOW SEVERITY (LEAST ARCHITECTURAL HARM): Isolated to internal Ops Claims Queue and UI summary box. Modifying or standardizing on this formula will at worst cause a minor visual box alignment shift in the ops widget—zero customer-facing downtime.",
-                        architecture_harm_rank: 1,
-                        human_decision_status: "AWAITING_HUMAN_DECISION"
-                    },
-                    {
-                        variant_id: "loss_ratio_marketing_v2",
-                        team_scope: "marketing",
-                        team_display_name: "Marketing & Growth Acquisition Team",
-                        symbol_name: "marketing.ComputeCampaignLossRatio",
-                        file_path: "internal/marketing/campaign_roi.go:88",
-                        formula_expression: "(Gross_Claims_Paid - Promotional_Rebates) / (Gross_Written_Premium - CAC_Spend)",
-                        calculated_weight: wMkt,
-                        recommended_change_pct: recMkt,
-                        severity_tier: "MEDIUM",
-                        blast_radius_callers: 19,
-                        blast_radius_surfaces: ["Wishlist Promo Eligibility Loader", "Campaign Attribution Banner"],
-                        human_impact_summary: "MEDIUM SEVERITY (NON-BLOCKING TRADE-OFF): Connected to Wishlist Promo Loader and attribution banners (19 callers). Changing this formula may cause promotional wishlist badges to occasionally fail to load, but core search and checkout remain online.",
-                        architecture_harm_rank: 2,
-                        human_decision_status: "AWAITING_HUMAN_DECISION"
-                    },
-                    {
-                        variant_id: "loss_ratio_mgmt_core_v3",
-                        team_scope: "management",
-                        team_display_name: "Management & Core Search/Pricing Router",
-                        symbol_name: "management.EvaluateEnterpriseLossRatioGate",
-                        file_path: "internal/api/search_pricing_gate.go:194",
-                        formula_expression: "(Total_Settled_Claims + IBNR_Reserves - Reinsurance_Recoveries) / Net_Earned_Premium",
-                        calculated_weight: wMgmt,
-                        recommended_change_pct: recMgmt,
-                        severity_tier: "HIGH_SEVERE",
-                        blast_radius_callers: 142,
-                        blast_radius_surfaces: ["Core Homepage & Search Redirect Router", "Checkout Dynamic Quote Gate", "Executive Solvency Ledger"],
-                        human_impact_summary: "HIGH / SEVERE BLAST RADIUS (DO NOT TOUCH AUTOMATICALLY): Directly wired into the synchronous Search Results Redirect & Checkout Quote Gate (142 callers). An incompatible change here will take down the whole search/redirect flow so users searching for anything cannot be redirected.",
-                        architecture_harm_rank: 3,
-                        human_decision_status: "FROZEN_SEVERE_DO_NOT_TOUCH"
-                    }
-                ]
-            }
-        ],
-        financial_audits: [
-            {
-                id: "fin-audit-claims-48cr-vs-4.8cr",
-                metric_name: "Total Claims Paid Amount (FY26 Audit Reconciliation)",
-                team_a_name: "Claims Operations & Settlement Team",
-                team_a_value_raw: 480000000,
-                team_a_value_formatted: "48.00 Crore INR (₹48,00,00,000)",
-                team_a_source_symbol: "ops.AggregateClaimsPaidCrore",
-                team_a_file_path: "internal/ops/claims_ledger.go:112",
-                team_a_formula: "SUM(settled_claims_inr) / 1e7  [Divides raw INR by 10,000,000 -> 48.0 Crore]",
-                team_b_name: "Finance & Executive Management Reporting Team",
-                team_b_value_raw: 48000000,
-                team_b_value_formatted: "4.80 Crore INR (₹4,80,00,000)",
-                team_b_source_symbol: "finance.ExportExecutiveClaimsSummary",
-                team_b_file_path: "internal/finance/executive_report.go:76",
-                team_b_formula: "SUM(settled_claims_lakhs) / 1000.0  [Divides Lakhs by 1,000 instead of 100 -> 4.8 Crore (10x Under-Report!)]",
-                variance_ratio: 10.0,
-                discrepancy_type: "10x Decimal / Unit Scale Discrepancy (48 Crore vs 4.8 Crore)",
-                root_cause_ast_trace: "AST Data-Lineage Trace: `ops.AggregateClaimsPaidCrore` reads `claims_settlement_ledger.amount_inr` and divides by `1e7` (1 Crore = 10^7 INR), yielding 48.00 Crore. However, `finance.ExportExecutiveClaimsSummary` consumes `ops_monthly_rollup.amount_lakhs` (already in Lakhs = 10^5 INR) and divides by `1000.0` instead of `100.0`, silently shifting the decimal by 10x to 4.80 Crore.",
-                severity_tier: "HIGH_SEVERE",
-                audit_status: "FLAGGED_FOR_HUMAN_AUDIT"
-            },
-            {
-                id: "fin-audit-net-premium-reinsurance",
-                metric_name: "Net Earned Premium (Q3 Statutory Filing vs BI Dashboard)",
-                team_a_name: "Actuarial & Statutory Audit Team",
-                team_a_value_raw: 1250000000,
-                team_a_value_formatted: "125.00 Crore INR",
-                team_a_source_symbol: "actuarial.ComputeStatutoryNetPremium",
-                team_a_file_path: "internal/actuarial/premium_audit.go:54",
-                team_a_formula: "Gross_Written_Premium - Unearned_Premium_Reserve - Ceded_Reinsurance",
-                team_b_name: "Growth & Marketing BI Pipeline",
-                team_b_value_raw: 1425000000,
-                team_b_value_formatted: "142.50 Crore INR",
-                team_b_source_symbol: "marketing.ReportGrossCollectedPremium",
-                team_b_file_path: "internal/marketing/bi_metrics.go:31",
-                team_b_formula: "Gross_Written_Premium (Omits 17.50 Crore Ceded Reinsurance & UPR deduction)",
-                variance_ratio: 1.14,
-                discrepancy_type: "17.50 Crore Unreconciled Ceded Reinsurance Omission",
-                root_cause_ast_trace: "AST Data-Lineage Trace: `marketing.ReportGrossCollectedPremium` queries `policies_written` without joining `reinsurance_cessions` or `unearned_premium_reserve`, overstating Net Earned Premium by 17.50 Crore INR (14.0%) compared to statutory audit books.",
-                severity_tier: "MEDIUM",
-                audit_status: "FLAGGED_FOR_HUMAN_AUDIT"
-            }
-        ],
+        active_team_role: (teamRole || state.activeTeamRole || "ops").toLowerCase(),
+        criticality_tiers: [],
+        logic_groups: [],
+        financial_audits: [],
+        data_logic_audits: [],
         synthesized_rulebook: {
-            id: "rulebook-auto-" + (WORKSPACE || "default"),
-            workspace: WORKSPACE || "default",
-            version_tag: "v1.9.0-auto-draft",
-            status: "DRAFT_AWAITING_HUMAN_APPROVAL",
-            title: "Garuda Auto-Synthesized Base Architecture, Criticality & Data Logic Audit Rulebook",
-            markdown_content: md,
-            rules: rules,
-            merkle_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            status: indexed ? "DRAFT_AWAITING_HUMAN_APPROVAL" : "AWAITING_REPO_INDEX",
+            rules_count: 0,
+            rules: [],
+            markdown_content: indexed ? "# Base rulebook\n\nLoading the draft…" : "# No repositories indexed yet\n\nIndex a repository to draft a base rulebook."
         }
     };
 }
@@ -4868,14 +4483,15 @@ function renderHumanDecisionHub() {
     }
     var hub = state.humanDecisionHub;
     var team = (hub.active_team_role || state.activeTeamRole || "ops").toUpperCase();
-    setText("audit-active-team-pill", team + " TEAM (0.70)");
+    setText("audit-active-team-pill", "Viewing as " + team.charAt(0) + team.slice(1).toLowerCase());
 
     var groups = hub.logic_groups || [];
     var container = document.getElementById("logic-variants-container");
+    var indexed = !!(state.stats && state.stats.entities);
     if (container && groups.length === 0) {
-        setText("logic-group-advisory", "No repositories indexed in workspace '" + WORKSPACE + "' yet. Index a repository to detect competing multi-team formulas and calculate 0.0–1.0 team weights.");
-        setText("audit-least-harm-foot", "No formula conflicts detected");
-        container.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-title">No competing formulas detected in this workspace</div><div class="empty-state-sub">Click <strong>🔗 + Index Repo URL</strong> in the top bar to index a codebase and analyze multi-team formula weights.</div></div>';
+        container.innerHTML = indexed
+            ? '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-title">No competing formulas checked yet</div><div class="empty-state-sub">Name the calculation you want checked, for example <code>garuda audit logic "loss ratio"</code>, or ask your assistant to run <code>garuda.disambiguate_logic</code>. Garuda searches this workspace\'s code for every version of it.</div></div>'
+            : '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-title">No code indexed in this workspace yet</div><div class="empty-state-sub">Click <strong>Index Repo URL</strong> in the top bar, or run <code>garuda analyze &lt;path&gt; --workspace ' + escapeHTML(WORKSPACE) + ' --save</code>.</div></div>';
     } else if (container && groups.length > 0) {
         var grp = groups[0];
         setText("logic-group-advisory", grp.human_advisory_notice || "");
@@ -4936,15 +4552,16 @@ function renderHumanDecisionHub() {
     if (finContainer) {
         finContainer.innerHTML = "";
         var flaggedCount = audits.filter(function(a) { return a.audit_status !== "RECONCILED_BY_HUMAN"; }).length;
-        setText("fin-audit-count-val", flaggedCount + " Flagged");
-        setText("nav-badge-audit", flaggedCount > 0 ? (flaggedCount + " Flagged") : "Clean");
+        var checkedCount = audits.length + groups.length;
+        setText("fin-audit-count-val", flaggedCount + " flagged");
+        setText("nav-badge-audit", flaggedCount > 0 ? (flaggedCount + " flagged") : (checkedCount > 0 ? "OK" : "—"));
         var statusPillEl = document.getElementById("fin-audit-status-pill");
         if (statusPillEl) {
-            statusPillEl.textContent = flaggedCount > 0 ? (flaggedCount + " Discrepancy Flagged") : "0 Discrepancies";
-            statusPillEl.className = "badge-pill " + (flaggedCount > 0 ? "critical" : "success");
+            statusPillEl.textContent = flaggedCount > 0 ? (flaggedCount + " to review") : (checkedCount > 0 ? "Nothing to review" : "No checks yet");
+            statusPillEl.className = "badge-pill " + (flaggedCount > 0 ? "critical" : (checkedCount > 0 ? "success" : "neutral"));
         }
         if (audits.length === 0) {
-            finContainer.innerHTML = '<div class="empty-state"><div class="empty-state-title">No cross-team data or unit-scale discrepancies in this workspace</div><div class="empty-state-sub">Index a repository or click <strong>+ Simulate Custom Unit-Scale Check</strong> to test cross-team metric lineage.</div></div>';
+            finContainer.innerHTML = '<div class="empty-state"><div class="empty-state-title">No number checks yet</div><div class="empty-state-sub">Click <strong>Compare two numbers</strong> to compare two teams\' figures for the same metric.</div></div>';
         }
 
         audits.forEach(function(a) {
@@ -4954,12 +4571,12 @@ function renderHumanDecisionHub() {
             card.innerHTML =
                 '<div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">' +
                     '<div>' +
-                        '<span class="badge-pill ' + (isRec ? "success" : "critical") + '">' + (isRec ? "✓ RECONCILED BY HUMAN AUDITOR" : "⚠️ " + escapeHTML(a.discrepancy_type)) + '</span>' +
+                        '<span class="badge-pill ' + (isRec ? "success" : "critical") + '">' + (isRec ? "Resolved" : escapeHTML(a.discrepancy_type)) + '</span>' +
                         '<span style="font-weight:700; font-size:15px; color:var(--text); margin-left:8px;">' + escapeHTML(a.metric_name) + '</span>' +
                     '</div>' +
                     '<div style="display:flex; gap:8px; align-items:center;">' +
                         '<span class="weight-badge" style="background:' + (isRec ? "var(--green)" : "var(--red)") + '; color:#FFF;">Variance: ' + Number(a.variance_ratio || 1).toFixed(2) + 'x Mismatch</span>' +
-                        (!isRec ? '<button class="btn-primary" style="height:28px; font-size:11.5px;" onclick="reconcileFinancialAuditItem(\'' + escapeJS(a.id) + '\')">✓ Approve Canonical Crore Fix</button>' : '') +
+                        (!isRec ? '<button class="btn-primary" style="height:28px; font-size:11.5px;" onclick="reconcileFinancialAuditItem(\'' + escapeJS(a.id) + '\')">Mark as resolved</button>' : '') +
                     '</div>' +
                 '</div>' +
                 '<div class="fin-vs-grid">' +
@@ -4978,7 +4595,7 @@ function renderHumanDecisionHub() {
                     '</div>' +
                 '</div>' +
                 '<div style="font-size:12.5px; color:var(--text); line-height:1.5; background:var(--bg); padding:10px 14px; border-radius:6px; border:1px solid var(--border);">' +
-                    '<strong>🔍 Garuda AST &amp; Data-Lineage Audit Root Cause:</strong> ' + escapeHTML(a.root_cause_ast_trace) +
+                    '<strong>What Garuda knows:</strong> ' + escapeHTML(a.root_cause_ast_trace) +
                 '</div>';
             finContainer.appendChild(card);
         });
@@ -5033,7 +4650,7 @@ async function reconcileFinancialAuditItem(auditId) {
             if (data && data.financial_audits && state.humanDecisionHub) {
                 state.humanDecisionHub.financial_audits = data.financial_audits;
                 renderHumanDecisionHub();
-                showToast("✓ Reconciled financial discrepancy & locked Crore normalization rule!");
+                showToast("Marked as resolved");
                 return;
             }
         }
@@ -5045,35 +4662,54 @@ async function reconcileFinancialAuditItem(auditId) {
         });
         renderHumanDecisionHub();
     }
-    showToast("✓ Reconciled financial discrepancy & locked Crore normalization rule!");
+    showToast("Marked as resolved");
 }
 
-async function simulateCustomFinancialAudit() {
-    var customItem = {
-        id: "fin-audit-sim-" + Date.now(),
-        metric_name: "Q4 Claims Reserve vs Reinsurance Recovery (Simulated Audit)",
-        team_a_name: "Ops Claims Settlement Ledger",
-        team_a_value_raw: 480000000,
-        team_a_value_formatted: "48.00 Crore INR",
-        team_a_source_symbol: "ops.ComputeQ4ClaimsReserveCrore",
-        team_a_file_path: "internal/ops/reserve_rollup.go:64",
-        team_a_formula: "SUM(reserve_inr) / 1e7 (48.00 Crore)",
-        team_b_name: "Management Quarterly Board Deck Export",
-        team_b_value_raw: 48000000,
-        team_b_value_formatted: "4.80 Crore INR",
-        team_b_source_symbol: "management.ExportBoardClaimsCrore",
-        team_b_file_path: "internal/finance/board_export.go:91",
-        team_b_formula: "SUM(reserve_lakhs) / 1000.0 (4.80 Crore — 10x unit divisor bug)",
-        variance_ratio: 10.0,
-        discrepancy_type: "10x Unit Divisor Discrepancy (48.00 Cr vs 4.80 Cr)",
-        root_cause_ast_trace: "Garuda AST & SQL Lineage Audit caught a 10x unit-scaling mismatch between `ops.ComputeQ4ClaimsReserveCrore` (48.00 Cr) and `management.ExportBoardClaimsCrore` (4.80 Cr) before board/audit submission.",
-        severity_tier: "HIGH_SEVERE",
-        audit_status: "FLAGGED_FOR_HUMAN_AUDIT"
+function openNumberCheckForm() {
+    var paneBtn = document.querySelector("#view-audit .surface-tab-btn:nth-child(2)");
+    if (paneBtn) switchSurfaceSubTab('view-audit', 'audit-pane-data', paneBtn);
+    var form = document.getElementById("number-check-form");
+    if (form) { form.style.display = ""; var first = form.querySelector("input"); if (first) first.focus(); }
+}
+
+function closeNumberCheckForm() {
+    var form = document.getElementById("number-check-form");
+    if (form) { form.reset(); form.style.display = "none"; }
+}
+
+async function submitNumberCheck(ev) {
+    if (ev) ev.preventDefault();
+    var form = document.getElementById("number-check-form");
+    if (!form) return;
+    var fd = new FormData(form);
+    var body = {
+        workspace: WORKSPACE,
+        metric_name: String(fd.get("metric") || "").trim(),
+        team_a_name: String(fd.get("team_a") || "").trim(),
+        team_a_value_cr: parseFloat(fd.get("value_a")),
+        team_b_name: String(fd.get("team_b") || "").trim(),
+        team_b_value_cr: parseFloat(fd.get("value_b"))
     };
-    if (!state.humanDecisionHub) state.humanDecisionHub = buildDefaultHumanDecisionHub(state.activeTeamRole);
-    state.humanDecisionHub.financial_audits.unshift(customItem);
-    renderHumanDecisionHub();
-    showToast("⚠️ Caught 10x financial discrepancy (48.00 Cr vs 4.80 Cr) before external audit!");
+    if (!(body.team_a_value_cr > 0) || !(body.team_b_value_cr > 0)) {
+        showToast("Enter both figures as numbers above zero");
+        return;
+    }
+    try {
+        var res = await fetch("/api/v1/dashboard/financial-audit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var data = await res.json();
+        var items = (data && data.financial_audits) || [];
+        if (!state.humanDecisionHub) state.humanDecisionHub = buildDefaultHumanDecisionHub(state.activeTeamRole);
+        state.humanDecisionHub.financial_audits = items.concat(state.humanDecisionHub.financial_audits || []);
+        closeNumberCheckForm();
+        renderHumanDecisionHub();
+    } catch (e) {
+        showToast("Could not compare the numbers: " + e.message);
+    }
 }
 
 function renderCriticalityTiersGrid() {
@@ -5085,7 +4721,7 @@ function renderCriticalityTiersGrid() {
     var tiers = (state.humanDecisionHub && state.humanDecisionHub.criticality_tiers) || [];
     grid.innerHTML = "";
     if (tiers.length === 0) {
-        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-title">No surface criticality tiers classified yet</div><div class="empty-state-sub">Index a repository in workspace <code>' + escapeHTML(WORKSPACE) + '</code> to classify High/Severe, Medium, and Low blast-radius surfaces.</div></div>';
+        grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-title">No code classified yet</div><div class="empty-state-sub">Once a repository is indexed in <code>' + escapeHTML(WORKSPACE) + '</code>, its most depended-on code is listed here with how many callers it has.</div></div>';
         return;
     }
     tiers.forEach(function(t) {
@@ -5104,7 +4740,7 @@ function renderCriticalityTiersGrid() {
             '<div style="font-size:11.5px; color:var(--text-2); line-height:1.45; margin-top:4px;">' + escapeHTML(t.blast_radius_impact) + '</div>' +
             '<div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">' +
                 '<span class="kbd-chip">' + escapeHTML(t.human_policy_action) + '</span>' +
-                '<span style="font-size:10.5px; color:var(--muted);">' + escapeHTML(t.defined_by || "Human Gate") + '</span>' +
+                '<span style="font-size:10.5px; color:var(--muted);">' + escapeHTML(t.defined_by || "") + '</span>' +
             '</div>';
         grid.appendChild(card);
     });
@@ -5124,15 +4760,23 @@ function renderRulebookStudio() {
 
     if (badgeEl) {
         var isApp = rb.status === "APPROVED_BASE_RULEBOOK";
-        badgeEl.textContent = isApp ? "✓ APPROVED BASE RULEBOOK" : "DRAFT · AWAITING HUMAN APPROVAL";
-        badgeEl.className = "badge-pill " + (isApp ? "success" : "warning");
+        var noDraft = rb.status === "AWAITING_REPO_INDEX";
+        badgeEl.textContent = isApp ? "Approved" : (noDraft ? "No draft yet" : "Draft · waiting for approval");
+        badgeEl.className = "badge-pill " + (isApp ? "success" : (noDraft ? "neutral" : "warning"));
     }
     if (chipEl && rb.merkle_hash) {
         chipEl.textContent = "SHA-256: " + rb.merkle_hash.slice(0, 16) + "…";
     }
-    if (!areaEl.value || areaEl.dataset.ws !== WORKSPACE) {
+    // Replace the text whenever a new draft arrives, unless the person has
+    // started editing this workspace's draft.
+    var draftKey = WORKSPACE + "|" + (rb.id || "") + "|" + (rb.status || "") + "|" + (rb.merkle_hash || "");
+    if (!areaEl.dataset.wired) {
+        areaEl.addEventListener("input", function() { areaEl.dataset.edited = WORKSPACE; });
+        areaEl.dataset.wired = "1";
+    }
+    if (areaEl.dataset.key !== draftKey && areaEl.dataset.edited !== WORKSPACE) {
         areaEl.value = (rb.markdown_content || "").replace(/\\n/g, "\n");
-        areaEl.dataset.ws = WORKSPACE;
+        areaEl.dataset.key = draftKey;
     }
 
     listEl.innerHTML = "";
@@ -5148,27 +4792,24 @@ function renderRulebookStudio() {
                     '<span class="kbd-chip">' + escapeHTML(r.category) + '</span>' +
                 '</div>' +
                 '<div style="font-size:12px; color:var(--text); margin-top:4px; line-height:1.4;">' + escapeHTML(r.statement) + '</div>' +
-                '<div style="font-size:11px; color:var(--muted); margin-top:3px;">Inferred from: ' + escapeHTML(r.inferred_from) + ' · ' + escapeHTML(r.blast_radius_note) + '</div>' +
+                '<div style="font-size:11px; color:var(--muted); margin-top:3px;">Based on: ' + escapeHTML(r.inferred_from) + ' · ' + escapeHTML(r.blast_radius_note) + '</div>' +
             '</div>';
         listEl.appendChild(row);
     });
 }
 
-function regenerateBaseRulebookDraft() {
-    state.humanDecisionHub = buildDefaultHumanDecisionHub(state.activeTeamRole);
+async function regenerateBaseRulebookDraft() {
     var areaEl = document.getElementById("synthesized-rulebook-textarea");
-    if (areaEl) {
-        areaEl.value = state.humanDecisionHub.synthesized_rulebook.markdown_content.replace(/\\n/g, "\n");
-    }
-    renderRulebookStudio();
-    showToast("↻ Re-synthesized draft Base Rulebook from repository AST & criticality tiers!");
+    if (areaEl) { areaEl.dataset.key = ""; areaEl.dataset.edited = ""; }
+    await loadHumanDecisionHub(state.activeTeamRole);
+    showToast("Draft rebuilt from the indexed code");
 }
 
 async function approveBaseRulebookFromUI() {
     var areaEl = document.getElementById("synthesized-rulebook-textarea");
     var approverEl = document.getElementById("rulebook-approver-input");
     var md = (areaEl && areaEl.value) || "";
-    var approver = (approverEl && approverEl.value) || "Primary Stakeholder";
+    var approver = (approverEl && approverEl.value.trim()) || "";
 
     try {
         var res = await fetch("/api/v1/dashboard/rulebook-approve?workspace=" + encodeURIComponent(WORKSPACE), {
@@ -5180,23 +4821,24 @@ async function approveBaseRulebookFromUI() {
                 approved_by: approver
             })
         });
-        if (res.ok) {
-            var data = await res.json();
-            if (data && data.rulebook && state.humanDecisionHub) {
-                state.humanDecisionHub.synthesized_rulebook = data.rulebook;
-                if (areaEl) areaEl.value = data.rulebook.markdown_content;
-                renderRulebookStudio();
-                showToast("✓ Base Rulebook approved by " + approver + " & sealed in .garuda/APPROVED_BASE_RULEBOOK.md!");
-                return;
-            }
+        if (!res.ok) {
+            var errBody = await res.json().catch(function() { return {}; });
+            throw new Error(errBody.error || ("HTTP " + res.status));
         }
-    } catch (e) {}
-
-    if (!state.humanDecisionHub) state.humanDecisionHub = buildDefaultHumanDecisionHub(state.activeTeamRole);
-    state.humanDecisionHub.synthesized_rulebook.status = "APPROVED_BASE_RULEBOOK";
-    state.humanDecisionHub.synthesized_rulebook.approved_by = approver;
-    renderRulebookStudio();
-    showToast("✓ Base Rulebook approved by " + approver + " & sealed as workspace baseline!");
+        var data = await res.json();
+        if (data && data.rulebook) {
+            if (!state.humanDecisionHub) state.humanDecisionHub = buildDefaultHumanDecisionHub(state.activeTeamRole);
+            state.humanDecisionHub.synthesized_rulebook = data.rulebook;
+            if (areaEl) areaEl.value = data.rulebook.markdown_content;
+            renderRulebookStudio();
+            showToast("Rulebook approved" + (data.rulebook.approved_by ? " by " + data.rulebook.approved_by : ""));
+            return;
+        }
+        throw new Error("the server did not return the approved rulebook");
+    } catch (e) {
+        // Never show a rulebook as approved unless the server saved it.
+        showToast("Rulebook not approved: " + e.message);
+    }
 }
 
 function copyRulebookMarkdown() {
@@ -5340,14 +4982,15 @@ function fillRepoPreset(url, branch) {
     if (brEl) brEl.value = branch || "";
 }
 
-function submitIngestRepo() {
+async function submitIngestRepo() {
     var urlEl = document.getElementById("ingest-repo-url");
     var wsEl = document.getElementById("ingest-repo-workspace");
     var brEl = document.getElementById("ingest-repo-branch");
     var prog = document.getElementById("ingest-repo-progress");
     var stepText = document.getElementById("ingest-repo-step-text");
-    var pctText = document.getElementById("ingest-repo-pct");
-    var bar = document.getElementById("ingest-repo-bar");
+    var elapsedEl = document.getElementById("ingest-repo-elapsed");
+    var track = document.getElementById("ingest-repo-track");
+    var resultEl = document.getElementById("ingest-repo-result");
     var btn = document.getElementById("ingest-repo-submit-btn");
 
     var repoURL = (urlEl && urlEl.value || "").trim();
@@ -5355,62 +4998,59 @@ function submitIngestRepo() {
     var branch = (brEl && brEl.value || "").trim();
 
     if (!repoURL) {
-        submitCreateEmptyWorkspace();
+        showToast("Paste a repository URL or folder path first");
+        if (urlEl) urlEl.focus();
         return;
     }
 
+    // Real progress only: the server does not report steps, so show what is
+    // happening and how long it has taken, not an invented percentage.
     if (prog) prog.style.display = "block";
+    if (track) track.style.display = "";
+    if (resultEl) { resultEl.style.display = "none"; resultEl.innerHTML = ""; }
     if (btn) btn.disabled = true;
-    if (stepText) stepText.textContent = "1/3 · Cloning & resolving repository tree (" + repoURL + ")…";
-    if (pctText) pctText.textContent = "32%";
-    if (bar) bar.style.width = "32%";
+    if (stepText) stepText.textContent = "Cloning and indexing " + repoURL + "… this can take a minute for large repositories.";
+    var started = Date.now();
+    var timer = setInterval(function() {
+        if (elapsedEl) elapsedEl.textContent = Math.round((Date.now() - started) / 1000) + "s";
+    }, 1000);
 
-    setTimeout(function() {
-        if (stepText) stepText.textContent = "2/3 · Extracting AST entities, call graph & ADR claims…";
-        if (pctText) pctText.textContent = "68%";
-        if (bar) bar.style.width = "68%";
-    }, 380);
+    try {
+        var res = await fetch("/api/v1/dashboard/repo-ingest?workspace=" + encodeURIComponent(targetWs), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ repo_url: repoURL, workspace: targetWs, branch: branch })
+        });
+        var payload = await res.json().catch(function() { return {}; });
+        if (!res.ok) throw new Error((payload && payload.error) || ("HTTP " + res.status));
 
-    var xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/v1/dashboard/repo-ingest?workspace=" + encodeURIComponent(targetWs), true);
-    xhr.setRequestHeader("Content-Type", "application/json");
-    xhr.setRequestHeader("Accept", "application/json");
-    xhr.onreadystatechange = function() {
-        if (xhr.readyState !== 4) return;
-        if (stepText) stepText.textContent = "3/3 · Sealing RFC 6962 receipt & updating workspace topology…";
-        if (pctText) pctText.textContent = "100%";
-        if (bar) bar.style.width = "100%";
-        if (btn) btn.disabled = false;
-
-        var slug = repoURL.replace(/\.git$/, "").split("/").slice(-2).join("/");
-        var payload = null;
-        try { payload = JSON.parse(xhr.responseText); } catch (e) {}
-
-        if (state.stats) {
-            state.stats.repositories = (payload && payload.repositories_indexed) || ((state.stats.repositories || 1) + 1);
-            if (payload && payload.entities_indexed) state.stats.entities = payload.entities_indexed;
-            if (payload && payload.packages_indexed) state.stats.packages = payload.packages_indexed;
-            if (payload && payload.relationships_indexed) state.stats.relationships = payload.relationships_indexed;
-            state.stats.repo_stats = state.stats.repo_stats || [];
-            state.stats.repo_stats.unshift({
-                name: slug || repoURL,
-                language: "go",
-                packages: (payload && payload.packages_indexed) || 0,
-                entities: (payload && payload.entities_indexed) || 0,
-                relationships: (payload && payload.relationships_indexed) || 0
-            });
-            renderStats();
+        if (stepText) stepText.textContent = "Done in " + Math.round((Date.now() - started) / 1000) + "s.";
+        if (track) track.style.display = "none";
+        if (resultEl) {
+            resultEl.style.display = "block";
+            resultEl.innerHTML = 'Indexed <strong>' + formatNumber(payload.entities_indexed || 0) + '</strong> functions and types in <strong>' +
+                formatNumber(payload.packages_indexed || 0) + '</strong> packages into workspace <code>' + escapeHTML(targetWs) + '</code>. ' +
+                '<button type="button" class="btn-primary" style="margin-left:6px;" onclick="finishIngestRepo(\'' + escapeJS(targetWs) + '\')">Open the workspace</button>';
         }
+        showToast("Indexed " + repoURL);
+    } catch (e) {
+        if (stepText) stepText.textContent = "Not indexed.";
+        if (track) track.style.display = "none";
+        if (resultEl) {
+            resultEl.style.display = "block";
+            resultEl.innerHTML = '<span style="color:var(--red);">' + escapeHTML(e.message) + '</span>';
+        }
+    } finally {
+        clearInterval(timer);
+        if (btn) btn.disabled = false;
+    }
+}
 
-        setTimeout(function() {
-            closeIngestRepoModal();
-            registerAndSwitchWorkspaceInUI(targetWs);
-            loadWorkspacePicker();
-            showToast("🦅 Indexed repository " + (slug || repoURL) + " into workspace '" + targetWs + "'!");
-            loadAll();
-        }, 420);
-    };
-    xhr.send(JSON.stringify({ repo_url: repoURL, workspace: targetWs, branch: branch }));
+function finishIngestRepo(targetWs) {
+    closeIngestRepoModal();
+    registerAndSwitchWorkspaceInUI(targetWs);
+    loadWorkspacePicker();
+    loadAll();
 }
 
 /* ============================================================================

@@ -86,7 +86,7 @@ func TestAll54RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 		{"garuda.inspect", map[string]interface{}{"name": "Engine", "workspace": "default"}, "status", map[string]interface{}{"entity_id": "bad-uuid"}, "not_found_or_false"},
 		{"garuda.subclasses", map[string]interface{}{"workspace": "default"}, "results", map[string]interface{}{"name": "NonExistentSymbolXYZ"}, "not_found_or_false"},
 		{"garuda.implementers", map[string]interface{}{"workspace": "default"}, "results", map[string]interface{}{"name": "NonExistentInterfaceXYZ"}, "not_found_or_false"},
-		{"garuda.neighbors", map[string]interface{}{"name": "Engine", "workspace": "default"}, "neighbors", map[string]interface{}{"name": "NonExistentNeighborXYZ"}, "not_found_or_false"},
+		{"garuda.neighbors", map[string]interface{}{"name": "Engine", "workspace": "default"}, "results", map[string]interface{}{"name": "NonExistentNeighborXYZ"}, "not_found_or_false"},
 		{"garuda.find_entity", map[string]interface{}{"name": "Engine", "workspace": "default"}, "results", map[string]interface{}{"tenant_id": "bad-uuid"}, "error"},
 
 		// 21-23: Multi-Agent Tasks, Handoffs & Checkpoints

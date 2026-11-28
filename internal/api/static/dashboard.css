@@ -859,3 +859,21 @@ body.sidebar-collapsed .sidebar {
 .teams-card-text { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }
 .teams-card-note { font-size: 12px; color: var(--muted); }
 .teams-card .btn-secondary { display: inline-flex; margin-top: 12px; text-decoration: none; }
+
+/* Data & Logic Audit: manual number check */
+.number-check-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; padding: 14px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.number-check-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.number-check-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.number-check-note { font-size: 11px; color: var(--muted); }
+
+/* Repository indexing: indeterminate bar (the server reports no step-by-step progress) */
+.ingest-indeterminate { position: relative; }
+.ingest-indeterminate > div { position: absolute; top: 0; bottom: 0; width: 30%; border-radius: 3px; background: var(--accent-emerald, var(--green)); animation: ingest-slide 1.4s ease-in-out infinite; }
+@keyframes ingest-slide { 0% { left: -30%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .ingest-indeterminate > div { animation: none; left: 0; width: 100%; opacity: 0.5; } }
+
+/* Top bar: keep buttons on one line; drop the less important ones as the window narrows */
+.topbar-right > * { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 1280px) { #honest-system-pill { display: none; } }
+@media (max-width: 1100px) { #topbar-team-btn, .topbar-right .refresh-button { display: none; } }
+@media (max-width: 900px) { .global-search { display: none; } }

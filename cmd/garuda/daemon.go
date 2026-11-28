@@ -162,7 +162,7 @@ func handleUp() {
 	}
 
 	fmt.Println("\n✅ Garuda runtime is ONLINE!")
-	fmt.Println("🌐 Mission Control: http://localhost:8080/dashboard")
+	fmt.Println("🌐 Dashboard: " + getAPIAddr() + "/dashboard")
 	openDashboard()
 
 	sigChan := make(chan os.Signal, 1)
@@ -201,7 +201,7 @@ func handleStatus() {
 		fmt.Printf("⚠️ Garuda Gateway UNHEALTHY (status %d).\n", resp.StatusCode)
 		return
 	}
-	fmt.Println("✅ Garuda Gateway: ONLINE (:8080)")
+	fmt.Println("✅ Garuda Gateway: ONLINE (" + getAPIAddr() + ")")
 }
 
 func openDashboard() {

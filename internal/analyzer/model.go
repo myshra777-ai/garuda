@@ -58,6 +58,10 @@ type Entity struct {
 	Methods      []Method   `json:"methods,omitempty"`
 	Signature    string     `json:"signature,omitempty"`
 	Comments     string     `json:"comments,omitempty"`
+	// Generated is true for entities declared in generated code (a "Code
+	// generated ... DO NOT EDIT." header, or a generator file name). They stay
+	// in the graph for type resolution but are left out of hub rankings.
+	Generated bool `json:"generated,omitempty"`
 }
 
 // Field represents a struct field or interface method parameter.
