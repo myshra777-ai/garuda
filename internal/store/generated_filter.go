@@ -31,8 +31,13 @@ func ProductionCodeSQL(alias string) string {
 // generated types implement, or a helper every test calls, otherwise ranks
 // as the most depended-on code in the repository.
 func FromProductionCodeSQL(claimAlias string) string {
+	// gen.workspace_id ties the lookup to the claim's workspace, so the
+	// planner never evaluates the path patterns over every workspace's
+	// entities (a hash anti-join over the whole table took more than 15s on
+	// a database holding a dozen scanned repositories).
 	return ` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
-		`.from_entity_id AND (` + generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
+		`.from_entity_id AND gen.workspace_id = ` + claimAlias + `.workspace_id AND (` +
+		generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
 }
 
 func testSQL(alias string) string {

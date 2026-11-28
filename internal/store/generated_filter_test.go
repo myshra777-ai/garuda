@@ -14,7 +14,7 @@ func TestGeneratedFilters(t *testing.T) {
 		t.Errorf("NotGeneratedSQL(e) = %s", ng)
 	}
 	hw := FromProductionCodeSQL("c")
-	for _, want := range []string{" AND NOT EXISTS (", "gen.id = c.from_entity_id", "gen.is_generated", `\.pb\.go`, "zz_generated"} {
+	for _, want := range []string{" AND NOT EXISTS (", "gen.id = c.from_entity_id", "gen.workspace_id = c.workspace_id", "gen.is_generated", `\.pb\.go`, "zz_generated"} {
 		if !strings.Contains(hw, want) {
 			t.Errorf("FromProductionCodeSQL(c) lacks %q: %s", want, hw)
 		}
