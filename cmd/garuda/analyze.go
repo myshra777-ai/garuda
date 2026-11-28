@@ -302,7 +302,7 @@ func handleAnalyze(path string) {
 			os.Exit(1)
 		}
 
-		persistCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		persistCtx, cancel := context.WithTimeout(context.Background(), persistTimeout())
 		defer cancel()
 
 		if err := store.Migrate(dbURL, "migrations"); err != nil {
@@ -462,7 +462,14 @@ func handleAnalyze(path string) {
 
 		err = st.SaveSemanticGraph(persistCtx, tenantUUID, workspaceID, repoID, revisionID, result, commitSHA)
 		if err != nil {
-			fmt.Printf("⚠️ Failed to save semantic graph: %v\n", err)
+			// A graph that was not saved is a failed analysis: exit non-zero
+			// so callers (the dashboard's repository indexing, CI) report the
+			// failure instead of a successful scan with no code in it.
+			fmt.Fprintf(os.Stderr, "❌ Failed to save semantic graph: %v\n", err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				fmt.Fprintf(os.Stderr, "   Saving took longer than %s. Set GARUDA_PERSIST_TIMEOUT (for example 30m) and run again.\n", persistTimeout())
+			}
+			os.Exit(1)
 		} else {
 			fmt.Printf("   🧠 Semantic graph saved (%d entities, %d relationships, commit: %s)\n",
 				len(result.Entities), len(result.Relationships), commitSHA[:min(14, len(commitSHA))])
@@ -558,4 +565,16 @@ func printDiffReport(report *analyzer.DiffReport) {
 	fmt.Printf("  Additions:        %d\n", report.Summary.Additions)
 	fmt.Printf("  Removals:         %d\n", report.Summary.Removals)
 	fmt.Printf("  Modified:         %d\n", report.Summary.Modified)
+}
+
+// persistTimeout bounds how long saving an analysis may take. Large
+// repositories write hundreds of thousands of rows; the old fixed 60s
+// failed on them. GARUDA_PERSIST_TIMEOUT accepts a Go duration ("30m").
+func persistTimeout() time.Duration {
+	if v := strings.TrimSpace(os.Getenv("GARUDA_PERSIST_TIMEOUT")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return 15 * time.Minute
 }

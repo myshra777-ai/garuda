@@ -889,6 +889,7 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 	// rules. Hooks are installed only when someone clicks Install hooks.
 
 	var entitiesCount, packagesCount, relsCount, reposCount int
+	counted := false
 	if pg, ok := s.store.(*store.PostgresStore); ok && pg != nil && pg.Pool() != nil {
 		if workspaceID == uuid.Nil {
 			workspaceID, _ = store.ResolveWorkspaceID(ctx, pg.Pool(), tenantID, wsName)
@@ -897,7 +898,15 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM repositories WHERE workspace_id = $1`, workspaceID).Scan(&reposCount)
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE kind != 'external')::int, COUNT(DISTINCT package)::int FROM entities WHERE workspace_id = $1`, workspaceID).Scan(&entitiesCount, &packagesCount)
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM claims WHERE workspace_id = $1`, workspaceID).Scan(&relsCount)
+			counted = true
 		}
+	}
+
+	if counted && entitiesCount == 0 {
+		// The analyzer exited cleanly but nothing is in the workspace: report
+		// it as a failure rather than a successful scan of an empty repository.
+		writeJSONError(w, http.StatusUnprocessableEntity, "indexing saved no code: "+lastLines(analyzeOutput, 3), map[string]any{"cli_output": analyzeOutput})
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
