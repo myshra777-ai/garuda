@@ -1,9 +1,9 @@
 # Garuda Specifications
 
-**Version:** 1.9.9  
+**Version:** 1.9.13  
 **Document status:** Current-state reference draft
 
-**Updated:** 2026-10-28
+**Updated:** 2026-11-28
 **Scope:** Verified repository capabilities, validation boundaries, and explicitly marked future work.
 
 > This document describes Garuda as implemented and verified in the current repository state. A capability is not considered current merely because it appears in a roadmap, design document, dashboard label, or generated artifact.
@@ -52,7 +52,7 @@
 
 Garuda is a PostgreSQL-backed semantic software-intelligence and governance system. It analyzes supported source repositories, stores scoped semantic state, correlates documentation and runtime evidence, evaluates policies, exposes query and coordination surfaces, and provides cryptographic verification for persisted governance records.
 
-Garuda is not an autonomous coding agent, model provider, general-purpose agent framework, or compliance certification. In v1.9.9, Garuda includes **Garuda Talon** (`internal/talon`, `garuda talon`, `bin/garuda-talon`), an active pre-edit and post-edit execution harness that compiles live ADR and YAML policy contracts into coding agent rules, incrementally re-indexes dirty working-tree files, evaluates diff-scoped net-new violations, and runs a supervisor self-repair loop until `ALLOW` is achieved.
+Garuda is not an autonomous coding agent, model provider, general-purpose agent framework, or compliance certification. Garuda includes **Garuda Talon** (since v1.9.9) (`internal/talon`, `garuda talon`, `bin/garuda-talon`), an active pre-edit and post-edit execution harness that compiles live ADR and YAML policy contracts into coding agent rules, incrementally re-indexes dirty working-tree files, evaluates diff-scoped net-new violations, and runs a supervisor self-repair loop until `ALLOW` is achieved.
 
 ### Current product questions
 
@@ -110,7 +110,7 @@ Runtime observations ── correlate ────┤
 | Policy layer | Evaluate declarative policy outcomes | Current |
 | Trust layer | Anchor and verify committed records | Current |
 | Integration layer | CLI, MCP, HTTP, dashboard, CI, and VS Code surfaces | Mixed; see individual sections |
-| Execution harness (`Garuda Talon`) | Active contract compiler, IDE/Git hook installer, diff-scoped guard, and self-repair supervisor loop | Current (v1.9.9) |
+| Execution harness (`Garuda Talon`) | Active contract compiler, IDE/Git hook installer, diff-scoped guard, and self-repair supervisor loop | Current |
 
 Garuda’s persistent source of truth is PostgreSQL. The pure Hygiene analyzer is deliberately side-effect free and operates on typed in-memory semantic data.
 
@@ -794,3 +794,35 @@ Garuda adds four PostgreSQL tables supporting human-in-the-loop business logic a
 
 ### 27.2 Extended 54-Tool MCP Surface (`cmd/garuda-mcp`)
 `bin/garuda-mcp` exposes 54 deterministic tools over stdio JSON-RPC 2.0 (`protocolVersion: "2025-06-18"`), adding 12 tools in `v1.9.9`: `garuda.disambiguate_logic`, `garuda.decide_logic_variant`, `garuda.audit_financial_discrepancy`, `garuda.reconcile_financial_audit`, `garuda.synthesize_rulebook`, `garuda.approve_base_rulebook`, `garuda.criticality_tiers`, `garuda.docs_graph`, `garuda.docs_ingest`, `garuda.doctor_diagnose`, `garuda.build_matrix_check`, and `garuda.hygiene_report`. Every tool is registered in `toolArgWhitelist` and verified by `TestToolArgWhitelistCoversAllTools` and `scripts/mcp_verify.py` (`63/63` checks).
+
+## 28. Evidence coverage, impacted entities and embedded migrations (v1.9.12 to v1.9.13)
+
+### 28.1 Evidence coverage (`internal/talon/coverage.go`)
+
+In diff mode (`--diff`, `--staged`, `--files`), `garuda check --json` and `garuda talon guard --json` carry an `evidence_coverage` object:
+
+| Field | Meaning |
+| :--- | :--- |
+| `changed_files_total`, `changed_files_analyzed` | Changed files, and those that matched indexed entities in an analysed language |
+| `languages_analyzed` | Languages of the analysed changed files |
+| `unresolved_files` | Changed source files not found in the indexed graph (new or moved since the last index) |
+| `unsupported_code_files` | Changed code in languages Garuda does not analyse yet |
+| `non_code_files` | Docs, config and data files: counted, never lowering coverage |
+| `graph_available` | Whether the diff was resolved against the graph and the impact index loaded |
+| `policies_evaluated`, `policy_decisions` | Policy count and decisions by outcome |
+| `gaps` | One plain-language line per reason coverage is not complete |
+| `verdict` | `COMPLETE`, `PARTIAL` or `INCONCLUSIVE` |
+
+`COMPLETE`: every changed source file resolved and every policy decided (docs-only changes included). `PARTIAL`: some code unresolved or unanalysed, or some policies `INCONCLUSIVE`. `INCONCLUSIVE`: no changed code could be analysed, the diff could not be read, or every policy was `INCONCLUSIVE`. The computation is a pure function with unit tests; the JSON keys of both outputs are pinned by contract tests.
+
+### 28.2 Impacted entities (`internal/impact/summary.go`)
+
+`garuda check --json` lists `impacted_entities`: `name`, `package`, `kind`, repository-relative `file`, `severity`, `depth` and `confidence`, deduplicated across touched symbols (most severe, then shallowest, then most confident path wins), ordered by severity, depth and name, capped at 200 with `impacted_entities_truncated`. `affected_entities` keeps the full count. Impacted callers carry their file paths, and entity metadata from different edges is merged rather than overwritten.
+
+### 28.3 Migrations
+
+The SQL schema is embedded in every binary. `Migrate` always applies the embedded migrations; `GARUDA_MIGRATIONS_DIR` is the only way to apply files from disk. A `migrations/` folder in the working directory, which usually belongs to the repository being analysed, is never applied. Migration failures in `check`, `analyze` and `talon` are printed as warnings.
+
+### 28.4 Determinism and document ingestion
+
+The impact report's `evidence_root` is computed over sorted findings without the random report ID, so the same change always produces the same root. `garuda docs ingest` reads `.md`, `.markdown`, `.txt`, `.rst` and `.docx` (headings, lists and text from `word/document.xml`), and refuses `.pdf` with a clear message.

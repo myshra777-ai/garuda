@@ -1,4 +1,4 @@
-# Garuda CLI & MCP Decision Guide: How & When to Use What Command (`v1.9.9`)
+# Garuda CLI & MCP Decision Guide: How & When to Use What Command
 
 **A Complete Decision Matrix, Workflow Playbook, and CLI-to-MCP Mapping for Developers, Architects, Finance Auditors, CI/CD Pipelines, and AI Coding Agents**
 
