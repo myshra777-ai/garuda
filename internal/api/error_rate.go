@@ -117,6 +117,9 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 	return s.ResponseWriter.Write(b)
 }
 
+// Unwrap exposes the underlying writer to http.ResponseController.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // Flush forwards to the underlying writer if it supports flushing.
 // Required for SSE endpoints; without it, streaming responses buffer
 // indefinitely.

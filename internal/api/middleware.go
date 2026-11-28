@@ -37,6 +37,12 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 	return rw.ResponseWriter.Write(b)
 }
 
+// Unwrap exposes the underlying writer to http.ResponseController, so a
+// handler can extend its own write deadline (repository indexing,
+// slow dashboard reads). Without it the server-wide WriteTimeout always
+// applies and long responses are dropped.
+func (rw *responseWriter) Unwrap() http.ResponseWriter { return rw.ResponseWriter }
+
 // WithRequestID adds a unique request ID to the context and response headers.
 
 // WithLogging logs each request with method, path, status, and duration.

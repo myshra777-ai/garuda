@@ -699,14 +699,6 @@ func computeLanguageBreakdown(ctx context.Context, pgStore *store.PostgresStore,
 
 // computeDrift — document ↔ code drift summary.
 //
-// NOTE: this function reads two tables that are keyed differently.
-// document_claims is keyed by workspace name (string); entities is
-// keyed by workspace_id (uuid). If a workspace is ever renamed, the
-// document_claims queries will silently return zero. Fixing this
-// requires adding workspace_id to document_claims — a schema change
-// tracked separately. Until then the workspace name must not change.
-// computeDrift — document ↔ code drift summary.
-//
 // All queries scope by workspace_id. The previous implementation scoped
 // by the workspace name (string), which silently returned zero after a
 // rename because the string in document_claims was left stale while the
@@ -735,28 +727,28 @@ func computeDrift(ctx context.Context, pgStore *store.PostgresStore, workspaceID
 		WHERE workspace_id = $1 AND matched_entity_id IS NULL
 	`, workspaceID).Scan(&d.DocToCodeDriftCount)
 
+	// Code that no document mentions. A symbol counts as mentioned when
+	// its name appears anywhere in a claim subject (case-insensitive),
+	// the same test the earlier per-row ILIKE made. The subjects are
+	// joined into one string first so the check is one strpos per
+	// symbol instead of one ILIKE per (symbol, claim) pair, which took
+	// seconds once a workspace had both a large graph and many claims.
 	_ = pgStore.Pool().QueryRow(ctx, `
-		SELECT COUNT(*)::int FROM entities e
-		WHERE e.workspace_id = $1
-		  AND e.kind IN ('function', 'method', 'struct', 'interface')
-		  AND NOT EXISTS (
-			SELECT 1 FROM document_claims dc
-			WHERE dc.workspace_id = $1
-			  AND dc.subject ILIKE '%' || e.name || '%'
-		  )
-	`, workspaceID).Scan(&d.CodeToDocDriftCount)
-
-	_ = pgStore.Pool().QueryRow(ctx, `
-		SELECT COUNT(*)::int FROM entities e
-		WHERE e.workspace_id = $1
-		  AND e.kind IN ('function', 'method', 'struct', 'interface')
-		  AND e.is_exported = TRUE
-		  AND NOT EXISTS (
-			SELECT 1 FROM document_claims dc
-			WHERE dc.workspace_id = $1
-			  AND dc.subject ILIKE '%' || e.name || '%'
-		  )
-	`, workspaceID).Scan(&d.UndocumentedCode)
+		WITH subj AS (
+			SELECT lower(COALESCE(string_agg(DISTINCT subject, E'\n'), '')) AS s
+			FROM document_claims WHERE workspace_id = $1
+		)
+		SELECT
+			COUNT(*) FILTER (WHERE NOT t.documented)::int,
+			COUNT(*) FILTER (WHERE NOT t.documented AND t.is_exported)::int
+		FROM (
+			SELECT COALESCE(e.is_exported, FALSE) AS is_exported,
+			       subj.s <> '' AND strpos(subj.s, lower(e.name)) > 0 AS documented
+			FROM entities e CROSS JOIN subj
+			WHERE e.workspace_id = $1
+			  AND e.kind IN ('function', 'method', 'struct', 'interface')
+		) t
+	`, workspaceID).Scan(&d.CodeToDocDriftCount, &d.UndocumentedCode)
 
 	_ = pgStore.Pool().QueryRow(ctx, `
 		SELECT COUNT(*)::int FROM document_claims
@@ -938,7 +930,7 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		SELECT e.id, e.name, e.kind, e.package,
 		       COALESCE(r.name, 'unknown') AS repo, count(c.id) as callers
 		FROM entities e
-		JOIN claims c ON c.to_entity_id = e.id
+		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
 		LEFT JOIN repositories r ON r.id = e.repository_id
 		WHERE e.workspace_id = $1 AND e.kind != 'external'`+store.NotGeneratedSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package, r.name

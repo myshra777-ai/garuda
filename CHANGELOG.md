@@ -4,6 +4,13 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Fixed
+- **Dashboard document ingestion invented a verified rule** for any document it found no rules in: a claim "`<workspace>` MUST CALLS `<document title>`" marked SUPPORTED. Such documents are now stored with no claims.
+- **Dashboard stats could fail with "Failed to fetch"** on large workspaces. The count of code no document mentions ran one `ILIKE` per (symbol, claim) pair: 6.7 s for 40,000 symbols and 320 claims, now 0.24 s with the same result. The hub ranking and the `blast_radius_exceeds` policy predicate now join claims only within the workspace. Dashboard API responses may take up to 60 s to write instead of the server-wide 10 s, so a slow read (for example while another repository is being indexed) returns its data instead of a dropped connection.
+- **Indexing a repository from the dashboard showed "Failed to fetch" whenever it took longer than 10 s**, although the index was saved. The logging and error-rate middleware hid the response writer from handlers, so the longer write deadline set by repository indexing never took effect. Both wrappers now expose the writer.
+- **One file Garuda's Go parser rejects no longer stops the whole repository.** A repository on a newer Go release (for example one using methods with type parameters) failed with "failed to parse file". The parser's recovered syntax tree is now used, the error is listed in the type diagnostics, and the analysis is marked incomplete.
+- Documents ingested from the dashboard were saved under a generated name, so an `AGENTS.md` or `CLAUDE.md` was not recognised as an agent instruction file. Agent files now keep their name and are parsed as rules throughout.
+
 ### Added
 - **Rules from AI agent instruction files.** `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `*.mdc`, `copilot-instructions.md` and `SKILL.md` are read as rules throughout, and prohibitions without a subject ("Do not introduce `context.Background()`", "Never use `panic` in non-test code", "do not fall back to `slog.Default()`") become rules for all production code. They are checked against the call graph: a production call site is a contradiction, reported with up to three examples and their file and line; test code is ignored; a target that is not in the call graph (built-ins, calls through interfaces) is reported as not checkable rather than as satisfied.
 - `garuda check --diff <base> --save` now stores the decision, including evidence coverage, in a new `check_decisions` table (migration 102).

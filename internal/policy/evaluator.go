@@ -961,7 +961,7 @@ func (e *Evaluator) evalBlastRadiusExceeds(
 	q := `
 		SELECT e.id, e.name, COALESCE(e.package, ''), COUNT(DISTINCT c.from_entity_id) AS caller_count
 		FROM entities e
-		JOIN claims c ON c.to_entity_id = e.id
+		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
 		WHERE e.tenant_id = $1
 		  AND e.workspace_id = $2
 		  AND ($3 = '' OR e.name ~ $3)

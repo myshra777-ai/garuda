@@ -102,6 +102,12 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 		}
 	}
 
+	// Type and syntax errors are recorded, not fatal: the graph is built
+	// from what parsed, and AnalysisComplete reports that it is partial.
+	typeErrors := 0
+	var typeDiagnostics []string
+	const maxRecordedDiagnostics = 25
+
 	skippedCount := 0
 	var skippedSample []string
 	generatedFiles := make(map[string]bool)
@@ -145,7 +151,18 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 			fileAst, err := parser.ParseFile(fset, filePath, content, parser.ParseComments)
 			if err != nil {
-				return nil, fmt.Errorf("failed to parse file %s: %w", filePath, err)
+				// One file the parser rejects (for example syntax newer than
+				// the Go version Garuda was built with, such as methods with
+				// type parameters) must not stop the whole repository. The
+				// parser recovers and returns the rest of the file; keep it
+				// and record the error. A file it cannot recover is skipped.
+				typeErrors++
+				if len(typeDiagnostics) < maxRecordedDiagnostics {
+					typeDiagnostics = append(typeDiagnostics, "syntax: "+err.Error())
+				}
+				if fileAst == nil || fileAst.Name == nil {
+					continue
+				}
 			}
 			parsedFiles = append(parsedFiles, fileAst)
 			if ast.IsGenerated(fileAst) || IsGeneratedPath(filePath) {
@@ -167,10 +184,6 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	buildCtx.GraphFingerprint = result.Fingerprint
 	buildCtx.ReceiptHash = buildCtx.ComputeReceiptHash()
 	buildCtx.ReproduceCommand = buildCtx.FormatReproduceCommand(opts.WorkspaceName)
-
-	typeErrors := 0
-	var typeDiagnostics []string
-	const maxRecordedDiagnostics = 25
 
 	type checkedPkg struct {
 		pkgPath  string

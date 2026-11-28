@@ -85,7 +85,7 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 	}
 	defer file.Close()
 
-	agentFile := isAgentInstructionFile(filePath)
+	agentFile := IsAgentInstructionFile(filePath)
 	var claims []knowledge.ClaimIR
 	scanner := bufio.NewScanner(file)
 	// Increase buffer for long lines
@@ -480,8 +480,9 @@ type codeSymbol struct {
 	end  int    // byte offset just after the closing backtick
 }
 
-// isAgentInstructionFile reports whether path is an AI agent instruction file.
-func isAgentInstructionFile(path string) bool {
+// IsAgentInstructionFile reports whether path is an AI agent instruction file
+// (AGENTS.md, CLAUDE.md, .cursorrules, *.mdc, ...), judged by its file name.
+func IsAgentInstructionFile(path string) bool {
 	base := strings.ToLower(filepath.Base(path))
 	return agentFileNames[base] || strings.HasSuffix(base, ".mdc")
 }
