@@ -1214,6 +1214,19 @@
                                         <div class="dr-val"><code id="rev-dr-cli">./bin/garuda check --project {{ .WorkspaceName }} --policy policies</code></div></div> </div>
                                 <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;" id="rev-dr-actions"></div></div> </div></div>
                 </div>
+                <div class="two-column" style="margin-top:16px;">
+                    <div class="card" style="overflow:hidden;">
+                        <div class="wb-pane-header"> <div>
+                                <div class="wb-pane-kicker">04 · LATEST DIFF CHECK</div> <div class="wb-pane-title">Coverage and what the change can affect</div></div>
+                            <span class="kbd-chip" id="rev-latest-when">—</span> </div>
+                        <div class="wb-pane-body" id="rev-latest-check"><div class="row-meta">Loading the latest check…</div></div></div>
+                    <div class="card teams-card">
+                        <div class="teams-card-kicker">Garuda Teams</div>
+                        <div class="teams-card-title">Tell the right team on every pull request</div>
+                        <p class="teams-card-text">Garuda Teams posts this check as a brief on every pull request, works out who owns the code a change can affect from your CODEOWNERS file, and tags those teams. Your code stays in your CI.</p>
+                        <p class="teams-card-text teams-card-note">Not part of the free engine. Everything else on this page is.</p>
+                        <a class="btn-secondary" href="https://getgaruda.in/#teams" target="_blank" rel="noopener">About Garuda Teams</a></div>
+                </div>
             </section>
                  
             <section id="view-trust" class="surface search-view" style="display:none;">
@@ -1267,12 +1280,12 @@
                     <span>08 · AGENTS, SESSIONS &amp; COLLABORATION</span> </div>
                 <div class="hero"> <div>
                         <h1 class="hero-title">Agent Activity &amp; Session Timeline</h1> <div class="hero-subtitle">MCP client sessions, tool invocations, checkpoints, and multi-agent handoffs in workspace {{ .WorkspaceName }}.</div></div>
-                    <div style="display:flex; gap:8px;"> <button class="btn-secondary" onclick="triggerAgentSwarmBurst()">⚡ Simulate Agent Swarm Burst</button> <button class="btn-primary" onclick="showView('talon')">Open Talon Harness →</button> </div> </div>
+                    <div style="display:flex; gap:8px;"> <button class="btn-primary" onclick="showView('talon')">Open Talon Harness →</button> </div> </div>
 <div class="agent-neural-stage" id="agent-neural-stage" style="display:none;">
     <div class="neural-overlay-bar">
         <div style="display:flex; align-items:center; gap:8px;">
-            <span class="badge-pill success" style="background:rgba(16,185,129,0.18); color:#34D399; border-color:rgba(52,211,153,0.35);">● LIVE AGENT ↔ DOCS ↔ CODE NEURAL MESH</span>
-            <span style="font-size:11.5px; color:#94A3B8;">Real-time MCP tool telemetry connecting AI coding agents, ADRs/Policies &amp; AST hubs</span>
+            <span class="badge-pill success" style="background:rgba(16,185,129,0.18); color:#34D399; border-color:rgba(52,211,153,0.35);">How agents, rules and code connect</span>
+            <span style="font-size:11.5px; color:#94A3B8;">An animated illustration, not live telemetry. Your real sessions are listed below.</span>
         </div>
         <div style="display:flex; gap:10px; font-size:11px; color:#CBD5E1; background:rgba(15,23,42,0.75); padding:4px 10px; border-radius:999px; border:1px solid rgba(255,255,255,0.1);">
             <span><span style="color:#818CF8;">●</span> AI Agents</span>
@@ -1282,8 +1295,8 @@
     </div>
     <svg id="agents-neural-svg"></svg>
     <div class="neural-ticker">
-        <span id="agents-neural-ticker-text">🦅 [MCP STREAM] Claude Code → garuda.talon_pre_edit(AppendLeafAndSealTx) → Verified ADR-0002 &amp; Policy Set (ALLOW · 14ms)</span>
-        <span class="mono" style="color:#34D399;" id="agents-neural-ops-rate">42 ops/min · 0 violations</span>
+        <span id="agents-neural-ticker-text">Example: an assistant asks Garuda what an edit affects before making it</span>
+        <span class="mono" style="color:#34D399;" id="agents-neural-ops-rate">—</span>
     </div>
 </div>
                 <div class="two-column">
@@ -1297,6 +1310,11 @@
                                 <div class="sub-title">24-Hour Session Timeline</div> <div class="sub-subtitle">Chronological MCP tool call activity and session durations.</div></div>
                         </div> <div class="list" id="agents-recent-list">
                             <div class="list-row"><div class="row-main"><div class="row-title">Loading recent sessions...</div></div></div></div> </div></div>
+                <div class="card teams-card" style="margin-top:16px;">
+                    <div class="teams-card-kicker">Garuda Harness · in development</div>
+                    <div class="teams-card-title">Run AI coding agents under these rules</div>
+                    <p class="teams-card-text">For teams that want agents to do work under the same checks and approvals as a person. Tell us if you want to try it early.</p>
+                    <a class="btn-secondary" href="https://getgaruda.in/#talk" target="_blank" rel="noopener">Talk to us</a></div>
             </section>
                  
             <section id="view-audit" class="surface" style="display:none;">

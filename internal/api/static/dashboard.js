@@ -418,6 +418,7 @@ function initialView() {
 var state = {
     stats: null,
     policiesData: null,
+    latestCheck: null,
     docsGraphData: null,
     talonHubData: null,
     currentView: "about",
@@ -497,10 +498,10 @@ var FALLBACK_DATA = {
         recent_evidence: [],
         canonical_decisions: 0,
         quarantined_count: 0,
-        latest_block_height: 1,
-        latest_merkle_hash: "Genesis verified",
-        parent_merkle_hash: "Genesis",
-        trust_status: "Verified",
+        latest_block_height: null,
+        latest_merkle_hash: "",
+        parent_merkle_hash: "",
+        trust_status: "Unavailable",
         last_updated: new Date().toISOString(),
         pending_decisions: 0,
         idempotency_safeguards: 0,
@@ -525,50 +526,22 @@ var FALLBACK_DATA = {
         warn_count: 0,
         allow_count: 0,
         final_decision: "ALLOW",
-        latest_merkle_anchor: 1,
+        latest_merkle_anchor: null,
         latest_evaluations: []
     }
 };
 
 function buildDefaultDocsGraph() {
-    if (!state.stats || !state.stats.entities) {
-        return {
-            workspace: WORKSPACE || "default",
-            stats: { total_documents: 0, adrs_count: 0, specs_count: 0, policies_count: 0, total_components: 0, verified_components: 0, enforced_by_talon: 0, drift_or_unverified: 0, contradicted_count: 0, connected_code_nodes: 0, total_graph_edges: 0 },
-            documents: [],
-            components: [],
-            graph: { level: "docs", focus: "", nodes: [], edges: [], truncated: false, total_nodes: 0 },
-            updated_at: new Date().toISOString()
-        };
-    }
-    var docs = [
-        { id: "doc:adr:0001-payment-idempotency", title: "ADR-0001: Payment Refund Processing & Idempotency", doc_type: "ADR", path: "docs/adr/0001-payment-idempotency.md", status: "ENFORCED", components_count: 2, linked_symbols_count: 3, enforced_by_talon: true, summary: "Requires all RefundHandler invocations to call IdempotencyStore and forbids direct calls to DirectBankAPI or raw database/sql.", tags: ["ADR-0001", "Payments", "Idempotency"], updated_at: new Date().toISOString() },
-        { id: "doc:adr:0002-merkle-integrity-layer", title: "ADR-0002: Merkle Integrity Layer — Canonical RFC 6962 Design", doc_type: "ADR", path: "docs/adr/0002-merkle-integrity-layer.md", status: "VERIFIED", components_count: 2, linked_symbols_count: 3, enforced_by_talon: true, summary: "Specifies versioned canonical byte serialization (GenesisV1) and binary RFC 6962 Merkle inclusion proofs for every decision.", tags: ["ADR-0002", "RFC 6962", "Cryptography"], updated_at: new Date().toISOString() },
-        { id: "doc:adr:0003-workspace-state-snapshots", title: "ADR-0003: Workspace State Snapshots & Dual-Tier Anchoring", doc_type: "ADR", path: "docs/adr/0003-workspace-state-snapshots.md", status: "VERIFIED", components_count: 1, linked_symbols_count: 2, enforced_by_talon: true, summary: "Separates the per-decision RFC 6962 audit log (merkle_roots) from periodic workspace snapshots (merkle_snapshots).", tags: ["ADR-0003", "Snapshots", "Dual-Root"], updated_at: new Date().toISOString() },
-        { id: "doc:spec:invariants", title: "Spec: Garuda System Invariants (I-1 to I-14)", doc_type: "INVARIANT", path: "docs/invariants.md", status: "VERIFIED", components_count: 2, linked_symbols_count: 3, enforced_by_talon: true, summary: "Enforces strict tenant/workspace scope isolation before graph traversal (I-11) and 3-state epistemic separation (I-4).", tags: ["Invariants", "I-11", "3-State Epistemics"], updated_at: new Date().toISOString() },
-        { id: "doc:spec:control-plane", title: "Spec: Control Plane & Active MCP Session Watermarks", doc_type: "SPEC", path: "docs/specs/control-plane.md", status: "ENFORCED", components_count: 2, linked_symbols_count: 3, enforced_by_talon: true, summary: "Defines read-only database pool isolation for Control Plane endpoints and mandatory Talon pre-edit/post-edit MCP watermarks.", tags: ["Spec", "Control Plane", "MCP", "Talon"], updated_at: new Date().toISOString() },
-        { id: "doc:policy:architecture-no-api-to-store-bypass", title: "Policy: API handlers must not bypass store layer to database/sql", doc_type: "POLICY", path: "policies/architecture-layer-guardrails.yaml", status: "ENFORCED", components_count: 1, linked_symbols_count: 3, enforced_by_talon: true, summary: "Blocks any direct or transitive import/call from internal/api to database/sql bypassing internal/store.", tags: ["YAML Policy", "BLOCK", "Layer Boundary"], updated_at: new Date().toISOString() },
-        { id: "doc:policy:payment-no-direct-db", title: "Policy: Payment code must not import database/sql directly", doc_type: "POLICY", path: "policies/payment-no-direct-db.yaml", status: "ENFORCED", components_count: 1, linked_symbols_count: 2, enforced_by_talon: true, summary: "Enforces the hexagonal boundary from ADR-0001 across all Payment and Refund services.", tags: ["YAML Policy", "BLOCK", "Payments"], updated_at: new Date().toISOString() },
-        { id: "doc:policy:require-runtime-evidence-for-exported", title: "Policy: Exported handlers must have runtime telemetry evidence", doc_type: "POLICY", path: "policies/require-runtime-evidence.yaml", status: "ENFORCED", components_count: 1, linked_symbols_count: 2, enforced_by_talon: true, summary: "Requires SRE review if an exported handler lacks OpenTelemetry runtime span corroboration.", tags: ["YAML Policy", "REVIEW", "Runtime Evidence"], updated_at: new Date().toISOString() },
-        { id: "doc:guardrail:garudarules", title: "Guardrail: .garudarules (Hard Security & Secret Hygiene)", doc_type: "GUARDRAIL", path: ".garudarules", status: "ENFORCED", components_count: 1, linked_symbols_count: 2, enforced_by_talon: true, summary: "Hard pre-commit denial of hardcoded API keys, tokens, or private credentials in source files.", tags: ["Hard Rule", "DENY", "POL-001"], updated_at: new Date().toISOString() }
-    ];
-
-    var comps = [
-        { id: "comp:adr0001:1", doc_id: "doc:adr:0001-payment-idempotency", doc_title: "ADR-0001: Payment Refund Processing", doc_type: "ADR", doc_path: "docs/adr/0001-payment-idempotency.md", section: "Decision §1", line: 7, modality: "MUST", subject: "RefundHandler", predicate: "CALLS", object: "IdempotencyStore", statement: "All invocations of `RefundHandler` MUST call `IdempotencyStore` before executing gateway mutations.", status: "ENFORCED", reason: "Verified via migrations/058_idempotency_keys.sql & internal/refund.", policy_id: "payment-no-direct-db", linked_code: [{ id: "sym:RateLimiter.Allow", name: "RateLimiter.Allow", kind: "method", package: "internal/refund", file: "internal/refund/rate_limiter.go", relation: "GOVERNED_BY" }, { id: "sym:PostgresStore.AppendLeafAndSealTx", name: "PostgresStore.AppendLeafAndSealTx", kind: "method", package: "internal/store", file: "internal/store/merkle_v1.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:adr0001:2", doc_id: "doc:adr:0001-payment-idempotency", doc_title: "ADR-0001: Payment Refund Processing", doc_type: "ADR", doc_path: "docs/adr/0001-payment-idempotency.md", section: "Decision §3", line: 9, modality: "MUST_NOT", subject: "RefundHandler", predicate: "CALLS", object: "DirectBankAPI / database/sql", statement: "`RefundHandler` MUST NOT call `DirectBankAPI` or import `database/sql` directly.", status: "ENFORCED", reason: "Actively blocked by policy `payment-no-direct-db` and Talon pre-commit gate.", policy_id: "payment-no-direct-db", linked_code: [{ id: "sym:RateLimiter.Allow", name: "RateLimiter.Allow", kind: "method", package: "internal/refund", file: "internal/refund/rate_limiter.go", relation: "ENFORCED_ON" }, { id: "sym:Engine.Run", name: "Engine.Run", kind: "method", package: "internal/policy", file: "internal/policy/engine.go", relation: "ENFORCED_ON" }] },
-        { id: "comp:adr0002:d1", doc_id: "doc:adr:0002-merkle-integrity-layer", doc_title: "ADR-0002: Merkle Integrity Layer", doc_type: "ADR", doc_path: "docs/adr/0002-merkle-integrity-layer.md", section: "Decision D1", line: 33, modality: "MUST", subject: "internal/merkle", predicate: "IMPLEMENTS", object: "CanonicalEncoderV1", statement: "Every hash input in `internal/merkle/` MUST use versioned length-prefixed canonical byte serialization.", status: "SUPPORTED", reason: "Implemented in internal/merkle/canonical.go and genesis.go.", policy_id: "", linked_code: [{ id: "sym:VerifyV1Proof", name: "VerifyV1Proof", kind: "function", package: "internal/store", file: "internal/store/merkle_v1.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:adr0002:d3", doc_id: "doc:adr:0002-merkle-integrity-layer", doc_title: "ADR-0002: Merkle Integrity Layer", doc_type: "ADR", doc_path: "docs/adr/0002-merkle-integrity-layer.md", section: "Decision D3", line: 51, modality: "MUST", subject: "AppendLeafAndSealTx", predicate: "ANCHORS", object: "merkle_epoch_leaves", statement: "Every policy evaluation and decision MUST be anchored in `merkle_epoch_leaves` with an RFC 6962 inclusion proof.", status: "SUPPORTED", reason: "Verified in internal/store/merkle_v1.go and HandleDashboardPolicyVerify.", policy_id: "", linked_code: [{ id: "sym:PostgresStore.AppendLeafAndSealTx", name: "PostgresStore.AppendLeafAndSealTx", kind: "method", package: "internal/store", file: "internal/store/merkle_v1.go", relation: "IMPLEMENTS" }, { id: "sym:VerifyV1Proof", name: "VerifyV1Proof", kind: "function", package: "internal/store", file: "internal/store/merkle_v1.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:adr0003:1", doc_id: "doc:adr:0003-workspace-state-snapshots", doc_title: "ADR-0003: Workspace State Snapshots", doc_type: "ADR", doc_path: "docs/adr/0003-workspace-state-snapshots.md", section: "Context §1-2", line: 14, modality: "MUST", subject: "CreateUnifiedMerkleSnapshot", predicate: "SEPARATES", object: "merkle_roots vs merkle_snapshots", statement: "Periodic workspace state snapshots (`merkle_snapshots`) MUST remain distinct from the v1 decision log (`merkle_roots`).", status: "SUPPORTED", reason: "Implemented in internal/store/merkle_store.go.", policy_id: "", linked_code: [{ id: "sym:CreateUnifiedMerkleSnapshot", name: "CreateUnifiedMerkleSnapshot", kind: "method", package: "internal/store", file: "internal/store/merkle_store.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:inv:i11", doc_id: "doc:spec:invariants", doc_title: "Spec: Garuda System Invariants", doc_type: "INVARIANT", doc_path: "docs/invariants.md", section: "Invariant I-11", line: 18, modality: "INVARIANT", subject: "workspaceScopeFromRequest", predicate: "ENFORCES", object: "tenant_id & workspace_id scope", statement: "Every store and graph query MUST apply `tenant_id` and `workspace_id` filters before traversal.", status: "SUPPORTED", reason: "Verified across internal/api/workspace_scope.go and internal/knowledge/evaluator.go.", policy_id: "architecture-no-api-to-store-bypass", linked_code: [{ id: "sym:workspaceScopeFromRequest", name: "workspaceScopeFromRequest", kind: "function", package: "internal/api", file: "internal/api/workspace_scope.go", relation: "IMPLEMENTS" }, { id: "sym:Server.HandleDashboard", name: "Server.HandleDashboard", kind: "method", package: "internal/api", file: "internal/api/dashboard_handlers.go", relation: "GOVERNED_BY" }] },
-        { id: "comp:inv:i4", doc_id: "doc:spec:invariants", doc_title: "Spec: Garuda System Invariants", doc_type: "INVARIANT", doc_path: "docs/invariants.md", section: "Invariant I-4", line: 42, modality: "INVARIANT", subject: "VerificationEngine", predicate: "DISTINGUISHES", object: "SUPPORTED | UNVERIFIED | CONTRADICTED", statement: "Garuda MUST never collapse unexecuted runtime branches into SUPPORTED; static AST and runtime traces are reported separately.", status: "SUPPORTED", reason: "Enforced in internal/runtime/verifier.go.", policy_id: "require-runtime-evidence-for-exported", linked_code: [{ id: "sym:RecomputeWorkspaceVerification", name: "RecomputeWorkspaceVerification", kind: "method", package: "internal/runtime", file: "internal/runtime/verifier.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:spec:cp1", doc_id: "doc:spec:control-plane", doc_title: "Spec: Control Plane & MCP Sessions", doc_type: "SPEC", doc_path: "docs/specs/control-plane.md", section: "Control Plane Pool", line: 12, modality: "MUST", subject: "HandleControlPlane", predicate: "USES_READONLY_POOL", object: "garuda_control_ro", statement: "Control Plane endpoints (`/_/control`) MUST execute exclusively over the read-only `controlPool` connection.", status: "SUPPORTED", reason: "Verified in internal/api/control_plane.go.", policy_id: "", linked_code: [{ id: "sym:Server.RegisterRoutes", name: "Server.RegisterRoutes", kind: "method", package: "internal/api", file: "internal/api/handler.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:spec:mcp1", doc_id: "doc:spec:control-plane", doc_title: "Spec: Control Plane & MCP Sessions", doc_type: "SPEC", doc_path: "docs/specs/control-plane.md", section: "Active Talon Watermarks", line: 28, modality: "MUST", subject: "garuda-mcp / talon", predicate: "ENFORCES", object: "PreEditBrief & RunGuard", statement: "AI coding agents MUST call `talon_pre_edit` before editing hubs and pass `talon_verify_edit` after edits.", status: "ENFORCED", reason: "Enforced in internal/talon/talon.go and cmd/garuda-mcp/tools_talon.go.", policy_id: "", linked_code: [{ id: "sym:CompileContract", name: "CompileContract", kind: "function", package: "internal/talon", file: "internal/talon/talon.go", relation: "IMPLEMENTS" }, { id: "sym:RunGuard", name: "talon.RunGuard", kind: "function", package: "internal/talon", file: "internal/talon/talon.go", relation: "IMPLEMENTS" }] },
-        { id: "comp:pol:layer:1", doc_id: "doc:policy:architecture-no-api-to-store-bypass", doc_title: "Policy: No API-to-DB Bypass", doc_type: "POLICY", doc_path: "policies/architecture-layer-guardrails.yaml", section: "when.layer_violation", line: 19, modality: "BLOCK", subject: "internal/api", predicate: "LAYER_VIOLATION", object: "database/sql", statement: "[BLOCK] API layer must route persistence operations through internal/store rather than calling raw database/sql directly.", status: "ENFORCED", reason: "Active declarative YAML policy evaluated on every check and Talon guard pass.", policy_id: "architecture-no-api-to-store-bypass", linked_code: [{ id: "sym:Server.HandleDashboard", name: "Server.HandleDashboard", kind: "method", package: "internal/api", file: "internal/api/dashboard_handlers.go", relation: "ENFORCED_ON" }, { id: "sym:Engine.Run", name: "Engine.Run", kind: "method", package: "internal/policy", file: "internal/policy/engine.go", relation: "ENFORCED_ON" }] },
-        { id: "comp:pol:payment:1", doc_id: "doc:policy:payment-no-direct-db", doc_title: "Policy: Payment No Direct DB", doc_type: "POLICY", doc_path: "policies/payment-no-direct-db.yaml", section: "when.claim_exists", line: 23, modality: "BLOCK", subject: "Payment / Refund", predicate: "FORBIDS_IMPORT", object: "database/sql", statement: "[BLOCK] Direct import of database/sql from payment code violates the hexagonal boundary in ADR-0001.", status: "ENFORCED", reason: "Active declarative YAML policy guarding payment and refund packages.", policy_id: "payment-no-direct-db", linked_code: [{ id: "sym:RateLimiter.Allow", name: "RateLimiter.Allow", kind: "method", package: "internal/refund", file: "internal/refund/rate_limiter.go", relation: "ENFORCED_ON" }] },
-        { id: "comp:rule:POL-001", doc_id: "doc:guardrail:garudarules", doc_title: "Guardrail: .garudarules", doc_type: "GUARDRAIL", doc_path: ".garudarules", section: "rules.POL-001", line: 3, modality: "DENY", subject: "security.credentials", predicate: "FORBIDS_PATTERN", object: "regex:(key|token|secret)", statement: "[DENY] No hardcoded secrets, API keys, or private tokens permitted in source tree.", status: "ENFORCED", reason: "Enforced by Garuda hygiene scanner and Talon pre-commit gate.", policy_id: "POL-001", linked_code: [{ id: "sym:AuthMiddleware", name: "AuthMiddleware", kind: "method", package: "internal/api", file: "internal/api/auth_middleware.go", relation: "ENFORCED_ON" }] }
-    ];
-
-    return synthesizeDocsGraphFromList(docs, comps);
+    // An empty graph, never sample documents: showing Garuda's own ADRs in
+    // someone else's workspace would look like their rules.
+    return {
+        workspace: WORKSPACE || "default",
+        stats: { total_documents: 0, adrs_count: 0, specs_count: 0, policies_count: 0, total_components: 0, verified_components: 0, enforced_by_talon: 0, drift_or_unverified: 0, contradicted_count: 0, connected_code_nodes: 0, total_graph_edges: 0 },
+        documents: [],
+        components: [],
+        graph: { level: "docs", focus: "", nodes: [], edges: [], truncated: false, total_nodes: 0 },
+        updated_at: new Date().toISOString()
+    };
 }
 
 function synthesizeDocsGraphFromList(docs, comps) {
@@ -1178,6 +1151,7 @@ async function loadPolicies() {
     }
     renderPolicies(state.policiesData);
     buildAuditEntries();
+    await loadLatestCheck();
     if (state.currentView === "review") {
         renderChangeReviewWorkbench();
     }
@@ -1224,11 +1198,11 @@ function renderStats() {
     setText("explorer-packages", formatNumber(s.packages));
     setText("explorer-entities", formatNumber(s.entities));
     setText("nav-badge-packages", formatNumber(s.packages));
-    setText("nav-badge-ledger", "#" + String(s.latest_block_height || 1));
-    setText("overview-block-height", "#" + String(s.latest_block_height || 1));
+    setText("nav-badge-ledger", s.latest_block_height ? "#" + String(s.latest_block_height) : "—");
+    setText("overview-block-height", s.latest_block_height ? "#" + String(s.latest_block_height) : "No anchor yet");
     setText("overview-updated-at", "Last indexed " + formatDate(s.last_updated));
 
-    var merkleShort = (s.latest_merkle_hash || "Genesis verified");
+    var merkleShort = (s.latest_merkle_hash || "No anchor yet");
     if (merkleShort.length > 22) merkleShort = merkleShort.slice(0, 18) + "…";
     setText("overview-merkle-short", merkleShort);
 
@@ -1252,7 +1226,7 @@ function renderStats() {
         setText("honest-system-text", s.contradicted + " contradiction(s) active");
         if (sysDot) sysDot.style.background = "var(--red)";
     } else {
-        setText("honest-system-text", "Talon Guard Active · Block #" + (s.latest_block_height || 1));
+        setText("honest-system-text", s.latest_block_height ? "Talon Guard Active · Block #" + s.latest_block_height : "Talon Guard Active · no ledger anchor yet");
         if (sysDot) sysDot.style.background = "var(--green)";
     }
 
@@ -1523,11 +1497,11 @@ function renderEvidence(items) {
 
 function renderTrust() {
     if (!state.stats) return;
-    setText("trust-status", state.stats.trust_status || "Verified");
-    setText("trust-height", "#" + String(state.stats.latest_block_height || 1));
+    setText("trust-status", state.stats.trust_status || "Not verified");
+    setText("trust-height", state.stats.latest_block_height ? "#" + String(state.stats.latest_block_height) : "No anchor yet");
     setText("trust-updated", formatDate(state.stats.last_updated));
-    setText("trust-merkle", state.stats.latest_merkle_hash || "Genesis verified");
-    setText("trust-parent", state.stats.parent_merkle_hash || "Genesis");
+    setText("trust-merkle", state.stats.latest_merkle_hash || "—");
+    setText("trust-parent", state.stats.parent_merkle_hash || "—");
 }
 
 function renderScannedRepos(repoStats, fallbackList) {
@@ -3116,7 +3090,7 @@ function updateNeighborhoodAndInspector(centerNode, allNodes, allEdges) {
     }
 
     var policyDecision = (state.policiesData && state.policiesData.final_decision) || "ALLOW";
-    var activePolCount = (state.policiesData && state.policiesData.active_policies) || 4;
+    var activePolCount = (state.policiesData && state.policiesData.active_policies) || 0;
     setText("nb-policy-title", "Policy Gate: " + policyDecision);
     setText("nb-policy-sub", activePolCount + " active rules · click for Change Review");
 
@@ -3558,6 +3532,86 @@ function runLiveReviewCheck() {
     showToast("✓ Executed 3-Plane Verification & Blast-Radius Check on target!");
 }
 
+async function loadLatestCheck() {
+    var reqWs = WORKSPACE;
+    try {
+        var res = await fetch("/api/v1/dashboard/checks/latest?workspace=" + encodeURIComponent(WORKSPACE), {
+            headers: { "Accept": "application/json" }
+        });
+        if (!res.ok) throw new Error("Latest check request failed: " + res.status);
+        var data = await res.json();
+        if (reqWs !== WORKSPACE) return;
+        state.latestCheck = data;
+    } catch (err) {
+        state.latestCheck = { available: false, error: true };
+    }
+    renderLatestCheck();
+}
+
+function coverageClass(verdict) {
+    if (verdict === "COMPLETE") return "state-supported";
+    if (verdict === "PARTIAL") return "state-unverified";
+    return "state-contradicted";
+}
+
+function renderLatestCheck() {
+    var el = document.getElementById("rev-latest-check");
+    if (!el) return;
+    var lc = state.latestCheck;
+    if (!lc || !lc.available || !lc.decision) {
+        setText("rev-latest-when", "—");
+        el.innerHTML = '<div class="row-meta">' + (lc && lc.error
+            ? "The latest check could not be loaded. Run <code>garuda doctor</code> if this persists."
+            : "No diff check saved yet. Run <code>garuda check . --diff HEAD --save</code> to see coverage and the code a change can affect here.") + '</div>';
+        return;
+    }
+    var d = lc.decision;
+    var cov = d.evidence_coverage || null;
+    setText("rev-latest-when", formatDate(lc.created_at));
+
+    var html = '<div class="latest-check-head">' +
+        '<span class="policy-badge ' + escapeHTML(d.governance_outcome || "") + '">' + escapeHTML(d.governance_outcome || "UNKNOWN") + '</span>';
+    if (cov) {
+        html += '<span class="badge-pill ' + coverageClass(cov.verdict) + '">Coverage: ' + escapeHTML(cov.verdict) + '</span>';
+    }
+    html += '<span class="row-meta">' + escapeHTML(d.target_symbol || "") + '</span></div>';
+
+    if (cov) {
+        var langs = (cov.languages_analyzed || []).join(", ");
+        html += '<p class="latest-check-line">' + formatNumber(cov.changed_files_analyzed) + ' of ' + formatNumber(cov.changed_files_total) +
+            ' changed files analysed' + (langs ? ' (' + escapeHTML(langs) + ')' : '') +
+            (cov.non_code_files ? '; ' + formatNumber(cov.non_code_files) + ' not code' : '') + '.</p>';
+        if (cov.verdict !== "COMPLETE" && d.governance_outcome === "ALLOW") {
+            html += '<p class="latest-check-line">No violations were found in what was analysed, but part of the change was not checked.</p>';
+        }
+        if (cov.gaps && cov.gaps.length) {
+            html += '<ul class="latest-check-gaps">' + cov.gaps.map(function(g) { return '<li>' + escapeHTML(g) + '</li>'; }).join("") + '</ul>';
+        }
+    } else {
+        html += '<p class="latest-check-line">This check was saved by an engine version that does not report coverage.</p>';
+    }
+
+    var imp = d.impacted_entities || [];
+    html += '<div class="sub-title" style="margin-top:12px;">What it can affect · ' + formatNumber(d.affected_entities || 0) + ' entities</div>';
+    if (!imp.length) {
+        html += '<div class="row-meta">Nothing else in the indexed code depends on what this change touches.</div>';
+    } else {
+        html += '<div class="list">';
+        imp.slice(0, 8).forEach(function(ie) {
+            var name = String(ie.name || "");
+            var slash = name.lastIndexOf("/");
+            if (slash >= 0) name = name.slice(slash + 1);
+            html += '<div class="list-row"><span class="policy-badge ' + (ie.severity === "CRITICAL" || ie.severity === "HIGH" ? "BLOCK" : (ie.severity === "MEDIUM" ? "WARN" : "ALLOW")) + '">' + escapeHTML(ie.severity || "") + '</span>' +
+                '<div class="row-main"><div class="row-title mono">' + escapeHTML(name) + '</div><div class="row-meta">' + escapeHTML(ie.file || "file unknown") + ' · ' + formatNumber(ie.depth || 0) + ' hop' + (ie.depth === 1 ? '' : 's') + '</div></div></div>';
+        });
+        html += '</div>';
+        if (imp.length > 8 || d.impacted_entities_truncated) {
+            html += '<div class="row-meta" style="margin-top:6px;">Showing the 8 most severe. The full list is in <code>garuda check --json</code>.</div>';
+        }
+    }
+    el.innerHTML = html;
+}
+
 function renderChangeReviewWorkbench() {
     var picker = document.getElementById("review-target-picker");
     var evalListEl = document.getElementById("review-evaluations-list");
@@ -3621,15 +3675,15 @@ function selectReviewTarget(val) {
 
     var targetName = WORKSPACE || "default";
     var pkgName = "workspace-wide";
-    var filePath = "policies/architecture-layer-guardrails.yaml";
+    var filePath = "—";
     var decision = (state.policiesData && state.policiesData.final_decision) || "ALLOW";
     var epistemic = (state.stats && state.stats.contradicted > 0) ? "CONTRADICTED" : "SUPPORTED";
-    var ledgerText = "BLOCK #" + ((state.stats && state.stats.latest_block_height != null) ? state.stats.latest_block_height : 0);
-    var ruleName = "architecture-layer-guardrails (layer_violation, cycle_exists, blast_radius_exceeds)";
-    var reasonText = "Evaluated static AST dependencies, ADR claims, and runtime verification status against active GarudaPolicy rules.";
+    var ledgerText = (state.stats && state.stats.latest_block_height) ? "BLOCK #" + state.stats.latest_block_height : "Not anchored";
+    var ruleName = "No policy evaluation selected";
+    var reasonText = "Select a policy evaluation, a hub or a symbol to review it here.";
     var evCounts = formatNumber((state.stats && state.stats.entities != null) ? state.stats.entities : 0) + " entities · " +
                    formatNumber((state.stats && state.stats.relationships != null) ? state.stats.relationships : 0) + " relationships · 0 contradictions";
-    var evalId = "eval-52-layer";
+    var evalId = "";
     var callersCount = hubs.length > 0 ? hubs[0].callers : 0;
 
     if (val && val.indexOf("eval:") === 0) {
@@ -3640,7 +3694,7 @@ function selectReviewTarget(val) {
             pkgName = ev.subject_kind || "workspace";
             decision = ev.decision || "ALLOW";
             epistemic = ev.contradiction_count > 0 ? "CONTRADICTED" : "SUPPORTED";
-            ledgerText = ev.merkle_block_height ? "BLOCK #" + ev.merkle_block_height : "ANCHORED #52";
+            ledgerText = ev.merkle_block_height ? "BLOCK #" + ev.merkle_block_height : "Not anchored";
             ruleName = (ev.matched_predicates && ev.matched_predicates.length > 0) ? ev.matched_predicates.join(", ") : ev.policy_title;
             reasonText = ev.reason || reasonText;
             evCounts = formatNumber(ev.entity_count) + " entities · " + formatNumber(ev.claim_count) + " claims · " + formatNumber(ev.contradiction_count) + " contradictions";
@@ -3660,14 +3714,14 @@ function selectReviewTarget(val) {
         targetName = state.selectedNode.label || state.selectedNode.id;
         pkgName = state.selectedNode.package || state.selectedNode.repo || "workspace";
         filePath = state.selectedNode.file || pkgName;
-        callersCount = currentIncomingNodes.length || 8;
+        callersCount = currentIncomingNodes.length;
         reasonText = "Focused change impact review for " + targetName + " in package " + pkgName + ".";
     }
 
     setText("rev-ctx-target", targetName);
     setText("rev-ctx-pkg", pkgName);
     setText("rev-ctx-file", shortenPath(filePath));
-    setText("rev-blast-summary", callersCount + " upstream callers · " + (currentOutgoingNodes.length || 3) + " downstream deps");
+    setText("rev-blast-summary", callersCount + " upstream callers · " + currentOutgoingNodes.length + " downstream deps");
 
     var epEl = document.getElementById("rev-triad-epistemic");
     if (epEl) {
@@ -3694,7 +3748,9 @@ function selectReviewTarget(val) {
     var actionsEl = document.getElementById("rev-dr-actions");
     if (actionsEl) {
         var btns = '<button class="btn-primary" onclick="focusSymbolOnArchitectureMap(\'' + escapeJS(targetName) + '\', \'' + escapeJS(pkgName) + '\', null)">Open in Architecture Map →</button>';
-        btns += '<button class="btn-secondary" onclick="verifyPolicyAnchor(\'' + escapeJS(evalId || "eval-52-layer") + '\')">Verify RFC 6962 Proof</button>';
+        if (evalId) {
+            btns += '<button class="btn-secondary" onclick="verifyPolicyAnchor(\'' + escapeJS(evalId) + '\')">Verify RFC 6962 Proof</button>';
+        }
         btns += '<button class="btn-secondary" onclick="openPreEditBriefDrawer(\'' + escapeJS(targetName) + '\')">Talon Pre-Edit Brief</button>';
         actionsEl.innerHTML = btns;
     }
@@ -3727,7 +3783,7 @@ function selectReviewTarget(val) {
                     '<div class="nb-card-label">Callee Contracts</div>' +
                     '<div class="nb-card-sub">' + escapeHTML(outItems.join(", ")) + '</div>' +
                 '</div>' +
-                '<div class="nb-card" onclick="verifyPolicyAnchor(\'' + escapeJS(evalId || "eval-52-layer") + '\')">' +
+                '<div class="nb-card"' + (evalId ? ' onclick="verifyPolicyAnchor(\'' + escapeJS(evalId) + '\')"' : '') + '>' +
                     '<div class="nb-card-icon">🛡️ Governance Gate</div>' +
                     '<div class="nb-card-label">' + escapeHTML(decision) + '</div>' +
                     '<div class="nb-card-sub">' + escapeHTML(ledgerText) + '</div>' +
@@ -3854,7 +3910,9 @@ function populateAuditDecisionRecord(entry) {
     setText("audit-dr-confidence", entry.result === "BLOCK" ? "Quarantined contradiction / policy violation." : "Deterministic static resolution (1.0); anchored at " + entry.anchor + ".");
     var remEl = document.getElementById("audit-dr-remedy");
     if (remEl) {
-        remEl.innerHTML = 'Verify RFC 6962 inclusion proof against the epoch root: <button class="btn-secondary" style="height:24px; font-size:11px; margin-left:6px;" onclick="verifyPolicyAnchor(\'' + escapeJS(entry.id || "eval-52-layer") + '\')">Verify Proof →</button>';
+        remEl.innerHTML = entry.id
+            ? 'Verify RFC 6962 inclusion proof against the epoch root: <button class="btn-secondary" style="height:24px; font-size:11px; margin-left:6px;" onclick="verifyPolicyAnchor(\'' + escapeJS(entry.id) + '\')">Verify Proof →</button>'
+            : 'This entry has no anchored evaluation to verify.';
     }
 }
 
@@ -4196,6 +4254,7 @@ async function loadAgents() {
         if (neuralStage) {
             neuralStage.style.display = (act.length > 0 || rec.length > 0) ? "" : "none";
         }
+        setText("agents-neural-ops-rate", act.length + " active · " + rec.length + " recent sessions");
         renderSessionList(activeEl, act, "No active MCP sessions in this workspace in the last 5 minutes.", true);
         renderSessionList(recentEl, rec, "No MCP sessions recorded in this workspace in the last 24 hours.", false);
     } catch (err) {
@@ -5358,7 +5417,6 @@ function submitIngestRepo() {
    08 — LIVE AGENT <-> DOCS <-> CODE NEURAL KNOWLEDGE GRAPH ANIMATION
    ============================================================================ */
 var neuralGraphTimer = null;
-var neuralBurstCount = 0;
 
 function renderAgentNeuralGraph() {
     var svgEl = document.getElementById("agents-neural-svg");
@@ -5517,10 +5575,10 @@ function renderAgentNeuralGraph() {
 
     if (neuralGraphTimer) clearInterval(neuralGraphTimer);
     var streamMessages = [
-        "🦅 [MCP STREAM] Claude Code → garuda.policy.evaluate(default) → polset verified (superseded payment-no-direct-db skipped · ALLOW)",
-        "🦅 [MCP STREAM] Cursor Composer → garuda.talon_pre_edit(HandleCheckout) → 1 inbound caller · 0 net-new violations",
-        "🦅 [MCP STREAM] Garuda Talon Guard → garuda.blast_radius(AppendLeafAndSealTx) → 37 impacted symbols · RFC 6962 receipt anchored",
-        "🦅 [MCP STREAM] Codex Worker → garuda.diff_snapshots(default) → HEAD matches index · 0 environment drift"
+        "Example: Claude Code → garuda.policy.evaluate(default) → polset verified (superseded payment-no-direct-db skipped · ALLOW)",
+        "Example: Cursor Composer → garuda.talon_pre_edit(HandleCheckout) → 1 inbound caller · 0 net-new violations",
+        "Example: Garuda Talon Guard → garuda.blast_radius(AppendLeafAndSealTx) → 37 impacted symbols · RFC 6962 receipt anchored",
+        "Example: Codex Worker → garuda.diff_snapshots(default) → HEAD matches index · 0 environment drift"
     ];
     var msgIdx = 0;
     fireNeuralPulseBetween([edges[0], edges[7], edges[9]]);
@@ -5535,13 +5593,6 @@ function renderAgentNeuralGraph() {
     }, 1600);
 }
 
-function triggerAgentSwarmBurst() {
-    neuralBurstCount++;
-    renderAgentNeuralGraph();
-    var opsEl = document.getElementById("agents-neural-ops-rate");
-    if (opsEl) opsEl.textContent = (42 + neuralBurstCount * 14) + " ops/min · 0 violations (Swarm Burst Active)";
-    showToast("⚡ Triggered Multi-Agent Knowledge Graph Telemetry Burst!");
-}
 
 
 /* ============================================================================

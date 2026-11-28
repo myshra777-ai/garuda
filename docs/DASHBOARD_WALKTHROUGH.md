@@ -131,6 +131,19 @@ The workbench focuses a proposed change:
 
 A green visual badge is not a replacement for the recorded evaluation and its cryptographic verification.
 
+Until you select a policy evaluation, the workbench says so and shows no file, rule or ledger record. It never fills those fields with example values, and the **Verify** button appears only when there is an evaluation to verify.
+
+**Latest diff check.** Below the workbench, this card shows the most recent `garuda check --diff <base> --save` for the selected workspace:
+
+- the verdict (allow, warn, review or block);
+- the evidence coverage verdict (`COMPLETE`, `PARTIAL` or `INCONCLUSIVE`) and how many changed files were analysed;
+- the files that were not analysed, and why;
+- the most severe affected code, with file paths.
+
+If no check has been saved for this workspace yet, the card says so and tells you which command to run. A clean verdict with partial coverage is shown as partial, never as safe.
+
+**Garuda Teams.** The card beside it describes Garuda Teams, which posts a change brief on every pull request and tells the teams whose code a change can affect. It is marked as not part of the free engine; everything else on the page is.
+
 ## 6. Verify — evidence, agents, audits, and decisions
 
 ### Evidence & Ledger
@@ -142,6 +155,8 @@ A Merkle proof verifies record integrity and inclusion relative to an anchored r
 ### Agents & Sessions
 
 The active panel shows current MCP sessions; the recent panel shows recent sessions where available. Use it after configuring Garuda MCP/Talon in a coding client to confirm that the server is receiving sessions and tool calls. An empty list is a legitimate state; a failed request is not evidence that no agent connected.
+
+A card at the end of this section mentions Garuda Harness, for running AI coding agents under the same rules. It is in development and is not part of the free engine.
 
 ### Data & Logic Audit
 
