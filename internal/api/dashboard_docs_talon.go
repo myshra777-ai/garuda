@@ -1182,7 +1182,7 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 	if pgStore != nil && pgStore.Pool() != nil && hasIndexedCode {
 		rows, err := pgStore.Pool().Query(ctx, `
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
-			       (SELECT COUNT(*)::int FROM claims c WHERE c.to_entity_id = e.id AND c.workspace_id = e.workspace_id) AS inbound,
+			       (SELECT COUNT(*)::int FROM claims c WHERE c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromHandWrittenCodeSQL("c")+`) AS inbound,
 			       (SELECT COUNT(*)::int FROM claims c2 WHERE c2.from_entity_id = e.id AND c2.workspace_id = e.workspace_id) AS outbound
 			FROM entities e
 			WHERE e.workspace_id = $1

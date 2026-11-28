@@ -149,7 +149,7 @@ func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, wor
 		       COALESCE(e.file_path, ''),
 		       COUNT(DISTINCT c.from_entity_id)::int AS callers_count
 		  FROM entities e
-		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
+		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id`+store.FromHandWrittenCodeSQL("c")+`
 		 WHERE e.workspace_id = $1
 		   AND e.kind NOT IN ('external', 'package', 'file')`+store.NotGeneratedSQL("e")+`
 		 GROUP BY e.id, e.package_path, e.package, e.name, e.kind, e.file_path
@@ -234,15 +234,15 @@ func rulebookFromTiers(workspaceName string, tiers []SurfaceCriticalityTierDTO) 
 		if t.CriticalityTier == "LOW" {
 			continue
 		}
-		statement := fmt.Sprintf("Before changing `%s`, review its %d direct callers.", t.SymbolPattern, t.CallersCount)
+		statement := fmt.Sprintf("Before changing `%s`, review the %d places in hand-written code that use it directly.", t.SymbolPattern, t.CallersCount)
 		if t.CriticalityTier == "HIGH_SEVERE" {
-			statement = fmt.Sprintf("Automated edits to `%s` need a named person to approve them: %d other parts of the code call it directly.", t.SymbolPattern, t.CallersCount)
+			statement = fmt.Sprintf("Automated edits to `%s` need a named person to approve them: %d other parts of the hand-written code use it directly (call, implement or reference it).", t.SymbolPattern, t.CallersCount)
 		}
 		rules = append(rules, SynthesizedRuleItemDTO{
 			RuleID:          fmt.Sprintf("DRAFT-%03d", len(rules)+1),
 			Category:        "CRITICAL_SURFACE",
 			CriticalityTier: t.CriticalityTier,
-			InferredFrom:    fmt.Sprintf("%d direct callers of %s in the indexed code", t.CallersCount, t.SurfaceName),
+			InferredFrom:    fmt.Sprintf("%d direct uses of %s in hand-written code (generated code is not counted)", t.CallersCount, t.SurfaceName),
 			Statement:       statement,
 			BlastRadiusNote: t.BlastRadiusImpact,
 			HumanApproved:   false,

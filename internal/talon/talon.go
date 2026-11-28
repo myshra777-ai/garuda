@@ -179,7 +179,7 @@ func CompileContract(
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
 			       COUNT(c.id)::int AS inbound
 			FROM entities e
-			JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
+			JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromHandWrittenCodeSQL("c")+`
 			WHERE e.workspace_id = $1
 			  AND e.kind NOT IN ('external', 'package', 'file', 'module')
 			  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'

@@ -229,10 +229,13 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 				stats.Unverified++
 			}
 		} else {
-			// Other static structural/type assertions (is_a, enforce, etc.)
-			status = StatusSupported
-			reason = fmt.Sprintf("VERIFIED_STATIC_AST: Symbol '%s' resolved in production AST (%s)", c.Subject, subjectPkg)
-			stats.Supported++
+			// Any other predicate ("own", "preserve", "remain", "versioned",
+			// ...) describes behaviour the call graph cannot show. Finding a
+			// symbol with the subject's name proves nothing about the rule,
+			// so the rule stays unverified and says why.
+			status = StatusUnverified
+			reason = fmt.Sprintf("NOT_CHECKABLE: '%s' is not a relationship Garuda can check in the call graph; '%s' was found in %s, but the rule itself is not verified", strings.ToLower(predUpper), c.Subject, subjectPkg)
+			stats.Unverified++
 		}
 
 		e.updateClaim(ctx, c.ID, &subjectID, status, reason)
