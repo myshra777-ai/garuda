@@ -1246,12 +1246,12 @@ func (s *MCPServer) handleCriticalityTiers(args map[string]interface{}) (interfa
 				       e.name,
 				       COUNT(DISTINCT c.from_entity_id)::int AS callers
 				FROM entities e
-				LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id`+store.FromHandWrittenCodeSQL("c")+`
+				LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id`+store.FromProductionCodeSQL("c")+`
 				WHERE e.workspace_id = $1
 				  AND e.kind NOT IN ('external', 'package', 'file', 'module')
 				  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
 				  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-			`+ExcludeFixturesSQL("e.file_path", false)+store.NotGeneratedSQL("e")+`
+			`+ExcludeFixturesSQL("e.file_path", false)+store.ProductionCodeSQL("e")+`
 				GROUP BY e.id, COALESCE(NULLIF(e.package, ''), 'root'), e.name
 			)
 			SELECT pkg,

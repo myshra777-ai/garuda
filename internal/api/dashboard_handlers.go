@@ -930,9 +930,9 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		SELECT e.id, e.name, e.kind, e.package,
 		       COALESCE(r.name, 'unknown') AS repo, count(c.id) as callers
 		FROM entities e
-		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromHandWrittenCodeSQL("c")+`
+		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromProductionCodeSQL("c")+`
 		LEFT JOIN repositories r ON r.id = e.repository_id
-		WHERE e.workspace_id = $1 AND e.kind != 'external'`+store.NotGeneratedSQL("e")+`
+		WHERE e.workspace_id = $1 AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.ProductionCodeSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package, r.name
 		ORDER BY callers DESC
 		LIMIT 5
