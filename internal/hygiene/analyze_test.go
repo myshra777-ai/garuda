@@ -216,3 +216,38 @@ func TestAnalyzeIsIndependentOfInputOrder(t *testing.T) {
 		t.Fatalf("analysis depends on input order:\nfirst=%+v\nsecond=%+v", first, second)
 	}
 }
+
+// Shapes seen auditing blnkfinance/blnk: entry points reported as
+// unreferenced, mocks reported as duplicates, and types or names that only
+// contain "Sort" reported as reimplementing slices.Sort.
+func TestAnalyzeAvoidsKnownFalsePositives(t *testing.T) {
+	entities := []analyzer.Entity{
+		{ID: "init", Name: "init", Kind: analyzer.KindFunction, Package: "search", File: "search.go"},
+		{ID: "main", Name: "main", Kind: analyzer.KindFunction, Package: "main", File: "main.go"},
+		{ID: "real", Name: "ChainPendingTransactions", Kind: analyzer.KindMethod, Package: "github.com/x/database", File: "chain.go"},
+		{ID: "mock", Name: "ChainPendingTransactions", Kind: analyzer.KindMethod, Package: "github.com/x/database/mocks", File: "mocks.go"},
+		{ID: "type", Name: "SortOrder", Kind: analyzer.KindStruct, Package: "filter", File: "types.go"},
+		{ID: "getter", Name: "GetSortableFields", Kind: analyzer.KindFunction, Package: "filter", File: "v.go"},
+		{ID: "sorter", Name: "SortByDate", Kind: analyzer.KindFunction, Package: "filter", File: "s.go"},
+	}
+	report := Analyze(entities, nil)
+	for _, f := range report.Findings {
+		switch {
+		case f.Kind == FindingStaticUnreferencedCandidate && (f.Name == "init" || f.Name == "main"):
+			t.Errorf("entry point %s reported as unreferenced", f.Name)
+		case f.Kind == FindingDuplicateSymbolName && f.Name == "ChainPendingTransactions":
+			t.Errorf("mock reported as a duplicate: %s", f.Message)
+		case f.Kind == FindingStandardLibraryAlternative && f.Name != "SortByDate":
+			t.Errorf("%s should not get a stdlib suggestion", f.Name)
+		}
+	}
+	found := false
+	for _, f := range report.Findings {
+		if f.Kind == FindingStandardLibraryAlternative && f.Name == "SortByDate" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("SortByDate should still get a slices.Sort suggestion")
+	}
+}
