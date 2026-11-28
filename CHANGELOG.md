@@ -4,6 +4,10 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Fixed
+- **Dashboard document ingestion invented a verified rule** for any document it found no rules in: a claim "`<workspace>` MUST CALLS `<document title>`" marked SUPPORTED. Such documents are now stored with no claims.
+- Documents ingested from the dashboard were saved under a generated name, so an `AGENTS.md` or `CLAUDE.md` was not recognised as an agent instruction file. Agent files now keep their name and are parsed as rules throughout.
+
 ### Added
 - **Rules from AI agent instruction files.** `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `*.mdc`, `copilot-instructions.md` and `SKILL.md` are read as rules throughout, and prohibitions without a subject ("Do not introduce `context.Background()`", "Never use `panic` in non-test code", "do not fall back to `slog.Default()`") become rules for all production code. They are checked against the call graph: a production call site is a contradiction, reported with up to three examples and their file and line; test code is ignored; a target that is not in the call graph (built-ins, calls through interfaces) is reported as not checkable rather than as satisfied.
 - `garuda check --diff <base> --save` now stores the decision, including evidence coverage, in a new `check_decisions` table (migration 102).

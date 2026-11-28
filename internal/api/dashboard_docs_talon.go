@@ -937,6 +937,14 @@ func (s *Server) HandleDashboardDocsIngest(w http.ResponseWriter, r *http.Reques
 		// Write to a durable, tenant+workspace-isolated directory (0700/0600, NEVER to global repoRoot/docs/adr)
 		isolatedDir := durableTenantStorageDir(tenantID, workspaceID, "docs")
 		absPath := filepath.Join(isolatedDir, filepath.Base(slug)+".md")
+		// Keep the original file name for agent instruction files: the parser
+		// reads AGENTS.md, CLAUDE.md, .cursorrules, *.mdc etc. as rules
+		// throughout, and recognises them by name.
+		if base := filepath.Base(targetRelPath); markdown.IsAgentInstructionFile(base) {
+			agentDir := filepath.Join(isolatedDir, filepath.Base(slug))
+			_ = os.MkdirAll(agentDir, 0700)
+			absPath = filepath.Join(agentDir, base)
+		}
 
 		content := req.Content
 		if !strings.HasPrefix(strings.TrimSpace(content), "#") {
@@ -952,33 +960,9 @@ func (s *Server) HandleDashboardDocsIngest(w http.ResponseWriter, r *http.Reques
 			claims[i].DocumentType = docType
 			claims[i].DocumentPath = targetRelPath
 		}
-		if len(claims) == 0 {
-			stmt := strings.TrimSpace(req.Content)
-			if len(stmt) > 220 {
-				stmt = stmt[:220] + "…"
-			}
-			claims = []knowledge.ClaimIR{
-				{
-					ID:            uuid.New(),
-					Workspace:     workspaceName,
-					TenantID:      tenantID,
-					DocumentPath:  targetRelPath,
-					DocumentTitle: title,
-					DocumentType:  docType,
-					SectionTitle:  "Decision",
-					LineStart:     1,
-					LineEnd:       1,
-					RawStatement:  stmt,
-					Subject:       workspaceName,
-					Modality:      knowledge.ModalityMust,
-					Predicate:     knowledge.PredicateCalls,
-					Object:        title,
-					Provenance:    knowledge.ProvenanceDeclared,
-					Confidence:    1.0,
-					Status:        knowledge.StatusSupported,
-				},
-			}
-		}
+		// A document with no checkable rules is stored without claims. It used
+		// to get an invented SUPPORTED claim ("<workspace> MUST CALLS <title>"),
+		// which counted as a verified rule.
 		extractedCount = len(claims)
 		if pgStore.Pool() != nil {
 			claimStore := store.NewClaimStore(pgStore.Pool())

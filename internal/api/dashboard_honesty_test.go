@@ -104,7 +104,9 @@ func TestAuditServerHasNoBuiltInExamples(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read dashboard_docs_talon.go: %v", err)
 	}
-	for _, invented := range []string{"DurationMs:        18", "hub:AppendLeafAndSealTx", "ActiveFilesCount = 148", "inferGoverningRules"} {
+	for _, invented := range []string{"DurationMs:        18", "hub:AppendLeafAndSealTx", "ActiveFilesCount = 148", "inferGoverningRules",
+		// A document with no rules used to get an invented SUPPORTED claim.
+		"Object:        title,"} {
 		if strings.Contains(string(talonSrc), invented) {
 			t.Errorf("dashboard_docs_talon.go still contains %q", invented)
 		}
