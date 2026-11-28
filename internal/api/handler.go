@@ -179,6 +179,7 @@ func (s *Server) RegisterRoutes(r *mux.Router) {
 			s.RequireSession(next.ServeHTTP)(w, r)
 		})
 	})
+	sess.Use(dashboardWriteDeadline)
 
 	sess.HandleFunc("/dashboard", s.HandleDashboard).Methods(http.MethodGet)
 	sess.HandleFunc("/api/v1/dashboard/me", s.HandleDashboardMe).Methods(http.MethodGet)
