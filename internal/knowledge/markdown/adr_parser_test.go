@@ -211,6 +211,10 @@ func TestExtractNaturalLanguageClaim(t *testing.T) {
 		{"The service must comply", "", "", "", knowledge.ModalityMust},            // no object
 		{"The service must use a", "", "", "", knowledge.ModalityMust},             // stopword object
 		{"The service is fine", "", "", "", ""},                                    // no modal
+		// Shapes seen in real ADRs (formancehq/ledger).
+		{"The design should therefore batch work with Ledger writes", "design", "batch", "work with Ledger writes", knowledge.ModalityShould},
+		{"Shipping EN-1779 itself is separate and must not depend on this migration", "", "", "", knowledge.ModalityMustNot},
+		{"The override requires a continuous option-aware path", "", "", "", knowledge.ModalityMust},
 	}
 	for _, tc := range cases {
 		s, p, o := extractNaturalLanguageClaim(tc.line, tc.modality)
@@ -253,7 +257,8 @@ func TestStripBulletPrefix(t *testing.T) {
 
 func TestIsValidSubjectAndStopword(t *testing.T) {
 	if !isValidSubject("Payment service") || isValidSubject("") || isValidSubject("a, b") ||
-		isValidSubject("it") || isValidSubject("one two three four five six seven") {
+		isValidSubject("it") || isValidSubject("one two three four five six seven") ||
+		isValidSubject("shipping EN-1779 itself is separate and") || isValidSubject("ledger writes and") {
 		t.Fatal("isValidSubject returned an unexpected result")
 	}
 	if !isStopword(" The ") || isStopword("ledger") {

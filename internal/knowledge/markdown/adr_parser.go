@@ -370,8 +370,9 @@ func extractNaturalLanguageClaim(line string, modality knowledge.Modality) (stri
 		}
 		// Copula matched but yielded no usable object. Fall through.
 	}
-	// Remove common leading verbs of obligation
-	for _, prefix := range []string{"be ", "have ", "not ", "always ", "never "} {
+	// Remove common leading verbs of obligation and sentence adverbs
+	// ("the design should therefore batch work" -> verb "batch").
+	for _, prefix := range []string{"be ", "have ", "not ", "always ", "never ", "therefore ", "also ", "still ", "only "} {
 		if strings.HasPrefix(strings.ToLower(rest), prefix) {
 			// Don't strip "not" if it's the only content
 			if prefix == "not " && len(rest) <= 4 {
@@ -385,8 +386,13 @@ func extractNaturalLanguageClaim(line string, modality knowledge.Modality) (stri
 		return "", "", ""
 	}
 
-	// First word after modal = verb → predicate
+	// First word after modal = verb → predicate. An article here means the
+	// modal was used as a noun phrase ("requires a continuous path"), not a
+	// subject-verb-object rule.
 	verb := strings.ToLower(parts[0])
+	if isStopword(verb) {
+		return "", "", ""
+	}
 	predicate := knowledge.Predicate(verb)
 
 	// Rest = object
@@ -426,6 +432,18 @@ func isValidSubject(s string) bool {
 	switch words[0] {
 	case "this", "that", "these", "those", "it", "they", "we", "there":
 		return false
+	}
+	// A clause is not a noun phrase: "shipping EN-1779 itself is separate
+	// and" has a verb and ends on a conjunction.
+	switch words[len(words)-1] {
+	case "and", "or", "but", "nor", "of", "to", "in", "on", "for", "with", "by", "is", "are", "was", "were", "be", "the", "a", "an":
+		return false
+	}
+	for _, w := range words {
+		switch w {
+		case "is", "are", "was", "were", "itself", "themselves":
+			return false
+		}
 	}
 	return true
 }
