@@ -4,6 +4,14 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Added
+- `garuda check --diff <base> --save` now stores the decision, including evidence coverage, in a new `check_decisions` table (migration 102).
+- Dashboard: a **Latest diff check** card in Change Review shows the latest saved check for the workspace: verdict, coverage, files not analysed and the most severe affected code. Backed by the new session-protected endpoint `GET /api/v1/dashboard/checks/latest`.
+- Dashboard: Garuda Teams and Garuda Harness are described in clearly marked cards, so it is plain which parts are not in the free engine.
+
+### Changed
+- Dashboard no longer shows invented values when data is missing. A missing ledger anchor shows as "No anchor yet" rather than "#1" or "Genesis verified"; policy and agent counts fall back to 0, not to sample numbers; the documentation graph starts empty instead of showing sample ADRs; Change Review shows no example file, rule or evaluation until you select one.
+
 ### Fixed
 - `impacted_entities` in `garuda check --json` often had an empty `file` for the affected callers. The impact index did not load the caller's file path, and an entity's details came from whichever database row was read last, so a path set by one edge could be wiped by another. Callers now carry their file path, details from different edges are merged instead of overwritten, and a missing file path in the database no longer risks a scan error.
 

@@ -470,6 +470,14 @@ var checkCmd = &cobra.Command{
 			decision.EvidenceCoverage = talon.ComputeEvidenceCoverage(*covIn)
 		}
 
+		// Keep diff-mode decisions so the dashboard can show coverage and the
+		// code a change can affect. A failure here never changes the verdict.
+		if checkSaveFlag && covIn != nil {
+			if err := saveCheckDecision(ctx, st, tenantID, wsID, &decision); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: could not save this check for the dashboard: %v\n", err)
+			}
+		}
+
 		if checkJSONFlag {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
@@ -590,4 +598,22 @@ func init() {
 	checkCmd.Flags().StringVar(&checkPRCommentFlag, "pr-comment", "", "Write GitHub PR Markdown review report to file")
 	checkCmd.Flags().StringVar(&checkSARIFFlag, "sarif", "", "Write GitHub Code Scanning SARIF v2.1.0 report to file")
 	rootCmd.AddCommand(checkCmd)
+}
+
+// saveCheckDecision records a diff-mode decision in check_decisions, the
+// table the dashboard's Change Review reads its latest check from.
+func saveCheckDecision(ctx context.Context, st *store.PostgresStore, tenantID, workspaceID uuid.UUID, d *ChangeControlDecision) error {
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	coverage := ""
+	if d.EvidenceCoverage != nil {
+		coverage = d.EvidenceCoverage.Verdict
+	}
+	_, err = st.Pool().Exec(ctx, `
+		INSERT INTO check_decisions (tenant_id, workspace_id, outcome, diff_mode, coverage, decision)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, tenantID, workspaceID, d.GovernanceOutcome, d.DiffMode, coverage, raw)
+	return err
 }

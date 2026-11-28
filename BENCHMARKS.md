@@ -1,6 +1,6 @@
 # Garuda — Architecture, Agent Continuity, Distribution & Three-Tier Benchmark Report
 
-> Benchmark figures and the release-blocker matrix below were recorded on the `v1.9.9` line. `v1.9.10` changed installers, documentation, packaging and CI, not the analyzers (see [`CHANGELOG.md`](CHANGELOG.md)).
+> Benchmark figures and the release-blocker matrix below were recorded on the `v1.9.9` line. Later releases changed installers, documentation, packaging, CI and the shape of `check --json` output, not the analyzers (see [`CHANGELOG.md`](CHANGELOG.md)).
 
 Garuda has evolved from a local developer analyzer into a **distributable engineering governance and multi-agent continuity platform**. All counts, versions, and verification gates in this report are synchronized with [`capabilities.json`](capabilities.json), [`internal/version/manifest.go`](internal/version/manifest.go), and [`EVIDENCE.md`](EVIDENCE.md) via `python3 scripts/sync_docs_from_manifest.py --check`.
 

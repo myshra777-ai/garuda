@@ -16,6 +16,7 @@ package lint
 // The test is the source of truth.
 var WorkspaceScopedTables = map[string]bool{
 	"api_contracts":                   true,
+	"check_decisions":                 true,
 	"claim_verifications":             true,
 	"claims":                          true,
 	"contradictions":                  true,

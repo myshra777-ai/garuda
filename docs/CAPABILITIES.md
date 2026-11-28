@@ -55,6 +55,8 @@
 | Capability | Status | Verification Tier | Supported Semantics | Enforced Invariant |
 | :--- | :--- | :--- | :--- | :--- |
 | **Diff-Scoped Change-Control CLI (`garuda check`)** | 🟢 **Production (GA)** | `--diff`, `--staged`, `--files`, `--target` | Combines Git-Diff AST Targeting + Union Blast Radius + 3-State Evidence + Net-New Policy Evaluation + Merkle Block Seal | `Deterministic Verdict` |
+| **Evidence Coverage (`evidence_coverage`)** | 🟢 **Production (GA)** | `check --json`, `talon guard --json` | Changed files analysed vs. total, unresolved and unsupported files, policy decisions, plain-language gaps, `COMPLETE` / `PARTIAL` / `INCONCLUSIVE` verdict | `Nothing Found Is Not Safe` |
+| **Impacted Entities (`impacted_entities`)** | 🟢 **Production (GA)** | `check --json` | Deduplicated affected entities with repository-relative files, severity, depth and confidence, capped at 200 | `Ownership-Ready Output` |
 | **RFC 6962 Merkle Tree & Inclusion Proofs** | 🟢 **Production (GA)** | `Golden Vectors (internal/merkle)` | Domain-separated leaf hashing (`0x00` leaf, `0x01` internal node), odd-leaf duplication guard, tamper detection | `Cryptographic Tamper-Evidence` |
 | **Cryptographic Decision & Policy Verification** | 🟢 **Production (GA)** | `VerifyDecisionCryptographic` & `VerifyEvaluation` | Recomputes canonical v1 byte encoding (`CanonicalDecision`, `CanonicalEvaluation`) and verifies `V1Proof` path to epoch root | `Zero Trust Verification` |
 | **Dual-Tier Epoch Snapshots** | 🟢 **Production (GA)** | `merkle_snapshots` + `merkle_epoch_leaves` | Anchors both static analysis leaves and runtime verification leaves into periodic tenant epochs | `Bitemporal Auditability` |

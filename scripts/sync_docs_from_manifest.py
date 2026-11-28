@@ -76,6 +76,7 @@ VERSION_TARGETS = [
 LIVING_DOCS = [
     "README.md", "INSTALL.md", "QUICKSTART.md", "PLAYBOOK.md", "SECURITY.md",
     "CONTRIBUTING.md", "docs/API.md", "docs/WALKTHROUGH.md", "docs/POSITIONING.md",
+    "docs/EDITIONS.md", "docs/PRICING_PLAN.md",
 ]
 
 # (path, regex with one capture group holding an integer, manifest key path, label)

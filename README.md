@@ -45,6 +45,17 @@ AI writes code faster than anyone can check it.
 2. **After the edit,** the change gets a verdict: **allow**, **warn**, **review** or **block**, with plain steps to fix what it broke. Problems that were already there are counted separately, so you only answer for what is new.
 3. **At review,** each saved check becomes a tamper-evident receipt, and the pull request check stops a blocked change from merging.
 
+Every check also says **how much of the change it could see**. A clean result on a partly analysed change is reported as partial, never as safe.
+
+## What's new
+
+- **Evidence coverage.** `garuda check --json` reports how many changed files were analysed, which were not and why, and a `COMPLETE`, `PARTIAL` or `INCONCLUSIVE` verdict. The terminal shows it as a `Coverage:` line.
+- **What a change can affect.** `garuda check --json` lists the affected code, most severe first, with file paths, so tools can tell which team owns it.
+- **Safer installs.** The database schema ships inside the binary, and Garuda never runs a repository's own `migrations/` folder against its database.
+- **Accuracy fixes.** Same change, same receipt every time; plain-text and DOCX documents read properly; fewer false rule matches.
+
+Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Why Garuda
 
 | | Garuda | AI code review | Blast-radius tools | The assistant checking itself |
@@ -103,20 +114,30 @@ Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-gov
 
 ## Check every pull request
 
-Add the [GitHub Action](action.yml), or copy the ready-made workflow [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml). Every pull request gets a verdict and a receipt, and a **BLOCK** fails the check. Make it a **required status check** in your repository settings, or people can still merge past it.
+Add the [GitHub Action](action.yml), or copy the ready-made workflow [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml). Every pull request gets a verdict, a coverage line and a receipt, and a **BLOCK** fails the check. Make it a **required status check** in your repository settings, or people can still merge past it. For machine-readable output, `garuda check --diff <base>...HEAD --json` returns the verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and the affected code.
 
 ## Languages and limits
 
-- **Go** is analysed with the compiler's own type checker. **Python, TypeScript and Java** are supported in beta.
+- **Go** is analysed with the compiler's own type checker. **Python and TypeScript** are supported, and **Java** is in beta: it is indexed and searchable, but Java changes are not yet counted as analysed in evidence coverage.
 - **It is not a cage.** An assistant can ignore advice and local hooks can be switched off. The required pull request check is the part that cannot be skipped.
 - **Static analysis has edges.** Dynamic runtime behaviour is outside what it can see.
 - **A receipt proves a record was not changed afterwards,** not that the analysis was complete.
 
 See [`EVIDENCE.md`](EVIDENCE.md) for what was measured, on what, and when.
 
-## Free and paid
+## For teams and enterprises
 
-The Garuda engine is free and open source under Apache 2.0, and stays that way. **Garuda Teams**, for organisations working across many repositories (routing, approvals, audit history), is in development. Early teams can join a free pilot: [book a demo](https://getgaruda.in/#talk).
+The engine in this repository is free and open source under Apache 2.0, and stays that way. Everything above runs on your machine and in your own CI.
+
+| | Who it is for | What you get |
+| :--- | :--- | :--- |
+| **Garuda engine** (free) | Individual developers and teams starting out | Every feature in this repository: checks before and after each edit, your rules, coverage, receipts, the MCP tools, skills, the GitHub Action and the local dashboard |
+| **Garuda Teams** (early access) | Engineering teams sharing code across repositories | A GitHub App that posts a change brief on every pull request, tells the teams whose code a change can break, and keeps a record of every check. Your code stays in your CI; only metadata is sent |
+| **Garuda Enterprise** (planned) | Large or regulated organisations | Company-wide rules, approval records for audits, single sign-on and self-hosting |
+
+**Garuda Harness**, for running AI coding agents under these same rules, is in development.
+
+Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md`](docs/EDITIONS.md) and [`docs/PRICING_PLAN.md`](docs/PRICING_PLAN.md).
 
 ## Talk to us
 
@@ -128,6 +149,7 @@ The Garuda engine is free and open source under Apache 2.0, and stays that way. 
 
 - [`QUICKSTART.md`](QUICKSTART.md): the full walkthrough
 - [`docs/WHY_GARUDA.md`](docs/WHY_GARUDA.md): the business case in two minutes, for engineering leaders
+- [`docs/EDITIONS.md`](docs/EDITIONS.md): the free engine, Garuda Teams and Enterprise, side by side
 - [`docs/TALON.md`](docs/TALON.md): how the before-and-after check works
 - [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROUGH.md): every dashboard page
 - [`docs/DATA_AND_LOGIC_AUDIT_GUIDE.md`](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md): checks for numbers that disagree

@@ -32,10 +32,10 @@ const (
 	DashboardSurfaceCount = 10
 
 	// DashboardEndpointCount is the canonical count of /api/v1/dashboard/* endpoints.
-	DashboardEndpointCount = 19
+	DashboardEndpointCount = 20
 
 	// MigrationCount is the canonical count of PostgreSQL migration files in migrations/*.sql.
-	MigrationCount = 93
+	MigrationCount = 94
 
 	// PolicyPredicateCount is the canonical count of graph-native YAML policy predicates.
 	PolicyPredicateCount = 9

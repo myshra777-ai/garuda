@@ -279,6 +279,7 @@ All `/api/v1/*` routes enforce cryptographic Ed25519 JWT validation (`AuthMiddle
 | `GET /api/v1/dashboard/docs-graph?workspace=<ws>` | Returns the 4-tier Docs, Specs & Guardrails lineage graph (`documents`, `rules`, `guardrails`, `code_nodes`, `edges`, `component_matrix`, and `summary` counts). |
 | `POST /api/v1/dashboard/docs-ingest` | Ingests a new Markdown ADR/spec payload (`title`, `path`, `doc_type`, `content`) or triggers a repository directory scan, extracts normative `MUST`/`MUST_NOT` rules, and links them to matching workspace code symbols. |
 | `GET /api/v1/dashboard/talon-hub?workspace=<ws>` | Returns the active `Garuda Talon` contract, 6 IDE/Git hook statuses, top high-blast-radius `risk_hubs` (0–100 risk score), the active `build_context` receipt, `environment_drift` report, and 4-target `build_matrix` results. |
+| `GET /api/v1/dashboard/checks/latest?workspace=<ws>` | Returns the most recent decision saved by `garuda check --diff <base> --save` for the workspace: `available`, `created_at`, `outcome`, `coverage` and the full `decision` JSON (including `evidence_coverage` and `impacted_entities`). `available` is `false` when no check has been saved yet. |
 | `POST /api/v1/dashboard/talon-check` | Executes a live diff-scoped `talon guard` check (`mode: "guard"`), simulates a layer violation with self-repair output (`mode: "simulate"`), or re-syncs all 6 IDE/Git hooks (`mode: "init"`). |
 
 ### 6.3 Deterministic `BuildContext` Receipt JSON Schema (`internal/analyzer/build_context.go`)
