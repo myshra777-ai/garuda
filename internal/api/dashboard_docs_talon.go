@@ -1251,13 +1251,23 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 		// Always the workspace's own folder: the compiled contract's build
 		// context describes the folder the server runs in.
 		bc := analyzer.ResolveBuildContext(workspaceRoot, "go", workspaceName, nil)
-		if bc != nil && bc.GraphFingerprint != "" {
+		if bc != nil {
+			// The graph fingerprint and file counts come from the build-matrix
+			// row for the same platform, which analysed this folder just now.
 			for _, m := range latestVerdict.MatrixResults {
-				if m.TargetPlatform == bc.TargetPlatform && bc.ActiveFilesCount == 0 {
+				if m.TargetPlatform == bc.TargetPlatform && m.CGOEnabled == bc.CGOEnabled {
 					bc.ActiveFilesCount = m.ActiveFilesCount
 					bc.SkippedByBuildTagsCount = m.SkippedByBuildTagsCount
+					bc.SkippedFilesSample = m.SkippedFilesSample
+					if m.GraphFingerprint != "" {
+						bc.GraphFingerprint = m.GraphFingerprint
+						bc.ReceiptHash = bc.ComputeReceiptHash()
+					}
+					break
 				}
 			}
+		}
+		if bc != nil && bc.GraphFingerprint != "" {
 			latestVerdict.BuildContext = bc
 			latestVerdict.EnvironmentDrift = analyzer.DetectEnvironmentDrift(bc, bc, workspaceName)
 			latestVerdict.ReproduceCommand = bc.ReproduceCommand

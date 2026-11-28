@@ -208,12 +208,18 @@ func surfaceName(pkgPath, symName, kind string) string {
 	return fmt.Sprintf("%s.%s (%s)", shortPackageName(pkgPath), symName, kind)
 }
 
-// shortPackageName returns the last element of a package path.
+// shortPackageName returns the last element of a package path, keeping the
+// element before a Go major-version suffix ("github.com/go-chi/chi/v5" -> "chi/v5").
 func shortPackageName(pkgPath string) string {
-	if i := strings.LastIndex(pkgPath, "/"); i >= 0 && i < len(pkgPath)-1 {
-		return pkgPath[i+1:]
+	parts := strings.Split(strings.Trim(pkgPath, "/"), "/")
+	if len(parts) == 0 {
+		return pkgPath
 	}
-	return pkgPath
+	last := parts[len(parts)-1]
+	if len(parts) >= 2 && len(last) >= 2 && last[0] == 'v' && strings.Trim(last[1:], "0123456789") == "" {
+		return parts[len(parts)-2] + "/" + last
+	}
+	return last
 }
 
 // rulebookFromTiers drafts rules from the measured criticality tiers. Only
@@ -690,6 +696,9 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 // Clones/pulls the repository into ~/.garuda/repos/<slug>, runs `garuda analyze --save`
 // and `garuda talon init`, and returns the updated workspace topology summary.
 func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Request) {
+	// Cloning and indexing a large repository takes minutes; the server's
+	// default write timeout would drop the response while indexing still runs.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
 	ctx := r.Context()
 	wsName := strings.TrimSpace(r.URL.Query().Get("workspace"))
 	pgStore, _ := s.store.(*store.PostgresStore)
@@ -726,7 +735,19 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 	// so the user can immediately switch to it in the Dashboard Workspace Picker.
 	if pgStore != nil && pgStore.Pool() != nil {
 		if tenantID == uuid.Nil {
-			tenantID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+			// A new workspace name has no scope yet. Create it in the signed-in
+			// user's own tenant; only a request with no session (local tooling)
+			// falls back to the default CLI tenant.
+			if sess, ok := SessionFromContext(ctx); ok && sess.UserID != "" {
+				var primary *uuid.UUID
+				if err := pgStore.Pool().QueryRow(ctx, `SELECT primary_tenant_id FROM users WHERE id = $1`, sess.UserID).Scan(&primary); err != nil || primary == nil || *primary == uuid.Nil {
+					writeJSONError(w, http.StatusForbidden, "your account has no tenant to create workspace "+wsName+" in", nil)
+					return
+				}
+				tenantID = *primary
+			} else {
+				tenantID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+			}
 		}
 		_, _ = pgStore.Pool().Exec(ctx, `
 			INSERT INTO tenants (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
