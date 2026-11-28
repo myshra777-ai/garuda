@@ -1244,19 +1244,24 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 	})
 
 	latestVerdict := latestSavedVerdict(ctx, pgStore, workspaceID, workspaceName)
+	if len(latestVerdict.MatrixResults) == 0 && workspaceRoot != "" {
+		latestVerdict.MatrixResults, _ = talon.RunMatrixVerification(ctx, workspaceRoot, workspaceName, nil)
+	}
 	if latestVerdict.BuildContext == nil && workspaceRoot != "" {
+		// Always the workspace's own folder: the compiled contract's build
+		// context describes the folder the server runs in.
 		bc := analyzer.ResolveBuildContext(workspaceRoot, "go", workspaceName, nil)
-		if contract != nil && contract.BuildContext != nil {
-			bc = contract.BuildContext
-		}
 		if bc != nil && bc.GraphFingerprint != "" {
+			for _, m := range latestVerdict.MatrixResults {
+				if m.TargetPlatform == bc.TargetPlatform && bc.ActiveFilesCount == 0 {
+					bc.ActiveFilesCount = m.ActiveFilesCount
+					bc.SkippedByBuildTagsCount = m.SkippedByBuildTagsCount
+				}
+			}
 			latestVerdict.BuildContext = bc
 			latestVerdict.EnvironmentDrift = analyzer.DetectEnvironmentDrift(bc, bc, workspaceName)
 			latestVerdict.ReproduceCommand = bc.ReproduceCommand
 		}
-	}
-	if len(latestVerdict.MatrixResults) == 0 && workspaceRoot != "" {
-		latestVerdict.MatrixResults, _ = talon.RunMatrixVerification(ctx, workspaceRoot, workspaceName, nil)
 	}
 
 	return TalonHubResponse{

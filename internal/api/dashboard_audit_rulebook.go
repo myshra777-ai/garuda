@@ -145,14 +145,14 @@ func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, wor
 		return tiers
 	}
 	rows, err := pgStore.Pool().Query(ctx, `
-		SELECT COALESCE(NULLIF(e.package_path, ''), 'pkg'), e.name, e.kind,
+		SELECT COALESCE(NULLIF(e.package_path, ''), NULLIF(e.package, ''), ''), e.name, e.kind,
 		       COALESCE(e.file_path, ''),
 		       COUNT(DISTINCT c.from_entity_id)::int AS callers_count
 		  FROM entities e
 		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
 		 WHERE e.workspace_id = $1
 		   AND e.kind NOT IN ('external', 'package', 'file')
-		 GROUP BY e.id, e.package_path, e.name, e.kind, e.file_path
+		 GROUP BY e.id, e.package_path, e.package, e.name, e.kind, e.file_path
 		 ORDER BY callers_count DESC, e.name ASC
 		 LIMIT 8
 	`, workspaceID)
@@ -170,7 +170,7 @@ func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, wor
 		tier, action, impact := classifyByCallers(callers)
 		tiers = append(tiers, SurfaceCriticalityTierDTO{
 			ID:                fmt.Sprintf("tier-live-%s-%s", pkgPath, symName),
-			SurfaceName:       fmt.Sprintf("%s.%s (%s)", shortPackageName(pkgPath), symName, kind),
+			SurfaceName:       surfaceName(pkgPath, symName, kind),
 			PackagePattern:    pkgPath,
 			SymbolPattern:     symName,
 			CriticalityTier:   tier,
@@ -198,6 +198,14 @@ func classifyByCallers(callers int) (tier, action, impact string) {
 		return "LOW", "ALLOW_WITH_INFO",
 			fmt.Sprintf("%d direct callers. Small reach; normal review is enough.", callers)
 	}
+}
+
+// surfaceName formats "pkg.Symbol (kind)", or "Symbol (kind)" when the package is unknown.
+func surfaceName(pkgPath, symName, kind string) string {
+	if pkgPath == "" {
+		return fmt.Sprintf("%s (%s)", symName, kind)
+	}
+	return fmt.Sprintf("%s.%s (%s)", shortPackageName(pkgPath), symName, kind)
 }
 
 // shortPackageName returns the last element of a package path.

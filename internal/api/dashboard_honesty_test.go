@@ -66,7 +66,8 @@ func TestDashboardMarksPaidFeatures(t *testing.T) {
 	page := string(html)
 	for _, invented := range []string{"Simulate Agent Swarm Burst", "42 ops/min", "LIVE AGENT",
 		"v1.9.9", "~/garuda-validation", `value="https://github.com/myshra777-ai/garuda"`,
-		"RFC 6962 Ledger Verified", "runHint('AppendLeafAndSealTx')", "Loss Ratio Calculation"} {
+		"RFC 6962 Ledger Verified", "runHint('AppendLeafAndSealTx')", "Loss Ratio Calculation",
+		"block #52", "4 CRITICAL", "148 active files", "WORKSPACE CLEAN (ALLOW)"} {
 		if strings.Contains(page, invented) {
 			t.Errorf("templates/dashboard.html still presents an illustration as live data: %s", invented)
 		}

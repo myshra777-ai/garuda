@@ -751,7 +751,7 @@
                     <div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                             <span style="font-weight:700; font-size:13.5px;">0.0–1.0 Weight &amp; RFC 6962 Anchor</span>
-                            <span class="merkle-chip">block #52</span>
+                            <span class="merkle-chip">block #N</span>
                         </div>
                         <div style="font-size:12.5px; color:var(--about-muted); line-height:1.6;">
                             <strong>0.0–1.0 Weight:</strong> Context-aware priority for competing team formulas (0.70 active team vs 0.10 others). <strong>Merkle Anchor:</strong> Tamper-evident SHA-256 epoch root + build-context receipt.
@@ -1082,9 +1082,9 @@
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px;"> <div>
                             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;"> <h1 class="hero-title" style="font-size:20px;">Garuda Talon &amp; Risk Hub</h1>
                                 <span class="badge-pill success" id="talon-mode-badge">FAIL-CLOSED</span> <span class="badge-pill neutral" id="talon-verdict-pill">—</span>
-                                <span class="badge-pill critical" id="talon-crit-badge">4 CRITICAL</span> <span class="merkle-chip" id="talon-merkle-chip">block #52</span>
+                                <span class="badge-pill neutral" id="talon-crit-badge">—</span> <span class="merkle-chip" id="talon-merkle-chip">—</span>
                             </div> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                                <span><strong class="mono" id="talon-hooks-count">6 / 6</strong> active IDE &amp; Git hooks</span> <span>·</span>
+                                <span><strong class="mono" id="talon-hooks-count">—</strong> active IDE &amp; Git hooks</span> <span>·</span>
                                 <span><strong class="mono" id="talon-total-hubs">15</strong> risk hotspots (<strong class="mono" id="talon-high-count">5</strong> HIGH)</span> <span>·</span>
                                 <span><strong class="mono" id="talon-netnew-count">0</strong> net-new violations (<span id="talon-baseline-count">0</span> baseline · <span id="talon-adr-contra-count">0</span> ADR · <span id="talon-duration-ms">—</span>)</span> </div></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;"> <button class="btn-secondary" onclick="openContractModal()">📄 Contract</button>
@@ -1100,10 +1100,9 @@
                                         <button class="btn-secondary" onclick="runTalonCheckFromUI('run_guard')">Run diff check</button> <button class="btn-secondary" onclick="runTalonCheckFromUI('simulate_violation')" title="A made-up example, not your code.">Example BLOCK</button>
                                     </div></div> <div class="terminal-box" id="talon-terminal-box">
                                     <div class="talon-terminal-header"> <span>🦅 GARUDA TALON ACTIVE GUARD</span>
-                                        <span id="talon-term-status" style="color:#4ADE80;">OUTCOME: ALLOW</span> </div>
+                                        <span id="talon-term-status" style="color:#CBD5E1;">OUTCOME: —</span> </div>
                                     <div id="talon-term-body"> <div>Workspace: <strong style="color:#FFF;">{{ .WorkspaceName }}</strong></div>
-                                        <div>Diff Scope: 0 file(s), 0 touched symbol(s) (clean working tree)</div> <div>Blast Radius: 0 affected entities (CRITICAL=0, HIGH=0)</div>
-                                        <div>Violations: Net-New=0 | Baseline=0 | ADR Contradictions=0</div></div> <div class="talon-prompt-box" id="talon-repair-prompt-box">GARUDA TALON ENFORCEMENT GATE: WORKSPACE CLEAN (ALLOW)</div>
+                                        <div>Loading the last check…</div></div> <div class="talon-prompt-box" id="talon-repair-prompt-box">Loading…</div>
                                     <div style="margin-top:10px; display:flex; justify-content:flex-end;"> <button class="btn-secondary" onclick="copyTalonRepairPrompt()">📋 Copy Self-Repair Prompt</button>
                                     </div></div> </div>
                             <div> <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -1135,21 +1134,21 @@
                                 <button class="btn-primary" onclick="copyReproduceCommand()">📋 Copy Reproduce Command</button> </div></div>
                         <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:12px;"> <div class="hook-tile">
                                 <div class="hook-tile-top"> <span class="hook-tile-title">Target Platform &amp; CGO</span>
-                                    <span class="badge-pill neutral mono" id="receipt-lang-badge">go</span> </div>
-                                <div class="mono" style="font-size:12.5px; font-weight:700;" id="receipt-platform-val">linux/amd64 · CGO=false</div> <div style="font-size:11px; color:var(--muted);" id="receipt-compiler-val">go/build constraint filter active</div></div>
+                                    <span class="badge-pill neutral mono" id="receipt-lang-badge">—</span> </div>
+                                <div class="mono" style="font-size:12.5px; font-weight:700;" id="receipt-platform-val">—</div> <div style="font-size:11px; color:var(--muted);" id="receipt-compiler-val">—</div></div>
                             <div class="hook-tile"> <div class="hook-tile-top">
-                                    <span class="hook-tile-title">Build Tags &amp; File Scope</span> <span class="badge-pill neutral mono" id="receipt-skipped-badge">3 excluded</span>
-                                </div> <div class="mono" style="font-size:12.5px; font-weight:700;" id="receipt-tags-val">tags: [default / purego]</div>
-                                <div style="font-size:11px; color:var(--muted);" id="receipt-files-val">148 active files · 3 conditional skipped</div></div> <div class="hook-tile">
+                                    <span class="hook-tile-title">Build Tags &amp; File Scope</span> <span class="badge-pill neutral mono" id="receipt-skipped-badge">—</span>
+                                </div> <div class="mono" style="font-size:12.5px; font-weight:700;" id="receipt-tags-val">—</div>
+                                <div style="font-size:11px; color:var(--muted);" id="receipt-files-val">—</div></div> <div class="hook-tile">
                                 <div class="hook-tile-top"> <span class="hook-tile-title">Exact Git Commit &amp; Tree</span>
-                                    <span class="badge-pill success mono" id="receipt-tree-badge">CLEAN TREE</span> </div>
-                                <div class="mono" style="font-size:12.5px; font-weight:700;" id="receipt-commit-val">HEAD @ 9f8bc3fa41e2</div> <div style="font-size:11px; color:var(--muted);" id="receipt-manifest-val">go.mod/sum lock: e7a1c904b2d81f30</div></div>
+                                    <span class="badge-pill success mono" id="receipt-tree-badge">—</span> </div>
+                                <div class="mono" style="font-size:12.5px; font-weight:700;" id="receipt-commit-val">—</div> <div style="font-size:11px; color:var(--muted);" id="receipt-manifest-val">—</div></div>
                             <div class="hook-tile"> <div class="hook-tile-top">
                                     <span class="hook-tile-title">Graph &amp; Receipt Digest</span> <span class="merkle-chip" id="receipt-hash-chip">SHA-256</span>
-                                </div> <div class="mono" style="font-size:12px; font-weight:700;" id="receipt-fp-val">fp: e4b89c1d3a7f0e29…</div>
-                                <div style="font-size:11px; color:var(--muted);" id="receipt-sha-val">receipt: 6d92a4f01b8e3c71…</div></div> </div>
+                                </div> <div class="mono" style="font-size:12px; font-weight:700;" id="receipt-fp-val">—</div>
+                                <div style="font-size:11px; color:var(--muted);" id="receipt-sha-val">—</div></div> </div>
                         <div id="talon-drift-alert-box" style="display:none; margin-bottom:12px; padding:10px 14px; border-radius:6px; border:1px solid var(--amber-border); background:var(--amber-bg); font-size:12px;"></div> <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; border-radius:6px; background:var(--bg-primary); border:1px solid var(--border-subtle); margin-bottom:12px;">
-                            <code class="mono" style="font-size:11.5px;" id="receipt-reproduce-cmd">GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check --target linux/amd64 --cgo=false --commit 9f8bc3fa41e2 --workspace default</code> <button class="btn-secondary" onclick="copyReproduceCommand()">Copy</button>
+                            <code class="mono" style="font-size:11.5px;" id="receipt-reproduce-cmd">—</code> <button class="btn-secondary" onclick="copyReproduceCommand()">Copy</button>
                         </div> <div style="overflow-x:auto;">
                             <table class="audit-table"> <thead>
                                     <tr> <th>Target Platform</th>
@@ -1194,9 +1193,9 @@
                                 <div class="wb-pane-kicker">03 · DECISION &amp; EVIDENCE</div> <div class="wb-pane-title">What was checked</div></div>
                         </div> <div class="wb-pane-body">
                             <div class="state-triad"> <div class="triad-box">
-                                    <div class="triad-label">1. Epistemic</div> <span class="badge-pill state-supported" id="rev-triad-epistemic">SUPPORTED</span>
+                                    <div class="triad-label">1. Evidence</div> <span class="badge-pill state-supported" id="rev-triad-epistemic">SUPPORTED</span>
                                 </div> <div class="triad-box">
-                                    <div class="triad-label">2. Policy</div> <span class="policy-badge ALLOW" id="rev-triad-policy">ALLOW</span>
+                                    <div class="triad-label">2. Policy</div> <span class="policy-badge ALLOW" id="rev-triad-policy">—</span>
                                 </div> <div class="triad-box">
                                     <div class="triad-label">3. Ledger</div> <span class="merkle-chip" id="rev-triad-ledger">ANCHORED</span>
                                 </div></div> <div class="record-box" id="review-decision-record">

@@ -2121,7 +2121,7 @@ function renderTalonHub() {
     var verdict = th.latest_verdict || {};
 
     setText("talon-hooks-count", (th.active_hooks_count != null ? th.active_hooks_count : 0) + " / " + (th.total_hooks_count || hooks.length || 0));
-    setText("talon-crit-badge", (th.critical_hubs_count != null ? th.critical_hubs_count : 0) + " CRITICAL");
+    setText("talon-crit-badge", (th.critical_hubs_count != null ? th.critical_hubs_count : 0) + " critical hubs");
     setText("talon-total-hubs", String(hubs.length));
     setText("talon-high-count", String(th.high_hubs_count != null ? th.high_hubs_count : 0));
 
@@ -4767,9 +4767,16 @@ function renderRulebookStudio() {
     if (chipEl && rb.merkle_hash) {
         chipEl.textContent = "SHA-256: " + rb.merkle_hash.slice(0, 16) + "…";
     }
-    if (!areaEl.value || areaEl.dataset.ws !== WORKSPACE) {
+    // Replace the text whenever a new draft arrives, unless the person has
+    // started editing this workspace's draft.
+    var draftKey = WORKSPACE + "|" + (rb.id || "") + "|" + (rb.status || "") + "|" + (rb.merkle_hash || "");
+    if (!areaEl.dataset.wired) {
+        areaEl.addEventListener("input", function() { areaEl.dataset.edited = WORKSPACE; });
+        areaEl.dataset.wired = "1";
+    }
+    if (areaEl.dataset.key !== draftKey && areaEl.dataset.edited !== WORKSPACE) {
         areaEl.value = (rb.markdown_content || "").replace(/\\n/g, "\n");
-        areaEl.dataset.ws = WORKSPACE;
+        areaEl.dataset.key = draftKey;
     }
 
     listEl.innerHTML = "";
@@ -4793,7 +4800,7 @@ function renderRulebookStudio() {
 
 async function regenerateBaseRulebookDraft() {
     var areaEl = document.getElementById("synthesized-rulebook-textarea");
-    if (areaEl) areaEl.dataset.ws = "";
+    if (areaEl) { areaEl.dataset.key = ""; areaEl.dataset.edited = ""; }
     await loadHumanDecisionHub(state.activeTeamRole);
     showToast("Draft rebuilt from the indexed code");
 }
