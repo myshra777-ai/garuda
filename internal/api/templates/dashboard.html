@@ -4,14 +4,14 @@
 <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#090B10"> <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes"> <link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/svg+xml" href="/icon.svg"> <title>Garuda — Epistemic Software Intelligence &amp; Active Governance</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg"> <title>Garuda dashboard</title>
 <link rel="stylesheet" href="/static/dashboard.css?v=1.9.7"> </head>
 <body>
 <div class="app"> 
     <aside class="sidebar"> <div class="brand">
             <div class="brand-left"> <div class="brand-mark">G</div>
                 <div class="brand-text"> <div class="brand-name">GARUDA</div>
-                    <div class="brand-subtitle">Software Intelligence v1.9.9</div></div> </div>
+                    <div class="brand-subtitle">{{ .Version }}</div></div> </div>
             <div style="display:flex; gap:5px; align-items:center;"><button class="footer-link-btn" onclick="toggleTheme()" id="theme-toggle-btn" title="Switch Light / Graphite Dark Mode">☀</button><button type="button" class="sidebar-toggle-btn" id="sidebar-collapse-btn" onclick="toggleSidebarCollapse()" title="Collapse Sidebar (⌘B)">«</button></div> </div>
         <div class="user-identity-box" id="sidebar-user-identity">
             <div class="user-identity-top">
@@ -26,14 +26,14 @@
         </div>
         <div class="workspace-switcher-box"> <div class="workspace-mini">
                 <div class="workspace-mini-header"> <div class="workspace-mini-name" id="sidebar-workspace">{{ .WorkspaceName }}</div>
-                    <span class="badge-pill success">synced</span> </div>
+                    <span class="badge-pill neutral" id="sidebar-ws-status">—</span> </div>
                 <div class="workspace-mini-meta" id="sidebar-meta">Loading workspace index...</div> <select id="workspace-picker" class="workspace-picker" onchange="switchWorkspace(this.value)" aria-label="Switch workspace"></select> <button type="button" class="ws-create-btn" onclick="openCreateWorkspaceModal()" title="Create a new workspace or index a repository from the Dashboard">+ New Workspace</button>
             </div></div> <button class="cmd-trigger-btn" onclick="openCommandPalette()">
-            <span>⌕ Jump or run command…</span> <span class="kbd-chip">⌘K</span>
+            <span>⌕ Jump or run command…</span> <span class="kbd-chip kbd-mod-k">⌘K</span>
         </button> <nav class="sidebar-nav" aria-label="Primary Working Surfaces">
             <button class="nav-btn active" data-surface="about" onclick="showView('about')"> <span class="nav-btn-left"><span class="nav-num">00</span><span>About Garuda</span></span> <span class="nav-badge" id="nav-badge-about" style="background:var(--brand-accent-soft); color:var(--brand-accent-ink);">Home</span> </button>
 <button class="nav-btn" data-surface="workspace" onclick="showView('workspace')"> <span class="nav-btn-left"><span class="nav-num">01</span><span>Overview</span></span>
-                <span class="nav-badge" id="nav-badge-overview">Live</span> </button>
+                <span class="nav-badge" id="nav-badge-overview">—</span> </button>
             <button class="nav-btn" data-surface="search" onclick="showView('search')"> <span class="nav-btn-left"><span class="nav-num">02</span><span>Explore Index</span></span>
                 <span class="kbd-chip">/</span> </button>
             <button class="nav-btn" data-surface="graph" onclick="showView('graph')"> <span class="nav-btn-left"><span class="nav-num">03</span><span>Architecture Map</span></span>
@@ -41,20 +41,20 @@
             <button class="nav-btn" data-surface="docsgraph" onclick="showView('docsgraph')"> <span class="nav-btn-left"><span class="nav-num">04</span><span>Docs &amp; Rules Graph</span></span>
                 <span class="nav-badge" id="nav-badge-docsgraph">0 Docs</span> </button>
             <button class="nav-btn" data-surface="talon" onclick="showView('talon')"> <span class="nav-btn-left"><span class="nav-num">05</span><span>Talon &amp; Risk Hub</span></span>
-                <span class="nav-badge" id="nav-badge-talon">Guard</span> </button>
+                <span class="nav-badge" id="nav-badge-talon">—</span> </button>
             <button class="nav-btn" data-surface="review" onclick="showView('review')"> <span class="nav-btn-left"><span class="nav-num">06</span><span>Change Review</span></span>
-                <span class="nav-badge" id="nav-badge-review">Gate</span> </button>
+                <span class="nav-badge" id="nav-badge-review">—</span> </button>
             <button class="nav-btn" data-surface="governance" onclick="showView('governance')"> <span class="nav-btn-left"><span class="nav-num">07</span><span>Evidence &amp; Ledger</span></span>
-                <span class="nav-badge" id="nav-badge-ledger">#1</span> </button>
+                <span class="nav-badge" id="nav-badge-ledger">—</span> </button>
             <button class="nav-btn" data-surface="agents" onclick="showView('agents')"> <span class="nav-btn-left"><span class="nav-num">08</span><span>Agents &amp; Sessions</span></span>
                 <span class="nav-badge" id="nav-badge-agents">0</span> </button>
             <button class="nav-btn" data-surface="audit" onclick="showView('audit')"> <span class="nav-btn-left"><span class="nav-num">09</span><span>Data &amp; Logic Audit</span></span>
-                <span class="nav-badge" id="nav-badge-audit">Clean</span> </button>
+                <span class="nav-badge" id="nav-badge-audit">—</span> </button>
             <button class="nav-btn" data-surface="decisions" onclick="showView('decisions')"> <span class="nav-btn-left"><span class="nav-num">§</span><span>Decision Lineage</span></span>
                 <span class="nav-badge" id="nav-badge-decisions">0</span> </button>
         </nav> <div class="sidebar-footer">
             <div class="trust-mini"> <span class="trust-dot"></span>
-                <span id="sidebar-trust-label">RFC 6962 Ledger Verified</span> </div>
+                <span id="sidebar-trust-label">Checking ledger…</span> </div>
             <div class="sidebar-footer-actions"> <button type="button" class="footer-link-btn" onclick="openAPISpecModal()">API Spec</button>
                 <button type="button" class="footer-link-btn" onclick="openContractModal()">Talon Contract</button> <form method="POST" action="/logout" style="margin:0;">
                     <button type="submit" class="footer-link-btn">Sign out</button> </form>
@@ -62,15 +62,15 @@
          
     <section class="main">
         <header class="topbar">
-            <div class="topbar-breadcrumbs"> <button type="button" class="sidebar-toggle-btn" id="topbar-sidebar-toggle" onclick="toggleSidebarCollapse()" title="Toggle Sidebar (⌘B)" style="margin-right:4px;">☰</button> <span class="crumb-root" style="cursor:pointer;" onclick="showView('workspace')">Workspace</span>
+            <div class="topbar-breadcrumbs"> <button type="button" class="sidebar-toggle-btn" id="topbar-sidebar-toggle" onclick="toggleSidebarCollapse()" title="Toggle sidebar" style="margin-right:4px;">☰</button> <span class="crumb-root" style="cursor:pointer;" onclick="showView('workspace')">Workspace</span>
                 <span class="crumb-sep">/</span> <span class="crumb-ws" id="workspace-breadcrumb">{{ .WorkspaceName }}</span>
                 <span class="crumb-sep">/</span> <span class="crumb-surface" id="topbar-surface-name">00 — About Garuda</span>
             </div> <div class="global-search">
-                <span class="search-icon">⌕</span> <input id="global-search" class="search-input" placeholder="Search symbols, ADRs, policies, risk hubs, or press ⌘K..." autocomplete="off">
-                <span class="search-shortcut" style="cursor:pointer;" onclick="openCommandPalette()">⌘K</span> </div>
+                <span class="search-icon">⌕</span> <input id="global-search" class="search-input" placeholder="Search code, docs and rules" autocomplete="off">
+                <span class="search-shortcut kbd-mod-k" style="cursor:pointer;" onclick="openCommandPalette()">⌘K</span> </div>
             <div class="topbar-right"> <div class="live-pill" id="honest-system-pill" style="cursor:pointer;" onclick="showView('talon')" title="Click to inspect Talon &amp; Risk Hub">
-                    <span class="live-dot" id="honest-system-dot"></span> <span id="honest-system-text">Static AST synced</span>
-                </div> <button class="btn-secondary" id="topbar-team-btn" style="height:30px; font-size:11.5px;" onclick="openTeamInviteModal()">👥 Team &amp; Invite Code</button> <button class="btn-secondary" style="height:30px; font-size:11.5px;" onclick="openCreateWorkspaceModal()">✦ + New Workspace</button> <button class="btn-primary" style="height:30px; font-size:11.5px;" onclick="openIngestRepoModal()">🔗 + Index Repo URL</button> <button class="btn-secondary" onclick="openIngestDocModal()">+ Ingest Doc / Rule</button>
+                    <span class="live-dot" id="honest-system-dot"></span> <span id="honest-system-text">Loading…</span>
+                </div> <button class="btn-secondary" id="topbar-team-btn" style="height:30px; font-size:11.5px;" onclick="openTeamInviteModal()">Team &amp; invite</button> <button class="btn-primary" style="height:30px; font-size:11.5px;" onclick="openIngestRepoModal()">Index Repo URL</button> <button class="btn-secondary" style="height:30px; font-size:11.5px;" onclick="openIngestDocModal()">Add doc or rule</button>
                 <button class="refresh-button" onclick="refreshAllWithToast()">↻ Refresh</button> </div>
         </header> <nav class="tab-strip" role="tablist">
             <button class="tab active" data-tab="about" role="tab" aria-selected="true" onclick="showView('about')">00 About Garuda</button> <button class="tab" data-tab="workspace" role="tab" aria-selected="false" onclick="showView('workspace')">01 Overview</button> <button class="tab" data-tab="search" role="tab" aria-selected="false" onclick="showView('search')">02 Explore</button>
@@ -85,7 +85,7 @@
         <div class="about-sticky-inner">
             <div style="display:flex; align-items:center; gap:12px;">
                 <span class="about-serif-brand" onclick="scrollToAboutSection('about-hero')">Garuda</span>
-                <span class="badge-pill neutral mono" style="font-size:10.5px;">v1.9.9 Editorial Guide</span>
+                <span class="badge-pill neutral mono" style="font-size:10.5px;">{{ .Version }}</span>
             </div>
             <div class="about-nav-pills" role="navigation" aria-label="About Garuda Sections">
                 <span class="about-nav-label">Explore</span>
@@ -368,7 +368,7 @@
                         </div>
                     </div>
                     <div class="terminal-box" style="font-size:11.5px;">
-                        <div style="color:#4ADE80; font-weight:700; margin-bottom:6px;">🦅 GARUDA TALON PRE-EDIT BRIEFING</div>
+                        <div style="color:#4ADE80; font-weight:700; margin-bottom:6px;">🦅 GARUDA TALON PRE-EDIT BRIEFING <span style="color:#94A3B8; font-weight:500;">(example)</span></div>
                         <div>Target:   internal/store/merkle_v1.go (AppendLeafAndSealTx)</div>
                         <div>Tier:     HIGH_SEVERE (18 direct callers · ~60 transitive)</div>
                         <div>Rules:    ADR-0002 (RFC 6962 Canonical Merkle Layer)</div>
@@ -842,12 +842,12 @@
 
 <section id="view-overview" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>01 · SYSTEM COMMAND CENTER · WORKSPACE {{ .WorkspaceName }}</span> <span>·</span>
+                    <span>01 · OVERVIEW · {{ .WorkspaceName }}</span> <span>·</span>
                     <span id="overview-updated-at">Syncing state…</span> </div>
                 <div class="card" style="padding:20px 24px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap;">
                     <div style="flex:1; min-width:280px;"> <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px; flex-wrap:wrap;">
-                            <h1 class="hero-title" style="font-size:22px;">System Integrity &amp; Architectural Pulse</h1> <span class="badge-pill success" id="policy-final-decision-badge">ALLOW</span>
-                            <span class="merkle-chip" id="policy-latest-anchor">block #1</span> </div>
+                            <h1 class="hero-title" style="font-size:22px;">Workspace overview</h1> <span class="badge-pill neutral" id="policy-final-decision-badge">—</span>
+                            <span class="merkle-chip" id="policy-latest-anchor">—</span> </div>
                         <div class="hero-subtitle" id="overview-narrative">Garuda connects your architecture docs (ADRs &amp; specs), declarative policies, compiler ASTs, and active AI coding agent guardrails (Talon) into one verifiable graph.</div></div> <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                         <button class="btn-secondary" onclick="showView('docsgraph')">✦ Docs &amp; Rulebook</button> <button class="btn-secondary" onclick="showView('talon')">🛡️ Talon &amp; Risk Hub</button>
                         <button class="btn-secondary" onclick="showView('audit')">⚖️ Data &amp; Logic Audit</button> <button class="btn-primary" onclick="showView('review')">Change Review →</button>
@@ -928,21 +928,19 @@
                  
             <section id="view-search" class="surface search-view" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>02 · SEMANTIC CODEBASE EXPLORER</span> </div>
+                    <span>02 · EXPLORE</span> </div>
                 <div class="hero"> <div>
-                        <h1 class="hero-title">Explore the semantic index.</h1> <div class="hero-subtitle">Search repositories, packages, functions, methods, structs, and interfaces with instant architectural preview.</div></div>
+                        <h1 class="hero-title">Explore the code</h1> <div class="hero-subtitle">Search the indexed functions, types, packages and files, and see who calls each one.</div></div>
                     <div style="display:flex; gap:8px;"> <button class="btn-secondary" onclick="performSearch('')">Show Top Symbols</button>
                         <button class="btn-primary" onclick="showView('graph')">Open Architecture Map →</button> </div></div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px;">
-                    <div style="display:flex; gap:8px;"> <input id="search-page-input" class="form-input" style="height:38px;" placeholder="Search symbols, packages, files, functions, methods (e.g., Engine, RunGuard, AppendLeafAndSealTx)...">
+                    <div style="display:flex; gap:8px;"> <input id="search-page-input" class="form-input" style="height:38px;" placeholder="Search functions, types, packages and files">
                         <button class="btn-primary" style="height:38px; padding:0 18px;" onclick="performSearch(document.getElementById('search-page-input').value)">Search</button> </div>
                     <input id="quick-search" type="hidden"> <div class="arch-pill-bar" style="margin-top:12px;">
                         <div class="pill-group" id="search-kind-filters"> <button class="filter-pill active" data-kind="all" onclick="setSearchKindFilter('all')">All Objects</button>
                             <button class="filter-pill" data-kind="function" onclick="setSearchKindFilter('function')">Functions &amp; Methods</button> <button class="filter-pill" data-kind="struct" onclick="setSearchKindFilter('struct')">Structs &amp; Interfaces</button>
                             <button class="filter-pill" data-kind="package" onclick="setSearchKindFilter('package')">Packages</button> </div>
-                        <div class="quick-hints" style="margin-top:0;"> <button class="hint" onclick="runHint('Engine')">Engine</button>
-                            <button class="hint" onclick="runHint('RunGuard')">RunGuard</button> <button class="hint" onclick="runHint('CompileContract')">CompileContract</button>
-                            <button class="hint" onclick="runHint('AppendLeafAndSealTx')">AppendLeafAndSealTx</button> </div></div>
+                        <div class="quick-hints" id="search-hints" style="margin-top:0;" aria-label="Most depended-on code in this workspace"></div></div>
                 </div>
                 <div class="card" style="display:grid; grid-template-columns:1.15fr 1fr; min-height:520px; overflow:hidden;">
                     <div class="search-results-col"> <div class="sub-header">
@@ -1015,7 +1013,7 @@
                  
             <section id="view-docs-graph" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>04 · DOCUMENT-TO-CODE &amp; GUARDRAILS GRAPH</span> </div>
+                    <span>04 · DOCS &amp; RULES</span> </div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px;">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px;"> <div>
                             <h1 class="hero-title" style="font-size:20px;">Docs, Specs &amp; Base Rulebook Graph</h1> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -1023,7 +1021,7 @@
                                 <span><strong class="mono" id="dg-stat-total-comps">0</strong> extracted rules</span> <span>·</span>
                                 <span><strong class="mono" id="dg-stat-code-nodes">0</strong> code symbols (<span id="dg-stat-edges">0</span> edges)</span> <span>·</span>
                                 <span><strong class="mono" id="dg-stat-enforced">0</strong> enforced</span> <span class="badge-pill info" id="dg-stat-doc-breakdown" style="display:none;">ADRs · Specs · Policies</span>
-                                <span class="badge-pill success" id="dg-stat-verdict-badge">ENFORCED</span> </div></div>
+                                <span class="badge-pill neutral" id="dg-stat-verdict-badge">—</span> </div></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;"> <button class="btn-secondary" onclick="rescanWorkspaceDocs()">↻ Re-Scan Docs</button>
                             <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest Document / ADR</button> </div></div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;"> <div class="surface-tabs" role="tablist">
@@ -1079,18 +1077,18 @@
                  
             <section id="view-talon" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>05 · GARUDA TALON &amp; ARCHITECTURAL RISK HUB</span> </div>
+                    <span>05 · TALON &amp; RISK HUB</span> </div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px;">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px;"> <div>
                             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;"> <h1 class="hero-title" style="font-size:20px;">Garuda Talon &amp; Risk Hub</h1>
-                                <span class="badge-pill success" id="talon-mode-badge">FAIL-CLOSED</span> <span class="badge-pill success" id="talon-verdict-pill">ALLOW</span>
+                                <span class="badge-pill success" id="talon-mode-badge">FAIL-CLOSED</span> <span class="badge-pill neutral" id="talon-verdict-pill">—</span>
                                 <span class="badge-pill critical" id="talon-crit-badge">4 CRITICAL</span> <span class="merkle-chip" id="talon-merkle-chip">block #52</span>
                             </div> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                                 <span><strong class="mono" id="talon-hooks-count">6 / 6</strong> active IDE &amp; Git hooks</span> <span>·</span>
                                 <span><strong class="mono" id="talon-total-hubs">15</strong> risk hotspots (<strong class="mono" id="talon-high-count">5</strong> HIGH)</span> <span>·</span>
-                                <span><strong class="mono" id="talon-netnew-count">0</strong> net-new violations (<span id="talon-baseline-count">0</span> baseline · <span id="talon-adr-contra-count">0</span> ADR · <span id="talon-duration-ms">18ms</span>)</span> </div></div>
+                                <span><strong class="mono" id="talon-netnew-count">0</strong> net-new violations (<span id="talon-baseline-count">0</span> baseline · <span id="talon-adr-contra-count">0</span> ADR · <span id="talon-duration-ms">—</span>)</span> </div></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;"> <button class="btn-secondary" onclick="openContractModal()">📄 Contract</button>
-                            <button class="btn-secondary" onclick="installTalonHooksFromUI()">🔧 Sync Hooks</button> <button class="btn-secondary" onclick="runTalonCheckFromUI('simulate_violation')">⚡ Simulate Violation</button>
+                            <button class="btn-secondary" onclick="installTalonHooksFromUI()">Install hooks</button> <button class="btn-secondary" onclick="runTalonCheckFromUI('simulate_violation')" title="Shows a made-up blocked change so you can see what a BLOCK looks like. Not your code.">Example BLOCK</button>
                             <button class="btn-primary" onclick="runTalonCheckFromUI('run_guard')">▶ Run Diff Check</button> </div></div>
                     <div class="surface-tabs" role="tablist"> <button class="surface-tab-btn active" onclick="switchSurfaceSubTab('view-talon', 'talon-pane-gate', this)">01 · Live Enforcement Gate &amp; Hooks</button>
                         <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-talon', 'talon-pane-risk', this)">02 · Risk Hub Leaderboard &amp; Surface Criticality</button> <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-talon', 'talon-pane-matrix', this)">03 · Deterministic Build Matrix &amp; Receipt</button>
@@ -1099,7 +1097,7 @@
                     <div id="talon-pane-gate" class="surface-tab-pane active"> <div class="two-column" style="margin-bottom:0;">
                             <div> <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                                     <div class="sub-title">Live Talon Enforcement Gate &amp; Self-Repair Simulator</div> <div style="display:flex; gap:6px;">
-                                        <button class="btn-secondary" onclick="runTalonCheckFromUI('run_guard')">Check Clean Diff</button> <button class="btn-secondary" style="color:var(--red);" onclick="runTalonCheckFromUI('simulate_violation')">Simulate BLOCK</button>
+                                        <button class="btn-secondary" onclick="runTalonCheckFromUI('run_guard')">Run diff check</button> <button class="btn-secondary" onclick="runTalonCheckFromUI('simulate_violation')" title="A made-up example, not your code.">Example BLOCK</button>
                                     </div></div> <div class="terminal-box" id="talon-terminal-box">
                                     <div class="talon-terminal-header"> <span>🦅 GARUDA TALON ACTIVE GUARD</span>
                                         <span id="talon-term-status" style="color:#4ADE80;">OUTCOME: ALLOW</span> </div>
@@ -1109,7 +1107,7 @@
                                     <div style="margin-top:10px; display:flex; justify-content:flex-end;"> <button class="btn-secondary" onclick="copyTalonRepairPrompt()">📋 Copy Self-Repair Prompt</button>
                                     </div></div> </div>
                             <div> <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                                    <div class="sub-title">Active IDE, MCP &amp; Git Enforcement Hooks</div> <button class="btn-primary" onclick="installTalonHooksFromUI()">Sync All Hooks</button>
+                                    <div class="sub-title">Active IDE, MCP &amp; Git Enforcement Hooks</div> <button class="btn-primary" onclick="installTalonHooksFromUI()">Install hooks</button>
                                 </div> <div id="talon-hooks-list" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;"></div></div>
                         </div></div> <div id="talon-pane-risk" class="surface-tab-pane">
                         <div style="margin-bottom:20px;"> <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -1133,7 +1131,7 @@
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;"> <div>
                                 <div class="sub-title">Deterministic Build-Context Receipt &amp; Cross-Platform Matrix</div> <div class="sub-subtitle">Binds Target Platform (`GOOS/GOARCH`), `CGO_ENABLED`, Build Tags, Commit SHA, and Graph Fingerprint.</div></div>
                             <div style="display:flex; gap:8px; flex-wrap:wrap;"> <span class="badge-pill success" id="talon-drift-badge">0 ENV DRIFT</span>
-                                <button class="btn-secondary" onclick="runTalonCheckFromUI('simulate_drift')">🔀 Simulate Drift</button> <button class="btn-secondary" onclick="runTalonCheckFromUI('matrix_check')">🌐 Verify Matrix</button>
+                                <button class="btn-secondary" onclick="runTalonCheckFromUI('simulate_drift')" title="A made-up example, not your code.">Example drift</button> <button class="btn-secondary" onclick="runTalonCheckFromUI('matrix_check')">🌐 Verify Matrix</button>
                                 <button class="btn-primary" onclick="copyReproduceCommand()">📋 Copy Reproduce Command</button> </div></div>
                         <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; margin-bottom:12px;"> <div class="hook-tile">
                                 <div class="hook-tile-top"> <span class="hook-tile-title">Target Platform &amp; CGO</span>
@@ -1166,9 +1164,9 @@
                  
             <section id="view-review" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>06 · CHANGE REVIEW WORKBENCH · ARCHITECTURAL IMPACT &amp; GOVERNANCE</span> </div>
+                    <span>06 · CHANGE REVIEW</span> </div>
                 <div class="hero"> <div>
-                        <h1 class="hero-title">Change Review Workbench</h1> <div class="hero-subtitle">Inspect a change check or target symbol across three planes: Change Context, Blast-Radius Neighborhood, and Epistemic &amp; Policy Evidence.</div></div>
+                        <h1 class="hero-title">Change Review</h1> <div class="hero-subtitle">Pick a change or a piece of code to see what depends on it, which rules apply and what was actually checked.</div></div>
                     <div class="pill-group"> <button class="btn-secondary" onclick="showView('audit')">⚖️ Compare Formula Weights</button>
                         <button class="btn-primary" onclick="runLiveReviewCheck()">▶ Run Live Check on Target</button> </div></div>
                 <div class="workbench-grid">
@@ -1193,7 +1191,7 @@
                         <div class="wb-pane-body" id="review-impact-stage"></div></div>
                     <div class="card" style="overflow:hidden;">
                         <div class="wb-pane-header"> <div>
-                                <div class="wb-pane-kicker">03 · DECISION &amp; EVIDENCE</div> <div class="wb-pane-title">3-Plane Verification</div></div>
+                                <div class="wb-pane-kicker">03 · DECISION &amp; EVIDENCE</div> <div class="wb-pane-title">What was checked</div></div>
                         </div> <div class="wb-pane-body">
                             <div class="state-triad"> <div class="triad-box">
                                     <div class="triad-label">1. Epistemic</div> <span class="badge-pill state-supported" id="rev-triad-epistemic">SUPPORTED</span>
@@ -1231,12 +1229,12 @@
                  
             <section id="view-trust" class="surface search-view" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>07 · EVIDENCE &amp; CRYPTOGRAPHIC LEDGER · APPEND-ONLY</span> </div>
+                    <span>07 · EVIDENCE &amp; LEDGER</span> </div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px;">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:12px;"> <div>
-                            <h1 class="hero-title" style="font-size:20px;">Audit Log &amp; Epistemic Evidence</h1> <div class="hero-subtitle">Every claim and policy evaluation traces back to its file, line, resolution method, and RFC 6962 Merkle anchor.</div></div>
+                            <h1 class="hero-title" style="font-size:20px;">Evidence &amp; ledger</h1> <div class="hero-subtitle">Every claim and policy evaluation traces back to its file, line, resolution method, and RFC 6962 Merkle anchor.</div></div>
                         <div class="trust-badge"> <span class="trust-badge-dot"></span>
-                            <span>Ledger <span id="trust-status">Verified</span> · Block <span id="trust-height">#1</span></span> </div></div>
+                            <span>Ledger <span id="trust-status">—</span> · Block <span id="trust-height">—</span></span> </div></div>
                     <div class="trust-strip" style="margin-bottom:0;"> <div class="trust-tile">
                             <div class="trust-tile-title">Current Epoch Merkle Root</div> <div class="merkle" id="trust-merkle">Genesis verified</div></div>
                         <div class="trust-tile"> <div class="trust-tile-title">Parent Epoch Root</div>
@@ -1277,7 +1275,7 @@
                  
             <section id="view-agents" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>08 · AGENTS, SESSIONS &amp; COLLABORATION</span> </div>
+                    <span>08 · AGENTS &amp; SESSIONS</span> </div>
                 <div class="hero"> <div>
                         <h1 class="hero-title">Agent Activity &amp; Session Timeline</h1> <div class="hero-subtitle">MCP client sessions, tool invocations, checkpoints, and multi-agent handoffs in workspace {{ .WorkspaceName }}.</div></div>
                     <div style="display:flex; gap:8px;"> <button class="btn-primary" onclick="showView('talon')">Open Talon Harness →</button> </div> </div>
@@ -1319,34 +1317,43 @@
                  
             <section id="view-audit" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>09 · HUMAN-IN-THE-LOOP FORMULA WEIGHTS (0.0–1.0) &amp; DATA / LOGIC AUDIT LEDGER</span> </div>
+                    <span>09 · DATA &amp; LOGIC AUDIT</span> </div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px;">
                     <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px;"> <div>
-                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"> <h1 class="hero-title" style="font-size:20px;">Weighted Logic Disambiguation &amp; Data/Logic Audit Ledger</h1>
-                                <span class="badge-pill info" id="audit-active-team-pill">OPS TEAM (0.70)</span> <span class="badge-pill success" id="fin-audit-status-pill">0 Discrepancies</span>
-                            </div> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px;">
-                                Active Team Weight: <strong class="mono" id="audit-primary-weight-val">0.70</strong> · <span id="audit-least-harm-foot">Least harm: ops.CalculateLossRatio (LOW)</span> · Discrepancies Flagged: <strong class="mono" id="fin-audit-count-val">0 Flagged</strong> </div></div>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"> <div class="pill-group" id="team-context-selector">
-                                <button class="filter-pill active" data-team="ops" onclick="switchActiveTeamContext('ops', this)">Ops (0.70)</button> <button class="filter-pill" data-team="marketing" onclick="switchActiveTeamContext('marketing', this)">Marketing (0.70)</button>
-                                <button class="filter-pill" data-team="management" onclick="switchActiveTeamContext('management', this)">Management (0.70)</button> </div></div>
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"> <h1 class="hero-title" style="font-size:20px;">Data &amp; Logic Audit</h1>
+                                <span class="badge-pill info" id="audit-active-team-pill">Viewing as Ops</span> <span class="badge-pill neutral" id="fin-audit-status-pill">No checks yet</span>
+                            </div> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; max-width:760px;">
+                                Find places where teams calculate the same thing differently, and see how much code depends on each version before anyone changes it. <span id="audit-least-harm-foot"></span> <span class="mono" id="fin-audit-count-val" style="display:none;"></span></div></div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"> <div class="pill-group" id="team-context-selector" aria-label="Your team">
+                                <button class="filter-pill active" data-team="ops" onclick="switchActiveTeamContext('ops', this)">Ops</button> <button class="filter-pill" data-team="marketing" onclick="switchActiveTeamContext('marketing', this)">Marketing</button>
+                                <button class="filter-pill" data-team="management" onclick="switchActiveTeamContext('management', this)">Management</button> </div></div>
                     </div> <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-                        <div class="surface-tabs" role="tablist"> <button class="surface-tab-btn active" onclick="switchSurfaceSubTab('view-audit', 'audit-pane-logic', this)">Pillar 1 · Multi-Team Formula Weights (0.0–1.0)</button>
-                            <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-audit', 'audit-pane-data', this)">Pillar 2 · Cross-Team Data &amp; Logic Discrepancies</button> </div>
-                        <button class="btn-secondary" onclick="simulateCustomFinancialAudit()">+ Simulate Custom Unit-Scale Check</button> </div></div>
+                        <div class="surface-tabs" role="tablist"> <button class="surface-tab-btn active" onclick="switchSurfaceSubTab('view-audit', 'audit-pane-logic', this)">Competing formulas</button>
+                            <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-audit', 'audit-pane-data', this)">Number checks</button> </div>
+                        <button class="btn-secondary" onclick="openNumberCheckForm()">Compare two numbers</button> </div></div>
                 <div class="card" style="padding:16px 20px;">
                     <div id="audit-pane-logic" class="surface-tab-pane active"> <div style="margin-bottom:12px;">
-                            <div class="sub-title">Competing Undocumented Formulas: “Loss Ratio Calculation” (Ops vs Marketing vs Management)</div> <div class="sub-subtitle" id="logic-group-advisory">When the same concept has different formulas across teams, Garuda calculates weights (0.0 to 1.0) based on your team role and blocks silent overwrites on severe blast-radius surfaces.</div></div>
+                            <div class="sub-title">Competing formulas</div> <div class="sub-subtitle" id="logic-group-advisory">When the same calculation exists in more than one place, Garuda lists each version, the team it belongs to and how much code depends on it, so a person picks which one to keep.</div></div>
                         <div id="logic-variants-container" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px;"></div></div> <div id="audit-pane-data" class="surface-tab-pane">
-                        <div style="margin-bottom:12px;"> <div class="sub-title">Cross-Team Data &amp; Unit-Scale Discrepancy Detector (e.g., 48 Crore vs 4.8 Crore Claims Paid)</div>
-                            <div class="sub-subtitle">Traces AST &amp; SQL unit-scaling lineage across team pipelines to pinpoint why metrics diverge before external review.</div></div> <div id="financial-audits-container"></div></div>
+                        <div style="margin-bottom:12px;"> <div class="sub-title">Number checks</div>
+                            <div class="sub-subtitle">Compare two teams' figures for the same metric to see how far apart they are. To trace which code produced each number, run <code>garuda audit data-logic</code>.</div></div>
+                        <form id="number-check-form" class="number-check-form" style="display:none;" onsubmit="submitNumberCheck(event)">
+                            <label>Metric <input class="form-input" name="metric" required placeholder="e.g. Total claims paid, FY26"></label>
+                            <label>First team <input class="form-input" name="team_a" required placeholder="e.g. Operations"></label>
+                            <label>Their figure (Crore) <input class="form-input" name="value_a" type="number" step="any" min="0" required></label>
+                            <label>Second team <input class="form-input" name="team_b" required placeholder="e.g. Finance"></label>
+                            <label>Their figure (Crore) <input class="form-input" name="value_b" type="number" step="any" min="0" required></label>
+                            <div class="number-check-actions"><button type="submit" class="btn-primary">Compare</button> <button type="button" class="btn-secondary" onclick="closeNumberCheckForm()">Cancel</button> <span class="number-check-note">Not saved. Use <code>garuda audit data-logic</code> to keep a record.</span></div>
+                        </form>
+                        <div id="financial-audits-container"></div></div>
                 </div>
             </section>
                  
             <section id="view-decisions" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>§ · ARCHITECTURAL DECISION RECORDS &amp; LINEAGE</span> </div>
+                    <span>§ · DECISIONS</span> </div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
-                    <div> <h1 class="hero-title" style="font-size:20px;">Decision History &amp; Supersession Chain</h1>
+                    <div> <h1 class="hero-title" style="font-size:20px;">Decisions</h1>
                         <div class="hero-subtitle" id="decisions-subtitle">MADR-compatible architectural decisions, policy overrides, and Merkle revision chains.</div></div> <div style="display:flex; gap:8px;">
                         <button class="btn-secondary" onclick="showView('docsgraph')">View Docs-to-Code Graph →</button> <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest New ADR</button>
                     </div></div>
@@ -1367,7 +1374,7 @@
             <span class="kbd-chip" style="cursor:pointer;" onclick="closeCommandPalette()">ESC</span> </div>
         <div class="cmdk-list" id="cmdk-list"></div> <div class="cmdk-footer">
             <span><span class="kbd-chip">↑</span> <span class="kbd-chip">↓</span> navigate</span> <span><span class="kbd-chip">↵</span> open</span>
-            <span><span class="kbd-chip">esc</span> close</span> <span style="margin-left:auto;">Garuda Command Instrument v1.9.9</span>
+            <span><span class="kbd-chip">esc</span> close</span> <span style="margin-left:auto;">Garuda {{ .Version }}</span>
         </div></div> </div>
 <div id="ingest-doc-modal" class="modal-backdrop" onclick="if(event.target===this) closeIngestDocModal()"> <div class="modal-card" role="dialog" aria-modal="true" aria-label="Ingest Architectural Document">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;"> <div>
@@ -1388,7 +1395,7 @@
         <div class="form-field"> <label class="form-label" for="ingest-doc-path">Repository File Path</label>
             <input id="ingest-doc-path" class="form-input mono" placeholder="docs/adr/0004-zero-trust-agent-gate.md"> </div>
         <div class="form-field"> <label class="form-label" for="ingest-doc-content">Markdown Content (use backticks around code symbols and MUST / MUST NOT)</label>
-            <textarea id="ingest-doc-content" class="form-textarea" placeholder="# ADR-0004: Zero-Trust Agent Execution Gate&#10;&#10;## Decision&#10;- `RunGuard` must call `CompileContract` before evaluating agent diffs.&#10;- `HandleDashboard` must not call `DirectBankAPI` directly."></textarea> </div>
+            <textarea id="ingest-doc-content" class="form-textarea" placeholder="# ADR-0007: Payments go through the ledger service&#10;&#10;## Decision&#10;- `CheckoutHandler` must call `LedgerClient` to record a payment.&#10;- `CheckoutHandler` must not call `database/sql` directly."></textarea> </div>
         <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;"> <button type="button" class="btn-secondary" onclick="closeIngestDocModal()">Cancel</button>
             <button type="button" class="btn-primary" onclick="submitIngestDoc()">Ingest &amp; Connect to Code Graph →</button> </div></div>
 </div> 
@@ -1397,55 +1404,40 @@
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
             <div>
                 <div class="wb-pane-kicker">ZERO-CLI REPOSITORY ONBOARDING</div>
-                <h2 style="margin:2px 0 0; font-size:18px; font-weight:600; font-family:var(--font-serif);" id="ingest-repo-modal-title">Create Workspace &amp; Index Repository (Zero-CLI Studio)</h2>
+                <h2 style="margin:2px 0 0; font-size:18px; font-weight:600; font-family:var(--font-serif);" id="ingest-repo-modal-title">Index a repository</h2>
             </div>
             <button class="drawer-close" onclick="closeIngestRepoModal()">×</button>
         </div>
         <p style="color:var(--text-2); font-size:12.5px; margin:0 0 12px;">
-            Paste any GitHub / Git repository link (e.g., <code>https://github.com/myshra777-ai/garuda</code>) or local directory path. Garuda clones the repo, extracts its AST call graph, evaluates ADRs &amp; YAML policies, and seals an RFC 6962 receipt automatically.
+            Paste a Git repository URL or a folder path on this machine. Garuda clones it if needed, maps its functions and who calls them, and checks it against your rules. Your code stays on this machine.
         </p>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-            <span style="font-size:11px; color:var(--muted); align-self:center;">Workspace Presets:</span>
-            <button type="button" class="hint" onclick="fillWorkspaceNamePreset('demo-live')">demo-live</button>
-            <button type="button" class="hint" onclick="fillWorkspaceNamePreset('payments-v2')">payments-v2</button>
-            <button type="button" class="hint" onclick="fillWorkspaceNamePreset('chi-router')">chi-router</button>
-            <button type="button" class="hint" onclick="fillWorkspaceNamePreset('cobra-cli')">cobra-cli</button>
-            <button type="button" class="hint" onclick="fillWorkspaceNamePreset('audit-sandbox')">audit-sandbox</button>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
-            <span style="font-size:11px; color:var(--muted); align-self:center;">Repo / Path Presets:</span>
-            <button type="button" class="hint" onclick="fillRepoPreset('.', '')">. (Current Repo)</button>
-            <button type="button" class="hint" onclick="fillRepoPreset('~/garuda-validation/go/chi', '')">~/garuda-validation/go/chi</button>
-            <button type="button" class="hint" onclick="fillRepoPreset('~/garuda-validation/go/cobra', '')">~/garuda-validation/go/cobra</button>
-            <button type="button" class="hint" onclick="fillRepoPreset('https://github.com/myshra777-ai/garuda', '')">myshra777-ai/garuda</button>
-            <button type="button" class="hint" onclick="fillRepoPreset('', '')">Empty Workspace (No Repo)</button>
-        </div>
         <div class="form-field">
-            <label class="form-label" for="ingest-repo-url">Repository Git URL or Local Path</label>
-            <input id="ingest-repo-url" class="form-input mono" value="https://github.com/myshra777-ai/garuda" placeholder="https://github.com/owner/repository or ~/path/to/repo">
+            <label class="form-label" for="ingest-repo-url">Repository URL or folder path</label>
+            <input id="ingest-repo-url" class="form-input mono" value="" placeholder="https://github.com/owner/repository or ~/path/to/repo" autocomplete="off">
         </div>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
             <div class="form-field">
-                <label class="form-label" for="ingest-repo-workspace">Target Workspace</label>
+                <label class="form-label" for="ingest-repo-workspace">Workspace</label>
                 <input id="ingest-repo-workspace" class="form-input mono" value="{{ .WorkspaceName }}" placeholder="default">
             </div>
             <div class="form-field">
-                <label class="form-label" for="ingest-repo-branch">Branch / Tag (Optional)</label>
-                <input id="ingest-repo-branch" class="form-input mono" placeholder="main (default HEAD)">
+                <label class="form-label" for="ingest-repo-branch">Branch or tag (optional)</label>
+                <input id="ingest-repo-branch" class="form-input mono" placeholder="default branch">
             </div>
         </div>
-        <div id="ingest-repo-progress" style="display:none; margin:12px 0; padding:12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-subtle);">
-            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:600; margin-bottom:6px;">
-                <span id="ingest-repo-step-text">1/3 · Cloning &amp; resolving repository tree…</span>
-                <span class="mono" id="ingest-repo-pct">35%</span>
+        <div id="ingest-repo-progress" role="status" aria-live="polite" style="display:none; margin:12px 0; padding:12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-subtle);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12px; font-weight:600;">
+                <span id="ingest-repo-step-text">Indexing…</span>
+                <span class="mono" id="ingest-repo-elapsed"></span>
             </div>
-            <div class="pulse-bar-track"><div id="ingest-repo-bar" style="background:var(--accent-emerald); width:35%; transition:width 260ms ease;"></div></div>
+            <div class="pulse-bar-track ingest-indeterminate" id="ingest-repo-track" style="margin-top:8px;"><div id="ingest-repo-bar"></div></div>
+            <div id="ingest-repo-result" style="display:none; margin-top:10px; font-size:12.5px;"></div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:16px; flex-wrap:wrap;">
-            <button type="button" class="btn-secondary" onclick="submitCreateEmptyWorkspace()">✨ Create Empty Workspace &amp; Switch</button>
+            <button type="button" class="btn-secondary" onclick="submitCreateEmptyWorkspace()">Create an empty workspace</button>
             <div style="display:flex; gap:8px;">
                 <button type="button" class="btn-secondary" onclick="closeIngestRepoModal()">Cancel</button>
-                <button type="button" class="btn-primary" id="ingest-repo-submit-btn" onclick="submitIngestRepo()">🚀 Create Workspace &amp; Index Repo →</button>
+                <button type="button" class="btn-primary" id="ingest-repo-submit-btn" onclick="submitIngestRepo()">Index repository</button>
             </div>
         </div>
     </div>

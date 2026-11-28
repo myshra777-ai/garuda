@@ -8,12 +8,12 @@ Start Garuda and sign in:
 
 ```bash
 garuda dev
-# Open http://localhost:8080/dashboard
+# Open the dashboard URL that setup prints (http://localhost:8080 by default)
 ```
 
 Choose the workspace you want to inspect from the sidebar selector. Dashboard reads are scoped to that workspace and the current authenticated session.
 
-**Live data vs. sample data:** the main Overview, Symbol Search, Architecture Map, Docs & Rules, Talon, Change Review, Evidence, Agents, and Decision Lineage flows use live workspace responses by default. Empty or failed requests stay empty/unavailable instead of being filled with unrelated example records. To preview the explicit sample datasets, open `/dashboard?demo=1`; the demo banner is intentional and sample values are not evidence about your repository. The Data & Logic Audit API also includes built-in illustrative formula and financial-audit scenarios alongside workspace-enriched criticality context. Treat those scenario rows as examples until linked to imported source evidence.
+**Live data vs. sample data:** the main Overview, Symbol Search, Architecture Map, Docs & Rules, Talon, Change Review, Evidence, Agents, and Decision Lineage flows use live workspace responses by default. Empty or failed requests stay empty/unavailable instead of being filled with unrelated example records. Data & Logic Audit has no built-in scenarios either: it shows only what was measured in your code or entered by a person. A pass is never shown for something that was not checked; those places read **NOT CHECKED** or **—**.
 
 ## 2. Global navigation and controls
 
@@ -46,9 +46,9 @@ The sidebar groups destinations by workflow rather than presenting ten equal-wei
 
 The Overview is a summary, not a second copy of every other surface.
 
-### System Integrity & Architectural Pulse
+### Workspace overview
 
-The headline communicates workspace context and the latest status returned by the API. The decision chip reports the latest available policy posture; the ledger chip reports an anchor only when one exists. “Unavailable” is a connection/data state, not an ALLOW verdict.
+The headline summarises what is indexed and what has been checked. The decision chip shows the latest policy result only when at least one policy evaluation is recorded; otherwise it says **NOT CHECKED**. The ledger chip shows an anchor only when one exists. The summary sentence says plainly when no design docs or runtime data have been added, instead of implying they were checked.
 
 **Review changes** opens Change Review.
 
@@ -108,15 +108,14 @@ The dialog accepts a title, type, repository-relative path, and Markdown content
 
 ### Talon & Risk
 
-This surface is the operational view of the Garuda Talon contract and risk profile of the indexed workspace.
+This surface is the operational view of the Garuda Talon contract and the risk profile of the indexed workspace.
 
-- **Hook status** checks supported integration files under the server-configured `GARUDA_REPO_ROOT` (or detected server root). It is a file-presence check, not proof every external agent is connected. Sync Hooks also writes to that configured root; it does not automatically install hooks into every repository registered in a multi-repository workspace.
-- **Risk candidates** are heuristic rankings based on observed claim fan-in/fan-out and a package weighting. Estimated reach is not a computed transitive blast radius, and the score is not a policy verdict. Rule hints are not proof that a rule governs a symbol; use a live pre-edit briefing to inspect returned ADR claims and active workspace policies.
-- **Pre-edit briefing** calls the workspace-scoped briefing endpoint for the selected symbol or path and displays only returned matched entities, caller information, blast-radius counts, ADR claims, active policies, build context, and mandatory protocol. A failed request is shown as unavailable; no sample caller count or severity is substituted.
-- **Run guard / Talon check** requests a diff-scoped evaluation using the server-configured repository root and the selected workspace's indexed evidence. Database, scope, Git-diff, policy, or analysis failures return an unavailable/error state rather than an ALLOW verdict.
-- **Build matrix** analyzes configured platform/build profiles against the server-configured Garuda repository root. The dashboard labels this scope; it does not automatically run the matrix across every repository in a multi-repository workspace. Matrix graph-analysis rows are marked `UNVERIFIED`, not policy ALLOW verdicts.
-- **Simulate violation / drift** is a deterministic diagnostic demonstration. Simulated responses are labelled `DEMO`; they are not findings on the selected repository and do not replace a real guard run.
-- **Install/sync hooks** updates supported local integration files when the backend action is available. Verify the returned result and resulting files; do not assume success from a click.
+- **Hooks** are checked in the workspace's own repository folder: a folder you indexed from the dashboard (cloned under `~/.garuda/repos`), a local folder you analysed, or the server's own checkout when its Git remote matches. Each hook shows **INSTALLED**, **NOT INSTALLED**, or **UNKNOWN** when that folder is not on this machine. It is a file-presence check, not proof that an agent is connected.
+- **Risk hubs** rank code by measured direct callers and callees only. The score is not a policy verdict, and no rules are guessed from symbol or package names.
+- **Last check** is the most recent `garuda check --diff <base> --save` for the workspace. With no saved check the verdict reads **NOT CHECKED** and every count is zero; the dashboard never shows ALLOW for a change nobody checked.
+- **Run diff check, Install hooks and the build matrix** act on the workspace's repository folder. When that folder is not on this machine they return an error with the command to run in the repository instead. A failed check shows an error, never a substitute verdict.
+- **Example BLOCK / Example drift** show a made-up blocked change so you can see what one looks like. They are labelled as examples and are not findings on your code.
+- **Pre-edit brief** is shown for the listed risk hubs. For other code, the panel tells you to run `garuda talon brief <symbol>` or the MCP tool.
 
 Use this surface to check agent readiness and investigate high-impact components. For actual enforcement, keep the CI/Talon command and MCP configuration authoritative.
 
@@ -160,15 +159,13 @@ A card at the end of this section mentions Garuda Harness, for running AI coding
 
 ### Data & Logic Audit
 
-The formula/criticality area combines live workspace-enriched criticality tiers with built-in illustrative formula and financial-audit scenarios returned by the current dashboard API. Treat baseline financial discrepancy cards as examples, not automatically detected findings from your selected repository. Production findings should be backed by imported source evidence and an explicit analysis result.
+Everything on this page comes from your indexed code or from what a person entered. There are no built-in examples.
 
-- **Team context** switches the weighting/advisory context used by the view.
-- **Formula/variant cards** expose the API's current example calculations, impact, and human decision state; confirm that a variant is grounded in your workspace before treating it as a production finding.
-- **Approve / freeze** controls record a human disposition when the backend accepts the action.
-- **Criticality tiers** summarize risk class and expected review level.
-- **Financial discrepancy cards** compare built-in scenario values, formula/source lineage, and variance until those inputs are backed by imported workspace evidence.
-- **Simulate Custom Unit-Scale Check** creates a local demonstration scenario; it is not an imported financial finding.
-- **Rulebook editor** lets reviewers inspect/edit the proposed base rulebook, copy it, and submit approval. Verify the returned status/hash before treating it as approved.
+- **Competing formulas** lists the versions of a calculation once someone has asked Garuda to look for one, with `garuda audit logic "<calculation>"` or the `garuda.disambiguate_logic` MCP tool. Until then the tab says no formulas have been checked.
+- **Team** (Ops, Marketing, Management) sets whose point of view the weights are calculated from.
+- **Number checks**: **Compare two numbers** takes a metric and two teams' figures and shows how far apart they are. The result says these are the numbers you entered and that Garuda has not traced which code produced them; use `garuda audit data-logic` for that. Manual checks are not saved.
+- **Criticality tiers** list the workspace's most depended-on code, classified by direct callers: 25 or more is HIGH_SEVERE (have a person approve automated edits), 5 or more is MEDIUM (review callers first), fewer is LOW.
+- **Base rulebook** (on the Docs & Rules page) is drafted from the HIGH_SEVERE and MEDIUM tiers. Each rule names the code and caller count it is based on. Nothing is approved until a person approves it; the approval records the signed-in user unless you type another approver, and the page shows a rulebook as approved only after the server saves it.
 
 Use this surface when reconciling competing business formulas or reviewing high-impact logic changes. It is not a substitute for source-system reconciliation or a formal financial audit.
 
@@ -176,38 +173,21 @@ Use this surface when reconciling competing business formulas or reviewing high-
 
 Lists architectural decision records and their revision/supersession chains. Select a decision to inspect metadata, status, revisions, and ledger details. **Ingest New ADR** opens the document-ingestion flow.
 
-## 7. Repository onboarding: current capability
+## 7. Indexing a repository
 
-The dashboard ingests ADRs, design specifications, invariants, and policy documents. **It does not currently provide a repository upload, Git URL import, clone, or repository-sync control in the browser.** No inactive “Upload repo” button is shown.
+Click **Index Repo URL** in the top bar. Paste a Git URL or a folder path on the machine running the dashboard, choose the workspace, and optionally a branch or tag.
 
-Register and synchronize repositories with the CLI:
+- A URL is cloned (shallow) into `~/.garuda/repos/<owner>-<repo>`, or updated if it was cloned before. A folder path is analysed in place.
+- The dialog shows how long indexing has taken. The server does not report step-by-step progress, so there is no percentage.
+- When it finishes, the dialog shows how many functions, types and packages were indexed, with a button to open the workspace. If cloning or indexing fails, it shows the error and nothing is marked as indexed.
+
+From the command line, the same result comes from:
 
 ```bash
-# Register a repository in an existing workspace
-garuda repo add <workspace-name> https://github.com/org/garuda-assassin
-
-# Synchronize enabled repositories and analyze them into the workspace
-garuda workspace sync <workspace-name>
-
-# Inspect repositories registered in that workspace
-garuda repo list <workspace-name>
+garuda analyze <path> --workspace <name> --save
 ```
 
-For a local checkout, use its `file://` URL only in an environment where the Garuda CLI and database can access that path. After sync completes, refresh the dashboard and verify repository, entity, package, and cross-repository counts.
-
-### What a production dashboard importer should include
-
-A browser importer is feasible, but it requires a real ingestion lifecycle rather than running `git clone` inside an HTTP handler:
-
-1. **Source selection:** Git URL or supported archive upload, branch/tag/ref, and destination workspace/repository.
-2. **Access control:** authenticated workspace membership checks; credentials through a secret-safe flow, never persisted in URLs or logs.
-3. **Isolation:** clone into a dedicated per-job sandbox; reject path traversal and unsafe archive entries; enforce disk, file-count, size, and time limits.
-4. **Job lifecycle:** enqueue a cancellable job and report queued/cloning/analyzing/persisting/complete/failed states.
-5. **Deterministic analysis:** pin the resolved commit SHA, run the same analyzers and persistence path as the CLI, and store commit/fingerprint/receipt with the result.
-6. **Recovery/idempotency:** avoid duplicate entries, make retries safe, clean temporary checkouts, and preserve prior indexed state if a new run fails.
-7. **Honest progress:** show commit identity, analyzed counts, warnings, and actionable errors; do not mark a repository synced until analysis and persistence have completed.
-
-This PR deliberately does not add a visual-only repository uploader or pretend the document-ingestion endpoint can ingest source repositories.
+Re-indexing the same module (for example re-running `./setup.sh`, or analysing a fresh clone) updates the existing repository record instead of failing.
 
 ## 8. Suggested first-time workflow
 

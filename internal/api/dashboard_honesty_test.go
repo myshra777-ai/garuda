@@ -34,6 +34,18 @@ func TestDashboardShowsNoInventedValues(t *testing.T) {
 		`active_policies) || 4`,
 		`ops/min · 0 violations`,
 		`[MCP STREAM]`,
+		// Canned Data & Logic Audit and Change Review content.
+		`CalculateLossRatio`,
+		`48.00 Crore`,
+		`"store.PostgresStore", "merkle.Anchor", "policy.Evaluator"`,
+		`ADR-0001, ADR-0002, Invariant I-11`,
+		`"block #52"`,
+		`|| 52)`,
+		`duration_ms || 18`,
+		`active_files_count || 148`,
+		`"Primary Stakeholder"`,
+		`Talon Guard Active`,
+		`final_decision || "ALLOW"`,
 	} {
 		if strings.Contains(src, invented) {
 			t.Errorf("static/dashboard.js still contains the invented value %s", invented)
@@ -52,7 +64,9 @@ func TestDashboardMarksPaidFeatures(t *testing.T) {
 		t.Fatalf("read templates/dashboard.html: %v", err)
 	}
 	page := string(html)
-	for _, invented := range []string{"Simulate Agent Swarm Burst", "42 ops/min", "LIVE AGENT"} {
+	for _, invented := range []string{"Simulate Agent Swarm Burst", "42 ops/min", "LIVE AGENT",
+		"v1.9.9", "~/garuda-validation", `value="https://github.com/myshra777-ai/garuda"`,
+		"RFC 6962 Ledger Verified", "runHint('AppendLeafAndSealTx')", "Loss Ratio Calculation"} {
 		if strings.Contains(page, invented) {
 			t.Errorf("templates/dashboard.html still presents an illustration as live data: %s", invented)
 		}
@@ -66,5 +80,75 @@ func TestDashboardMarksPaidFeatures(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("templates/dashboard.html is missing %s", want)
 		}
+	}
+}
+
+// TestAuditServerHasNoBuiltInExamples guards the Data & Logic Audit server
+// code: competing formulas, number checks and rulebook rules must come from the
+// indexed code or from a person, never from built-in examples.
+func TestAuditServerHasNoBuiltInExamples(t *testing.T) {
+	src, err := os.ReadFile("dashboard_audit_rulebook.go")
+	if err != nil {
+		t.Fatalf("read dashboard_audit_rulebook.go: %v", err)
+	}
+	for _, invented := range []string{
+		"CalculateLossRatio", "Checkout Quote Gate", "Wishlist", "AggregateClaimsPaidCrore",
+		"internal/ops/financial_rollup.go", "Primary Stakeholder",
+	} {
+		if strings.Contains(string(src), invented) {
+			t.Errorf("dashboard_audit_rulebook.go still contains the built-in example %q", invented)
+		}
+	}
+	talonSrc, err := os.ReadFile("dashboard_docs_talon.go")
+	if err != nil {
+		t.Fatalf("read dashboard_docs_talon.go: %v", err)
+	}
+	for _, invented := range []string{"DurationMs:        18", "hub:AppendLeafAndSealTx", "ActiveFilesCount = 148", "inferGoverningRules"} {
+		if strings.Contains(string(talonSrc), invented) {
+			t.Errorf("dashboard_docs_talon.go still contains %q", invented)
+		}
+	}
+}
+
+func TestRulebookFromTiersUsesOnlyMeasuredCode(t *testing.T) {
+	tiers := []SurfaceCriticalityTierDTO{
+		{SurfaceName: "chi.handle (method)", SymbolPattern: "handle", CriticalityTier: "MEDIUM", CallersCount: 14, BlastRadiusImpact: "14 direct callers."},
+		{SurfaceName: "chi.Get (method)", SymbolPattern: "Get", CriticalityTier: "LOW", CallersCount: 3},
+	}
+	rb := rulebookFromTiers("ws", tiers)
+	if len(rb.Rules) != 1 {
+		t.Fatalf("want 1 rule (LOW tiers are skipped), got %d", len(rb.Rules))
+	}
+	if rb.Rules[0].HumanApproved {
+		t.Error("a drafted rule must not be marked approved")
+	}
+	if !strings.Contains(rb.Rules[0].Statement, "handle") || !strings.Contains(rb.Rules[0].InferredFrom, "14") {
+		t.Errorf("rule should name the measured symbol and caller count, got %+v", rb.Rules[0])
+	}
+	if empty := rulebookFromTiers("ws", nil); len(empty.Rules) != 0 {
+		t.Errorf("no tiers must give no rules, got %d", len(empty.Rules))
+	}
+}
+
+func TestClassifyByCallers(t *testing.T) {
+	for _, tc := range []struct {
+		callers int
+		tier    string
+	}{{30, "HIGH_SEVERE"}, {25, "HIGH_SEVERE"}, {5, "MEDIUM"}, {4, "LOW"}} {
+		if got, _, _ := classifyByCallers(tc.callers); got != tc.tier {
+			t.Errorf("classifyByCallers(%d) = %s, want %s", tc.callers, got, tc.tier)
+		}
+	}
+}
+
+func TestRepoURLHelpers(t *testing.T) {
+	same := []string{"https://github.com/Go-Chi/chi.git", "git@github.com:go-chi/chi", "https://user:tok@github.com/go-chi/chi/"}
+	for _, u := range same {
+		if got := normalizeRepoURL(u); got != "github.com/go-chi/chi" {
+			t.Errorf("normalizeRepoURL(%q) = %q", u, got)
+		}
+	}
+	if got := repoSlugFromURL("https://github.com/go-chi/chi.git"); got != "go-chi-chi" {
+		t.Errorf("repoSlugFromURL = %q, want go-chi-chi", got)
 	}
 }

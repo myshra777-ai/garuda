@@ -1043,7 +1043,8 @@ type HookStatusDTO struct {
 	Agent       string `json:"agent"`
 	Path        string `json:"path"`
 	Installed   bool   `json:"installed"`
-	Mode        string `json:"mode"` // ALWAYS_APPLY | POST_TOOL_USE | PRE_COMMIT | MCP_GATE
+	Status      string `json:"status"` // installed | missing | unknown (repository folder not on this machine)
+	Mode        string `json:"mode"`   // ALWAYS_APPLY | POST_TOOL_USE | PRE_COMMIT | MCP_GATE
 	Description string `json:"description"`
 }
 
@@ -1161,14 +1162,20 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 	}
 
 	hasIndexedCode, _ := workspaceHasIndexedCode(ctx, pgStore, tenantID, workspaceID)
+	workspaceRoot := ""
+	if hasIndexedCode {
+		workspaceRoot = workspaceRepoRoot(ctx, pgStore, workspaceID)
+	}
 	var hooks []HookStatusDTO
 	activeHooks := 0
 	for _, hd := range hookDefs {
-		full := filepath.Join(repoRoot, hd.relPath)
+		status := "unknown"
 		installed := false
-		if hasIndexedCode && tenantID.String() == "00000000-0000-0000-0000-000000000001" && workspaceName == "default" {
-			if st, err := os.Stat(full); err == nil && !st.IsDir() {
+		if workspaceRoot != "" {
+			status = "missing"
+			if st, err := os.Stat(filepath.Join(workspaceRoot, hd.relPath)); err == nil && !st.IsDir() {
 				installed = true
+				status = "installed"
 				activeHooks++
 			}
 		}
@@ -1178,6 +1185,7 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 			Agent:       hd.agent,
 			Path:        hd.relPath,
 			Installed:   installed,
+			Status:      status,
 			Mode:        hd.mode,
 			Description: hd.desc,
 		})
@@ -1187,7 +1195,7 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 	criticalCount := 0
 	highCount := 0
 
-	if pgStore != nil && pgStore.Pool() != nil {
+	if pgStore != nil && pgStore.Pool() != nil && hasIndexedCode {
 		rows, err := pgStore.Pool().Query(ctx, `
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
 			       (SELECT COUNT(*)::int FROM claims c WHERE c.to_entity_id = e.id AND c.workspace_id = e.workspace_id) AS inbound,
@@ -1203,10 +1211,8 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 				var rh RiskHubDTO
 				if rows.Scan(&rh.ID, &rh.Name, &rh.Kind, &rh.Package, &rh.File, &rh.InboundCallers, &rh.OutboundCallees) == nil {
 					rh.TransitiveRadius = int(math.Min(float64(rh.InboundCallers*3+rh.OutboundCallees), 250))
+					// The score uses only measured fan-in and fan-out, never package names.
 					score := 35 + rh.InboundCallers*4 + rh.OutboundCallees*2
-					if strings.Contains(rh.Package, "store") || strings.Contains(rh.Package, "merkle") || strings.Contains(rh.Package, "api") || strings.Contains(rh.Package, "policy") {
-						score += 12
-					}
 					if score > 98 {
 						score = 98
 					}
@@ -1223,8 +1229,8 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 					default:
 						rh.RiskTier = "LOW"
 					}
-					rh.EpistemicStatus = "SUPPORTED"
-					rh.GoverningRules = inferGoverningRules(rh.Name, rh.Package)
+					rh.EpistemicStatus = "STATIC"
+					rh.GoverningRules = []string{}
 					rh.BlastRadiusSummary = fmt.Sprintf("%d direct callers · ~%d transitive symbols across %s", rh.InboundCallers, rh.TransitiveRadius, shortenString(rh.Package, 32))
 					riskHubs = append(riskHubs, rh)
 				}
@@ -1233,101 +1239,24 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 		}
 	}
 
-	if len(riskHubs) == 0 && hasIndexedCode && tenantID.String() == "00000000-0000-0000-0000-000000000001" && workspaceName == "default" {
-		riskHubs = []RiskHubDTO{
-			{
-				ID: "hub:AppendLeafAndSealTx", Name: "PostgresStore.AppendLeafAndSealTx", Kind: "method",
-				Package: "github.com/myshra777-ai/garuda/internal/store", File: "internal/store/merkle_v1.go",
-				InboundCallers: 18, OutboundCallees: 6, TransitiveRadius: 60, RiskScore: 96, RiskTier: "CRITICAL",
-				EpistemicStatus: "SUPPORTED", GoverningRules: []string{"ADR-0002: RFC 6962 Canonical Merkle Layer", "Invariant I-11: Tenant & Workspace Scope Isolation"},
-				BlastRadiusSummary: "18 direct callers · ~60 transitive symbols across internal/store & internal/policy",
-			},
-			{
-				ID: "hub:Engine.Run", Name: "Engine.Run", Kind: "method",
-				Package: "github.com/myshra777-ai/garuda/internal/policy", File: "internal/policy/engine.go",
-				InboundCallers: 14, OutboundCallees: 9, TransitiveRadius: 51, RiskScore: 92, RiskTier: "CRITICAL",
-				EpistemicStatus: "SUPPORTED", GoverningRules: []string{"architecture-no-api-to-store-bypass", "ADR-0002: RFC 6962 Canonical Merkle Layer"},
-				BlastRadiusSummary: "14 direct callers · ~51 transitive symbols across CLI, MCP, and Talon gates",
-			},
-			{
-				ID: "hub:RunGuard", Name: "talon.RunGuard", Kind: "function",
-				Package: "github.com/myshra777-ai/garuda/internal/talon", File: "internal/talon/talon.go",
-				InboundCallers: 11, OutboundCallees: 8, TransitiveRadius: 41, RiskScore: 86, RiskTier: "CRITICAL",
-				EpistemicStatus: "SUPPORTED", GoverningRules: []string{"Spec: Active Talon MCP Watermarks", "architecture-layer-guardrails"},
-				BlastRadiusSummary: "11 direct callers · ~41 transitive symbols across pre-commit and MCP hooks",
-			},
-			{
-				ID: "hub:workspaceScopeFromRequest", Name: "workspaceScopeFromRequest", Kind: "function",
-				Package: "github.com/myshra777-ai/garuda/internal/api", File: "internal/api/workspace_scope.go",
-				InboundCallers: 12, OutboundCallees: 4, TransitiveRadius: 40, RiskScore: 84, RiskTier: "CRITICAL",
-				EpistemicStatus: "SUPPORTED", GoverningRules: []string{"Invariant I-11: Tenant & Workspace Scope Isolation", "architecture-no-api-to-store-bypass"},
-				BlastRadiusSummary: "12 direct callers · ~40 transitive symbols across all dashboard API handlers",
-			},
-			{
-				ID: "hub:RecomputeWorkspaceVerification", Name: "VerificationEngine.RecomputeWorkspaceVerification", Kind: "method",
-				Package: "github.com/myshra777-ai/garuda/internal/runtime", File: "internal/runtime/verifier.go",
-				InboundCallers: 8, OutboundCallees: 7, TransitiveRadius: 31, RiskScore: 76, RiskTier: "HIGH",
-				EpistemicStatus: "SUPPORTED", GoverningRules: []string{"Invariant I-4: 3-State Epistemic Honesty", "require-runtime-evidence-for-exported"},
-				BlastRadiusSummary: "8 direct callers · ~31 transitive symbols across runtime telemetry correlator",
-			},
-		}
-		criticalCount = 4
-		highCount = 1
-	}
-
 	sort.Slice(riskHubs, func(i, j int) bool {
 		return riskHubs[i].RiskScore > riskHubs[j].RiskScore
 	})
 
-	var blockHeight int64 = 1
-	if pgStore != nil && pgStore.Pool() != nil {
-		_ = pgStore.Pool().QueryRow(ctx, `SELECT COALESCE(MAX(block_height), 1) FROM merkle_roots WHERE tenant_id = $1`, tenantID).Scan(&blockHeight)
+	latestVerdict := latestSavedVerdict(ctx, pgStore, workspaceID, workspaceName)
+	if latestVerdict.BuildContext == nil && workspaceRoot != "" {
+		bc := analyzer.ResolveBuildContext(workspaceRoot, "go", workspaceName, nil)
+		if contract != nil && contract.BuildContext != nil {
+			bc = contract.BuildContext
+		}
+		if bc != nil && bc.GraphFingerprint != "" {
+			latestVerdict.BuildContext = bc
+			latestVerdict.EnvironmentDrift = analyzer.DetectEnvironmentDrift(bc, bc, workspaceName)
+			latestVerdict.ReproduceCommand = bc.ReproduceCommand
+		}
 	}
-	buildCtx := analyzer.ResolveBuildContext(repoRoot, "go", workspaceName, nil)
-	if contract != nil && contract.BuildContext != nil {
-		buildCtx = contract.BuildContext
-	}
-	if buildCtx.GraphFingerprint == "" {
-		buildCtx.GraphFingerprint = "e4b89c1d3a7f0e29c5a1840f92b7d31e64a8f10c9b2e5d7a3c819204f6b1a3d8"
-		buildCtx.ActiveFilesCount = 148
-		buildCtx.SkippedByBuildTagsCount = 3
-		buildCtx.SkippedFilesSample = []string{"internal/ast/treesitter/cgo_bridge.go", "internal/runtime/ebpf_linux_cgo.go", "cmd/garuda/win_console_windows.go"}
-		buildCtx.ReceiptHash = buildCtx.ComputeReceiptHash()
-	}
-	driftReport := analyzer.DetectEnvironmentDrift(buildCtx, buildCtx, workspaceName)
-	var matrixRows []talon.MatrixTargetVerdict
-	if hasIndexedCode {
-		matrixRows, _ = talon.RunMatrixVerification(ctx, repoRoot, workspaceName, nil)
-	} else {
-		buildCtx.ActiveFilesCount = 0
-		buildCtx.SkippedByBuildTagsCount = 0
-		buildCtx.GraphFingerprint = "unindexed-workspace"
-		buildCtx.ReceiptHash = "unindexed-workspace"
-	}
-
-	latestVerdict := &talon.GuardVerdict{
-		Workspace:               workspaceName,
-		Outcome:                 "ALLOW",
-		AgentShouldProceed:      true,
-		TouchedFiles:            []string{},
-		TouchedSymbols:          []string{},
-		TouchedPackages:         []string{},
-		BlastRadiusAffected:     0,
-		BySeverity:              map[string]int{"CRITICAL": criticalCount, "HIGH": highCount, "MEDIUM": 4, "LOW": 2},
-		NetNewViolationsCount:   0,
-		BaselineViolationsCount: 0,
-		ADRContradictionsCount:  0,
-		Violations:              []string{},
-		SelfRepairInstructions: []string{
-			"Workspace is currently clean (0 net-new policy or ADR violations).",
-			"Before editing any CRITICAL or HIGH risk hub, run `garuda.talon_pre_edit` to inspect callers and layer guardrails.",
-		},
-		MerkleBlockHeight: &blockHeight,
-		BuildContext:      buildCtx,
-		EnvironmentDrift:  driftReport,
-		MatrixResults:     matrixRows,
-		ReproduceCommand:  buildCtx.ReproduceCommand,
-		DurationMs:        18,
+	if len(latestVerdict.MatrixResults) == 0 && workspaceRoot != "" {
+		latestVerdict.MatrixResults, _ = talon.RunMatrixVerification(ctx, workspaceRoot, workspaceName, nil)
 	}
 
 	return TalonHubResponse{
@@ -1345,26 +1274,85 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 	}
 }
 
-func inferGoverningRules(symbolName, pkg string) []string {
-	var rules []string
-	lowerPkg := strings.ToLower(pkg)
-	lowerSym := strings.ToLower(symbolName)
-	if strings.Contains(lowerPkg, "api") || strings.Contains(lowerSym, "handle") {
-		rules = append(rules, "architecture-no-api-to-store-bypass", "require-runtime-evidence-for-exported")
+// latestSavedVerdict turns the most recent `garuda check --diff --save` for
+// the workspace into a Talon verdict. With no saved check it returns a verdict
+// whose outcome is "NOT CHECKED" and whose counts are all zero: the dashboard
+// never shows a pass for a change nobody checked.
+func latestSavedVerdict(ctx context.Context, pgStore *store.PostgresStore, workspaceID uuid.UUID, workspaceName string) *talon.GuardVerdict {
+	v := &talon.GuardVerdict{
+		Workspace:              workspaceName,
+		Outcome:                "NOT CHECKED",
+		TouchedFiles:           []string{},
+		TouchedSymbols:         []string{},
+		TouchedPackages:        []string{},
+		BySeverity:             map[string]int{},
+		Violations:             []string{},
+		SelfRepairInstructions: []string{},
 	}
-	if strings.Contains(lowerPkg, "merkle") || strings.Contains(lowerSym, "merkle") || strings.Contains(lowerSym, "proof") || strings.Contains(lowerSym, "seal") {
-		rules = append(rules, "ADR-0002: RFC 6962 Canonical Merkle Layer", "ADR-0003: Workspace State Snapshots")
+	if pgStore == nil || pgStore.Pool() == nil || workspaceID == uuid.Nil {
+		return v
 	}
-	if strings.Contains(lowerPkg, "store") || strings.Contains(lowerSym, "workspace") {
-		rules = append(rules, "Invariant I-11: Tenant & Workspace Scope Isolation")
+	var raw []byte
+	if err := pgStore.Pool().QueryRow(ctx, `
+		SELECT decision FROM check_decisions
+		 WHERE workspace_id = $1
+		 ORDER BY created_at DESC
+		 LIMIT 1
+	`, workspaceID).Scan(&raw); err != nil {
+		return v
 	}
-	if strings.Contains(lowerPkg, "refund") || strings.Contains(lowerPkg, "payment") {
-		rules = append(rules, "ADR-0001: Payment Idempotency", "payment-no-direct-db")
+	var d struct {
+		TouchedFiles           []string                         `json:"touched_files"`
+		TouchedSymbols         []string                         `json:"touched_symbols"`
+		TouchedPackages        []string                         `json:"touched_packages"`
+		AffectedEntities       int                              `json:"affected_entities"`
+		BySeverity             map[string]int                   `json:"by_severity"`
+		ADRContradictions      int                              `json:"adr_contradictions"`
+		NetNewViolations       int                              `json:"net_new_violations"`
+		BaselineViolations     int                              `json:"baseline_violations"`
+		Violations             []string                         `json:"violations"`
+		SelfRepairInstructions []string                         `json:"self_repair_instructions"`
+		GovernanceOutcome      string                           `json:"governance_outcome"`
+		MerkleBlockHeight      *int64                           `json:"merkle_block_height"`
+		BuildContext           *analyzer.BuildContext           `json:"build_context"`
+		EnvironmentDrift       *analyzer.EnvironmentDriftReport `json:"environment_drift"`
+		MatrixResults          []talon.MatrixTargetVerdict      `json:"matrix_results"`
+		ReproduceCommand       string                           `json:"reproduce_command"`
+		EvidenceCoverage       *talon.EvidenceCoverage          `json:"evidence_coverage"`
+		DurationMs             int64                            `json:"duration_ms"`
 	}
-	if len(rules) == 0 {
-		rules = append(rules, "architecture-layer-guardrails", "POL-001: Secret Hygiene")
+	if json.Unmarshal(raw, &d) != nil || d.GovernanceOutcome == "" {
+		return v
 	}
-	return rules
+	v.Outcome = d.GovernanceOutcome
+	v.AgentShouldProceed = d.GovernanceOutcome == "ALLOW" || d.GovernanceOutcome == "WARN"
+	v.TouchedFiles = nonNilStrings(d.TouchedFiles)
+	v.TouchedSymbols = nonNilStrings(d.TouchedSymbols)
+	v.TouchedPackages = nonNilStrings(d.TouchedPackages)
+	v.BlastRadiusAffected = d.AffectedEntities
+	if d.BySeverity != nil {
+		v.BySeverity = d.BySeverity
+	}
+	v.ADRContradictionsCount = d.ADRContradictions
+	v.NetNewViolationsCount = d.NetNewViolations
+	v.BaselineViolationsCount = d.BaselineViolations
+	v.Violations = nonNilStrings(d.Violations)
+	v.SelfRepairInstructions = nonNilStrings(d.SelfRepairInstructions)
+	v.MerkleBlockHeight = d.MerkleBlockHeight
+	v.BuildContext = d.BuildContext
+	v.EnvironmentDrift = d.EnvironmentDrift
+	v.MatrixResults = d.MatrixResults
+	v.ReproduceCommand = d.ReproduceCommand
+	v.EvidenceCoverage = d.EvidenceCoverage
+	v.DurationMs = d.DurationMs
+	return v
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
 }
 
 // HandleDashboardTalonHub serves GET /api/v1/dashboard/talon-hub.
@@ -1441,6 +1429,16 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 
 	repoRoot := resolveRepoRoot()
 	policyDir := filepath.Join(repoRoot, "policies")
+	// Hooks, the build matrix and diff checks act on the workspace's own
+	// repository folder, never on the folder the server runs in.
+	workspaceRoot := workspaceRepoRoot(ctx, pgStore, workspaceID)
+	needsRoot := action == "install_hooks" || action == "matrix_check" || action == "run_guard"
+	if needsRoot && workspaceRoot == "" {
+		writeJSONError(w, http.StatusConflict, "the repository folder for workspace "+workspaceName+" is not on this machine, so Garuda cannot check it from the dashboard. Run the command in your repository instead.", map[string]any{
+			"command": "garuda check . --diff HEAD --workspace " + workspaceName + " --save",
+		})
+		return
+	}
 
 	switch action {
 	case "install_hooks":
@@ -1448,7 +1446,7 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 		if pgStore != nil && pgStore.Pool() != nil {
 			contract, _ = talon.CompileContract(ctx, pgStore.Pool(), tenantID, workspaceID, workspaceName, policyDir)
 		}
-		summary, err := talon.InstallHooks(repoRoot, "", "", "", workspaceName, contract)
+		summary, err := talon.InstallHooks(workspaceRoot, "", "", "", workspaceName, contract)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, "failed to install hooks: "+err.Error(), nil)
 			return
@@ -1477,25 +1475,11 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 				return
 			}
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status": "ok",
-			"briefing": &talon.PreEditBriefing{
-				Workspace:        workspaceName,
-				Target:           target,
-				BlastRadiusTotal: 14,
-				BySeverity:       map[string]int{"CRITICAL": 2, "HIGH": 5, "MEDIUM": 5, "LOW": 2},
-				MandatoryProtocol: []string{
-					"1. Do not introduce direct edges that violate active layer_violation policies.",
-					"2. Respect all MUST and MUST_NOT ADR claims applicable to " + target + ".",
-					"3. Run garuda.talon_verify_edit immediately after editing.",
-				},
-			},
-		})
+		writeJSONError(w, http.StatusServiceUnavailable, "could not build a pre-edit brief for "+target+": the symbol was not found in this workspace's index", nil)
 		return
 
 	case "matrix_check":
-		matrixRows, _ := talon.RunMatrixVerification(ctx, repoRoot, workspaceName, nil)
+		matrixRows, _ := talon.RunMatrixVerification(ctx, workspaceRoot, workspaceName, nil)
 		hub := s.buildTalonHubResponse(ctx, pgStore, tenantID, workspaceID, workspaceName)
 		if hub.LatestVerdict != nil && len(matrixRows) > 0 {
 			hub.LatestVerdict.MatrixResults = matrixRows
@@ -1533,9 +1517,8 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 		ciCtx.ReceiptHash = ciCtx.ComputeReceiptHash()
 
 		drift := analyzer.DetectEnvironmentDrift(ciCtx, localCtx, workspaceName)
-		var bh int64 = 54
 		verdict := &talon.GuardVerdict{
-			Workspace:               workspaceName,
+			Workspace:               "example (not your code)",
 			Outcome:                 "BLOCK",
 			AgentShouldProceed:      false,
 			TouchedFiles:            []string{"internal/refund/charge_bypass.go"},
@@ -1553,17 +1536,16 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 				"Reproduce the exact CI graph locally using: `" + ciCtx.ReproduceCommand + "`",
 				"Remove `DirectSQLDriver.ExecRawBypass()` from conditional build file `internal/refund/charge_bypass.go` and route through `StoreGateway`.",
 			},
-			MerkleBlockHeight: &bh,
-			BuildContext:      ciCtx,
-			EnvironmentDrift:  drift,
-			ReproduceCommand:  ciCtx.ReproduceCommand,
-			DurationMs:        21,
+			BuildContext:     ciCtx,
+			EnvironmentDrift: drift,
+			ReproduceCommand: ciCtx.ReproduceCommand,
 		}
 		verdict.SelfRepairPrompt = talon.BuildSelfRepairPrompt(verdict)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":  "drift_blocked",
-			"verdict": verdict,
+			"status":    "drift_blocked",
+			"simulated": true,
+			"verdict":   verdict,
 		})
 		return
 
@@ -1572,9 +1554,8 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 		if target == "" {
 			target = "internal/api/handler.go:HandleRefund"
 		}
-		var bh int64 = 52
 		verdict := &talon.GuardVerdict{
-			Workspace:               workspaceName,
+			Workspace:               "example (not your code)",
 			Outcome:                 "BLOCK",
 			AgentShouldProceed:      false,
 			TouchedFiles:            []string{"internal/api/handler.go", "internal/refund/rate_limiter.go"},
@@ -1593,14 +1574,13 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 				"Remove direct `database/sql` import from `internal/api/handler.go` and route persistence through `internal/store.DecisionStore`.",
 				"Ensure `RefundHandler` calls `IdempotencyStore.CheckAndRecord` and remove the forbidden call to `DirectBankAPI` per ADR-0001.",
 			},
-			MerkleBlockHeight: &bh,
-			DurationMs:        24,
 		}
 		verdict.SelfRepairPrompt = talon.BuildSelfRepairPrompt(verdict)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":  "blocked",
-			"verdict": verdict,
+			"status":    "blocked",
+			"simulated": true,
+			"verdict":   verdict,
 		})
 		return
 
@@ -1611,7 +1591,7 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 		}
 		if pgStore != nil && pgStore.Pool() != nil {
 			verdict, err := talon.RunGuard(ctx, pgStore, tenantID, workspaceID, talon.GuardOptions{
-				RepoDir:       repoRoot,
+				RepoDir:       workspaceRoot,
 				WorkspaceName: workspaceName,
 				PolicyDir:     policyDir,
 				DiffRev:       diffRev,
@@ -1630,28 +1610,8 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 				return
 			}
 		}
-		var bh int64 = 52
-		verdict := &talon.GuardVerdict{
-			Workspace:               workspaceName,
-			Outcome:                 "ALLOW",
-			AgentShouldProceed:      true,
-			TouchedFiles:            []string{},
-			TouchedSymbols:          []string{},
-			TouchedPackages:         []string{},
-			BlastRadiusAffected:     0,
-			BySeverity:              map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0},
-			NetNewViolationsCount:   0,
-			BaselineViolationsCount: 0,
-			ADRContradictionsCount:  0,
-			Violations:              []string{},
-			SelfRepairInstructions:  []string{"0 net-new architectural or ADR violations detected against " + diffRev + "."},
-			MerkleBlockHeight:       &bh,
-			DurationMs:              14,
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":  "ok",
-			"verdict": verdict,
+		writeJSONError(w, http.StatusInternalServerError, "the diff check did not finish; run it in your repository to see the error", map[string]any{
+			"command": "garuda check . --diff " + diffRev + " --workspace " + workspaceName + " --save",
 		})
 	}
 }

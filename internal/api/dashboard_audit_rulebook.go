@@ -20,17 +20,12 @@ import (
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
-// =============================================================================
-// GARUDA v1.9.0: HUMAN-IN-THE-LOOP WEIGHTED LOGIC DISAMBIGUATION,
-// SURFACE CRITICALITY TIERS, FINANCIAL & DATA AUDIT RECONCILIATION,
-// AND AUTO-SYNTHESIZED BASE RULEBOOK APPROVAL ENGINE
-// =============================================================================
+// Data & Logic Audit, criticality tiers and the base rulebook draft for the
+// dashboard. Every value comes from the indexed code or from a person's input.
 
-// SurfaceCriticalityTierDTO defines an architectural surface classified by blast-radius severity.
-// Building on the Amazon example:
-//   - HIGH_SEVERE: Core surfaces (Homepage, Search Bar, Search Results Redirect, Payment/Claims Settlement) -> DO NOT TOUCH / FREEZE
-//   - MEDIUM: Non-blocking features (Wishlist Loader, Recommendations Widget) -> HUMAN TRADE-OFF REVIEW
-//   - LOW: Minor UI alignment / non-critical helpers -> ALLOW WITH HUMAN INFO
+// SurfaceCriticalityTierDTO is a piece of code classified by how much other
+// code depends on it: HIGH_SEVERE (have a person approve automated edits),
+// MEDIUM (review callers first) or LOW (normal review).
 type SurfaceCriticalityTierDTO struct {
 	ID                string `json:"id"`
 	SurfaceName       string `json:"surface_name"`
@@ -49,8 +44,8 @@ type LogicVariantOptionDTO struct {
 	VariantID            string   `json:"variant_id"`
 	TeamScope            string   `json:"team_scope"`             // ops | marketing | management
 	TeamDisplayName      string   `json:"team_display_name"`      // e.g. "Ops Team (Claims & Underwriting)"
-	SymbolName           string   `json:"symbol_name"`            // e.g. "ops.CalculateLossRatio"
-	FilePath             string   `json:"file_path"`              // e.g. "internal/ops/loss_ratio.go:42"
+	SymbolName           string   `json:"symbol_name"`            // e.g. "billing.ComputeTotal"
+	FilePath             string   `json:"file_path"`              // e.g. "internal/billing/total.go:42"
 	FormulaExpression    string   `json:"formula_expression"`     // e.g. "(Incurred_Claims + LAE) / Earned_Premium"
 	CalculatedWeight     float64  `json:"calculated_weight"`      // 0.00 to 1.00 (e.g., 0.70 for active team, 0.15 / 0.15 for others)
 	RecommendedChangePct int      `json:"recommended_change_pct"` // e.g., 70% weight allocation
@@ -128,7 +123,7 @@ type SynthesizedRulebookDTO struct {
 	UpdatedAt       string                   `json:"updated_at"`
 }
 
-// HumanDecisionHubResponse combines all 4 v1.9.0 pillars into a single comprehensive payload.
+// HumanDecisionHubResponse is the Data & Logic Audit payload for one workspace.
 type HumanDecisionHubResponse struct {
 	Workspace           string                         `json:"workspace"`
 	ActiveTeamRole      string                         `json:"active_team_role"`
@@ -140,261 +135,119 @@ type HumanDecisionHubResponse struct {
 	UpdatedAt           string                         `json:"updated_at"`
 }
 
-func defaultCriticalityTiers() []SurfaceCriticalityTierDTO {
+// liveCriticalityTiers ranks the workspace's functions and types by how many
+// other entities call them directly, and classifies the most depended-on ones.
+// Everything here comes from the indexed graph; an unindexed workspace, or one
+// whose code has no callers, returns an empty list.
+func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, workspaceID uuid.UUID) []SurfaceCriticalityTierDTO {
+	tiers := []SurfaceCriticalityTierDTO{}
+	if pgStore == nil || pgStore.Pool() == nil || workspaceID == uuid.Nil {
+		return tiers
+	}
+	rows, err := pgStore.Pool().Query(ctx, `
+		SELECT COALESCE(NULLIF(e.package_path, ''), 'pkg'), e.name, e.kind,
+		       COALESCE(e.file_path, ''),
+		       COUNT(DISTINCT c.from_entity_id)::int AS callers_count
+		  FROM entities e
+		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
+		 WHERE e.workspace_id = $1
+		   AND e.kind NOT IN ('external', 'package', 'file')
+		 GROUP BY e.id, e.package_path, e.name, e.kind, e.file_path
+		 ORDER BY callers_count DESC, e.name ASC
+		 LIMIT 8
+	`, workspaceID)
+	if err != nil {
+		return tiers
+	}
+	defer rows.Close()
 	now := time.Now().UTC().Format(time.RFC3339)
-	return []SurfaceCriticalityTierDTO{
-		{
-			ID:                "tier-high-search-redirect",
-			SurfaceName:       "Core Search Bar, Search Redirect & Homepage Router",
-			PackagePattern:    "internal/api|internal/search|internal/router",
-			SymbolPattern:     "HandleSearch|RedirectSearchQuery|ServeHomepage",
-			CriticalityTier:   "HIGH_SEVERE",
-			BlastRadiusImpact: "SEVERE BLAST RADIUS: Modifying this routing or formula can take down the entire Search Page so users searching for anything are not redirected at all (142 downstream callers).",
-			HumanPolicyAction: "HUMAN_FREEZE_DO_NOT_TOUCH",
-			CallersCount:      142,
-			DefinedBy:         "Staff Architect / Human Gate",
+	for rows.Next() {
+		var pkgPath, symName, kind, filePath string
+		var callers int
+		if rows.Scan(&pkgPath, &symName, &kind, &filePath, &callers) != nil || callers == 0 {
+			continue
+		}
+		tier, action, impact := classifyByCallers(callers)
+		tiers = append(tiers, SurfaceCriticalityTierDTO{
+			ID:                fmt.Sprintf("tier-live-%s-%s", pkgPath, symName),
+			SurfaceName:       fmt.Sprintf("%s.%s (%s)", shortPackageName(pkgPath), symName, kind),
+			PackagePattern:    pkgPath,
+			SymbolPattern:     symName,
+			CriticalityTier:   tier,
+			BlastRadiusImpact: impact,
+			HumanPolicyAction: action,
+			CallersCount:      callers,
+			DefinedBy:         "Measured from the indexed code",
 			UpdatedAt:         now,
-		},
-		{
-			ID:                "tier-high-claims-ledger",
-			SurfaceName:       "Core Data & Logic Audit Ledger & RFC 6962 Merkle Seal",
-			PackagePattern:    "internal/store|internal/merkle|internal/refund",
-			SymbolPattern:     "AppendLeafAndSealTx|ProcessRefund|AggregateClaimsPaidCrore",
-			CriticalityTier:   "HIGH_SEVERE",
-			BlastRadiusImpact: "SEVERE BLAST RADIUS: Core data & logic audit ledger and cryptographic Merkle proof integrity. Any unauthorized formula or schema change corrupts compliance numbers across 60+ callers.",
-			HumanPolicyAction: "HUMAN_FREEZE_DO_NOT_TOUCH",
-			CallersCount:      60,
-			DefinedBy:         "Staff Architect / Data & Logic Audit Gate",
-			UpdatedAt:         now,
-		},
-		{
-			ID:                "tier-medium-wishlist",
-			SurfaceName:       "Non-Blocking Wishlist Loader & Secondary Recommendations",
-			PackagePattern:    "internal/wishlist|internal/recommendations|internal/runtime",
-			SymbolPattern:     "LoadUserWishlist|FetchRecommendations|RecomputeWorkspaceVerification",
-			CriticalityTier:   "MEDIUM",
-			BlastRadiusImpact: "MEDIUM BLAST RADIUS: Non-blocking feature. If Wishlist occasionally fails to load, core search and checkout remain intact. Human trade-offs can be considered based on architectural goals.",
-			HumanPolicyAction: "HUMAN_TRADE_OFF_REVIEW",
-			CallersCount:      19,
-			DefinedBy:         "Product & Engineering Lead",
-			UpdatedAt:         now,
-		},
-		{
-			ID:                "tier-low-ui-alignment",
-			SurfaceName:       "Search Box UI Alignment, CSS Badges & Telemetry Formatters",
-			PackagePattern:    "internal/ui|internal/api/static|internal/telemetry",
-			SymbolPattern:     "FormatSearchBoxAlignment|RenderBadgeChip|FormatMetricLabel",
-			CriticalityTier:   "LOW",
-			BlastRadiusImpact: "LOW BLAST RADIUS: Minor visual misalignment of a UI box or badge formatting. Zero impact on search redirection, checkout, or data integrity.",
-			HumanPolicyAction: "ALLOW_WITH_INFO",
-			CallersCount:      4,
-			DefinedBy:         "Frontend / Ops Team",
-			UpdatedAt:         now,
-		},
+		})
 	}
+	return tiers
 }
 
-func computeLogicGroupsForTeam(activeTeam string) []LogicDisambiguationGroupDTO {
-	team := strings.ToLower(strings.TrimSpace(activeTeam))
-	if team == "" {
-		team = "ops"
-	}
-
-	// Dynamic 0.0 - 1.0 weight calculation based on active team context:
-	// If Ops team is active: Ops = 0.70, Marketing = 0.15, Management = 0.15 (or 0.70 / 0.10 / 0.10 normalized with 0.10 safety buffer)
-	wOps, wMkt, wMgmt := 0.70, 0.10, 0.10
-	recOps, recMkt, recMgmt := 70, 10, 10
-	switch team {
-	case "marketing":
-		wOps, wMkt, wMgmt = 0.10, 0.70, 0.10
-		recOps, recMkt, recMgmt = 10, 70, 10
-	case "management", "finance":
-		wOps, wMkt, wMgmt = 0.10, 0.10, 0.70
-		recOps, recMkt, recMgmt = 10, 10, 70
+// classifyByCallers maps a direct-caller count to a criticality tier, the
+// review it calls for, and a one-line explanation.
+func classifyByCallers(callers int) (tier, action, impact string) {
+	switch {
+	case callers >= 25:
+		return "HIGH_SEVERE", "HUMAN_FREEZE_DO_NOT_TOUCH",
+			fmt.Sprintf("%d direct callers. A change here reaches a large part of the code; have a person approve automated edits.", callers)
+	case callers >= 5:
+		return "MEDIUM", "HUMAN_TRADE_OFF_REVIEW",
+			fmt.Sprintf("%d direct callers. Review the callers before changing its signature or behaviour.", callers)
 	default:
-		team = "ops"
-	}
-
-	return []LogicDisambiguationGroupDTO{
-		{
-			ConceptID:           "concept-loss-ratio",
-			ConceptName:         "Loss Ratio Calculation (Undocumented Multi-Team Formula Drift)",
-			ActiveTeamContext:   strings.ToUpper(team) + " TEAM CONTEXT",
-			ProblemStatement:    "No formal documentation existed for Loss Ratio. Garuda discovered 3 different formulas across Ops, Marketing, and Management packages. Rather than letting AI guess, Garuda calculates team weights (0.0–1.0), severity tiers, and exact blast radius so the human developer can make an informed decision.",
-			LeastHarmVariantID:  "loss_ratio_ops_v1",
-			HumanAdvisoryNotice: "HUMAN-IN-THE-LOOP MANDATE: Garuda never auto-overwrites competing business logic. Based on your active team (" + strings.ToUpper(team) + "), Garuda assigns weight " + fmt.Sprintf("%.1f", wOps) + " to Ops, " + fmt.Sprintf("%.1f", wMkt) + " to Marketing, and " + fmt.Sprintf("%.1f", wMgmt) + " to Management, and highlights that `ops.CalculateLossRatio` causes the least architectural harm (LOW severity).",
-			Variants: []LogicVariantOptionDTO{
-				{
-					VariantID:            "loss_ratio_ops_v1",
-					TeamScope:            "ops",
-					TeamDisplayName:      "Ops Team (Claims & Underwriting Operations)",
-					SymbolName:           "ops.CalculateLossRatio",
-					FilePath:             "internal/ops/loss_ratio.go:42",
-					FormulaExpression:    "(Incurred_Claims_Paid + Loss_Adjustment_Expense) / Earned_Premium",
-					CalculatedWeight:     wOps,
-					RecommendedChangePct: recOps,
-					SeverityTier:         "LOW",
-					BlastRadiusCallers:   6,
-					BlastRadiusSurfaces:  []string{"Internal Ops Claims Queue", "Underwriting Daily Digest Widget (UI Box Alignment)"},
-					HumanImpactSummary:   "LOW SEVERITY (LEAST ARCHITECTURAL HARM): Isolated to internal Ops Claims Queue and UI summary box. Modifying or standardizing on this formula will at worst cause a minor visual box alignment shift in the internal ops widget—zero customer-facing downtime.",
-					ArchitectureHarmRank: 1,
-					HumanDecisionStatus:  "AWAITING_HUMAN_DECISION",
-				},
-				{
-					VariantID:            "loss_ratio_marketing_v2",
-					TeamScope:            "marketing",
-					TeamDisplayName:      "Marketing & Growth Acquisition Team",
-					SymbolName:           "marketing.ComputeCampaignLossRatio",
-					FilePath:             "internal/marketing/campaign_roi.go:88",
-					FormulaExpression:    "(Gross_Claims_Paid - Promotional_Rebates) / (Gross_Written_Premium - CAC_Spend)",
-					CalculatedWeight:     wMkt,
-					RecommendedChangePct: recMkt,
-					SeverityTier:         "MEDIUM",
-					BlastRadiusCallers:   19,
-					BlastRadiusSurfaces:  []string{"Wishlist Promo Eligibility Loader", "Campaign Attribution Banner"},
-					HumanImpactSummary:   "MEDIUM SEVERITY (NON-BLOCKING TRADE-OFF): Connected to Wishlist Promo Loader and attribution banners (19 callers). Changing this formula may cause promotional wishlist badges to occasionally fail to load, but core search and checkout remain online.",
-					ArchitectureHarmRank: 2,
-					HumanDecisionStatus:  "AWAITING_HUMAN_DECISION",
-				},
-				{
-					VariantID:            "loss_ratio_mgmt_core_v3",
-					TeamScope:            "management",
-					TeamDisplayName:      "Management & Core Search/Pricing Router",
-					SymbolName:           "management.EvaluateEnterpriseLossRatioGate",
-					FilePath:             "internal/api/search_pricing_gate.go:194",
-					FormulaExpression:    "(Total_Settled_Claims + IBNR_Reserves - Reinsurance_Recoveries) / Net_Earned_Premium",
-					CalculatedWeight:     wMgmt,
-					RecommendedChangePct: recMgmt,
-					SeverityTier:         "HIGH_SEVERE",
-					BlastRadiusCallers:   142,
-					BlastRadiusSurfaces:  []string{"Core Homepage & Search Redirect Router", "Checkout Dynamic Quote Gate", "Executive Solvency Ledger"},
-					HumanImpactSummary:   "HIGH / SEVERE BLAST RADIUS (DO NOT TOUCH AUTOMATICALLY): Directly wired into the synchronous Search Results Redirect & Checkout Quote Gate (142 callers). An incompatible change here will take down the whole search/redirect flow so users searching for anything cannot be redirected.",
-					ArchitectureHarmRank: 3,
-					HumanDecisionStatus:  "FROZEN_SEVERE_DO_NOT_TOUCH",
-				},
-			},
-		},
+		return "LOW", "ALLOW_WITH_INFO",
+			fmt.Sprintf("%d direct callers. Small reach; normal review is enough.", callers)
 	}
 }
 
-func defaultFinancialAudits() []FinancialAuditDiscrepancyDTO {
-	return []FinancialAuditDiscrepancyDTO{
-		{
-			ID:                  "fin-audit-claims-48cr-vs-4.8cr",
-			MetricName:          "Total Claims Paid Amount (FY26 Audit Reconciliation)",
-			TeamAName:           "Claims Operations & Settlement Team",
-			TeamAValueRaw:       480000000,
-			TeamAValueFormatted: "48.00 Crore INR (₹48,00,00,000)",
-			TeamASourceSymbol:   "ops.AggregateClaimsPaidCrore",
-			TeamAFilePath:       "internal/ops/claims_ledger.go:112",
-			TeamAFormula:        "SUM(settled_claims_inr) / 1e7  [Divides raw INR by 10,000,000 -> 48.0 Crore]",
-			TeamBName:           "Finance & Executive Management Reporting Team",
-			TeamBValueRaw:       48000000,
-			TeamBValueFormatted: "4.80 Crore INR (₹4,80,00,000)",
-			TeamBSourceSymbol:   "finance.ExportExecutiveClaimsSummary",
-			TeamBFilePath:       "internal/finance/executive_report.go:76",
-			TeamBFormula:        "SUM(settled_claims_lakhs) / 1000.0  [Divides Lakhs by 1,000 instead of 100 -> 4.8 Crore (10x Under-Report!)]",
-			VarianceRatio:       10.0,
-			DiscrepancyType:     "10x Decimal / Unit Scale Discrepancy (48 Crore vs 4.8 Crore)",
-			RootCauseASTTrace:   "AST Data-Lineage Trace: `ops.AggregateClaimsPaidCrore` reads `claims_settlement_ledger.amount_inr` and divides by `1e7` (1 Crore = 10^7 INR), yielding **48.00 Crore**. However, `finance.ExportExecutiveClaimsSummary` consumes `ops_monthly_rollup.amount_lakhs` (already in Lakhs = 10^5 INR) and divides by `1000.0` instead of `100.0`, silently shifting the decimal by 10x to **4.80 Crore**.",
-			SeverityTier:        "HIGH_SEVERE",
-			AuditStatus:         "FLAGGED_FOR_HUMAN_AUDIT",
-		},
-		{
-			ID:                  "fin-audit-net-premium-reinsurance",
-			MetricName:          "Net Earned Premium (Q3 Statutory Filing vs BI Dashboard)",
-			TeamAName:           "Actuarial & Statutory Audit Team",
-			TeamAValueRaw:       1250000000,
-			TeamAValueFormatted: "125.00 Crore INR",
-			TeamASourceSymbol:   "actuarial.ComputeStatutoryNetPremium",
-			TeamAFilePath:       "internal/actuarial/premium_audit.go:54",
-			TeamAFormula:        "Gross_Written_Premium - Unearned_Premium_Reserve - Ceded_Reinsurance",
-			TeamBName:           "Growth & Marketing BI Pipeline",
-			TeamBValueRaw:       1425000000,
-			TeamBValueFormatted: "142.50 Crore INR",
-			TeamBSourceSymbol:   "marketing.ReportGrossCollectedPremium",
-			TeamBFilePath:       "internal/marketing/bi_metrics.go:31",
-			TeamBFormula:        "Gross_Written_Premium (Omits 17.50 Crore Ceded Reinsurance & UPR deduction)",
-			VarianceRatio:       1.14,
-			DiscrepancyType:     "17.50 Crore Unreconciled Ceded Reinsurance Omission",
-			RootCauseASTTrace:   "AST Data-Lineage Trace: `marketing.ReportGrossCollectedPremium` queries `policies_written` without joining `reinsurance_cessions` or `unearned_premium_reserve`, overstating Net Earned Premium by **17.50 Crore INR (14.0%)** compared to statutory audit books.",
-			SeverityTier:        "MEDIUM",
-			AuditStatus:         "FLAGGED_FOR_HUMAN_AUDIT",
-		},
+// shortPackageName returns the last element of a package path.
+func shortPackageName(pkgPath string) string {
+	if i := strings.LastIndex(pkgPath, "/"); i >= 0 && i < len(pkgPath)-1 {
+		return pkgPath[i+1:]
 	}
+	return pkgPath
 }
 
-func defaultSynthesizedRulebook(workspaceName string) SynthesizedRulebookDTO {
+// rulebookFromTiers drafts rules from the measured criticality tiers. Only
+// HIGH_SEVERE and MEDIUM entries become rules; nothing is approved until a
+// person approves it.
+func rulebookFromTiers(workspaceName string, tiers []SurfaceCriticalityTierDTO) SynthesizedRulebookDTO {
 	if workspaceName == "" {
 		workspaceName = "default"
 	}
-	rules := []SynthesizedRuleItemDTO{
-		{
-			RuleID:          "SYNTH-CRIT-001",
+	rules := []SynthesizedRuleItemDTO{}
+	for _, t := range tiers {
+		if t.CriticalityTier == "LOW" {
+			continue
+		}
+		statement := fmt.Sprintf("Before changing `%s`, review its %d direct callers.", t.SymbolPattern, t.CallersCount)
+		if t.CriticalityTier == "HIGH_SEVERE" {
+			statement = fmt.Sprintf("Automated edits to `%s` need a named person to approve them: %d other parts of the code call it directly.", t.SymbolPattern, t.CallersCount)
+		}
+		rules = append(rules, SynthesizedRuleItemDTO{
+			RuleID:          fmt.Sprintf("DRAFT-%03d", len(rules)+1),
 			Category:        "CRITICAL_SURFACE",
-			CriticalityTier: "HIGH_SEVERE",
-			InferredFrom:    "AST Fan-In Analysis (142 callers) on internal/api & internal/search",
-			Statement:       "Core surfaces (`Homepage`, `Search Bar`, `Search Results Redirect`, and `Checkout Quote Gate`) are classified as HIGH_SEVERE criticality. Automated agents and refactors MUST NOT touch or alter formulas governing these surfaces without explicit human architect sign-off.",
-			BlastRadiusNote: "Prevents total search-page blackouts where user queries fail to redirect.",
-			HumanApproved:   true,
-		},
-		{
-			RuleID:          "SYNTH-CRIT-002",
-			Category:        "CRITICAL_SURFACE",
-			CriticalityTier: "MEDIUM",
-			InferredFrom:    "AST Call Graph (19 callers) on internal/wishlist & internal/recommendations",
-			Statement:       "Non-blocking secondary surfaces (`Wishlist Loader`, `Promo Badges`, `Recommendations`) are classified as MEDIUM criticality. Controlled architectural trade-offs are permitted after human review of the blast-radius card.",
-			BlastRadiusNote: "Isolates occasional non-blocking feature degradation from mission-critical flows.",
-			HumanApproved:   true,
-		},
-		{
-			RuleID:          "SYNTH-CRIT-003",
-			Category:        "CRITICAL_SURFACE",
-			CriticalityTier: "LOW",
-			InferredFrom:    "Leaf UI & Telemetry Formatters (4 callers)",
-			Statement:       "Minor UI box alignment and formatting helpers (`FormatSearchBoxAlignment`, `RenderBadgeChip`) are classified as LOW criticality and may be updated with standard pre-commit checks.",
-			BlastRadiusNote: "Minimal blast radius (visual alignment only).",
-			HumanApproved:   true,
-		},
-		{
-			RuleID:          "SYNTH-LOGIC-004",
-			Category:        "FORMULA_WEIGHT",
-			CriticalityTier: "LOW",
-			InferredFrom:    "Multi-Team AST Formula Clustering (`Loss Ratio` across Ops, Marketing, Management)",
-			Statement:       "When modifying `Loss Ratio` in an Ops workflow, apply 0.70 weight to `ops.CalculateLossRatio` (LOW blast radius) and 0.10 / 0.10 to Marketing and Management variants. Never allow AI to silently overwrite `management.EvaluateEnterpriseLossRatioGate` (HIGH_SEVERE).",
-			BlastRadiusNote: "Requires human decision using Garuda's 0.0–1.0 weight & severity breakdown.",
-			HumanApproved:   true,
-		},
-		{
-			RuleID:          "SYNTH-AUDIT-005",
-			Category:        "FINANCIAL_COMPLIANCE",
-			CriticalityTier: "HIGH_SEVERE",
-			InferredFrom:    "Cross-Package Financial Lineage (`ops.AggregateClaimsPaidCrore` vs `finance.ExportExecutiveClaimsSummary`)",
-			Statement:       "All Crore-denominated financial and claims settlement aggregations MUST normalize raw INR by `1e7` (or Lakhs by `1e2`) via `store.CanonicalCroreAmount` so cross-team reports never diverge (e.g., 48 Crore vs 4.8 Crore).",
-			BlastRadiusNote: "Eliminates 10x unit-scaling discrepancies prior to statutory financial audits.",
-			HumanApproved:   true,
-		},
-		{
-			RuleID:          "SYNTH-ARCH-006",
-			Category:        "LAYER_BOUNDARY",
-			CriticalityTier: "HIGH_SEVERE",
-			InferredFrom:    "Hexagonal Store Boundary (`internal/api` -> `internal/store` -> `database/sql`)",
-			Statement:       "API and handler packages (`internal/api`, `internal/refund`) MUST NOT import `database/sql` or call `DirectBankAPI` directly; all persistence and idempotency checks must route through `internal/store`.",
-			BlastRadiusNote: "Enforced deterministically in 18 ms by Garuda Talon.",
-			HumanApproved:   true,
-		},
+			CriticalityTier: t.CriticalityTier,
+			InferredFrom:    fmt.Sprintf("%d direct callers of %s in the indexed code", t.CallersCount, t.SurfaceName),
+			Statement:       statement,
+			BlastRadiusNote: t.BlastRadiusImpact,
+			HumanApproved:   false,
+		})
 	}
 
+	summary := "Drafted from the most depended-on code in this workspace. Edit it, then approve it to make it your base rulebook."
+	if len(rules) == 0 {
+		summary = "No code in this workspace has enough callers to suggest a rule yet. Rules from your design docs appear after you ingest them."
+	}
 	md := buildRulebookMarkdown(workspaceName, "DRAFT_AWAITING_HUMAN_APPROVAL", rules)
 	sum := sha256.Sum256([]byte(md))
-
 	return SynthesizedRulebookDTO{
-		ID:              "rulebook-auto-" + workspaceName,
+		ID:              "rulebook-draft-" + workspaceName,
 		Workspace:       workspaceName,
-		VersionTag:      "v1.9.0-auto-draft",
+		VersionTag:      "draft",
 		Status:          "DRAFT_AWAITING_HUMAN_APPROVAL",
-		Title:           "Garuda Auto-Synthesized Base Architecture, Criticality & Data Logic Audit Rulebook",
-		Summary:         "Automatically structured from unorganized repository AST connections, competing multi-team formulas, surface criticality tiers, and financial data lineage. Review, edit if needed, and click Approve to lock as your workspace Base Rulebook.",
+		Title:           "Base rulebook (draft)",
+		Summary:         summary,
 		MarkdownContent: md,
 		Rules:           rules,
 		MerkleHash:      hex.EncodeToString(sum[:]),
@@ -404,147 +257,31 @@ func defaultSynthesizedRulebook(workspaceName string) SynthesizedRulebookDTO {
 
 func buildRulebookMarkdown(workspaceName, status string, rules []SynthesizedRuleItemDTO) string {
 	var b strings.Builder
-	b.WriteString("# GARUDA AUTO-SYNTHESIZED BASE RULEBOOK\n\n")
+	b.WriteString("# Base rulebook\n\n")
 	b.WriteString(fmt.Sprintf("- **Workspace**: `%s`\n", workspaceName))
-	b.WriteString(fmt.Sprintf("- **Governance Status**: `%s`\n", status))
-	b.WriteString("- **Authority**: Human-in-the-Loop Approved (AI Synthesized Grunt Work, Human Final Call)\n\n")
-	b.WriteString("## 1. Surface Criticality Tiers & Blast Radius Policy\n")
-	b.WriteString("- **`[HIGH_SEVERE]` Core Surfaces (Homepage, Search Bar, Search Results Redirect, Claims Ledger)**: Mission-critical. Avoid any automated changes that could break redirection or settlement.\n")
-	b.WriteString("- **`[MEDIUM]` Non-Blocking Surfaces (Wishlist Loader, Promo Attribution)**: Important but non-blocking; human trade-offs permitted based on architectural goals.\n")
-	b.WriteString("- **`[LOW]` Minor UI & Formatting Surfaces (Search Box UI Alignment, Badges)**: Minimal blast radius; safe for standard iteration.\n\n")
-	b.WriteString("## 2. Discovered & Structured Repository Rules\n\n")
+	b.WriteString(fmt.Sprintf("- **Status**: `%s`\n", status))
+	b.WriteString("- Drafted by Garuda from the indexed code. Nothing here applies until a person approves it.\n\n")
+	if len(rules) == 0 {
+		b.WriteString("No rules drafted yet.\n")
+		return b.String()
+	}
+	b.WriteString("## Rules\n\n")
 	for _, r := range rules {
 		app := "PENDING_HUMAN_REVIEW"
 		if r.HumanApproved {
 			app = "APPROVED"
 		}
 		b.WriteString(fmt.Sprintf("### `%s` — [%s] (%s · %s)\n", r.RuleID, r.CriticalityTier, r.Category, app))
-		b.WriteString(fmt.Sprintf("- **Inferred From**: %s\n", r.InferredFrom))
+		b.WriteString(fmt.Sprintf("- **Based on**: %s\n", r.InferredFrom))
 		b.WriteString(fmt.Sprintf("- **Rule**: %s\n", r.Statement))
-		b.WriteString(fmt.Sprintf("- **Blast Radius Context**: %s\n\n", r.BlastRadiusNote))
+		b.WriteString(fmt.Sprintf("- **Why**: %s\n\n", r.BlastRadiusNote))
 	}
 	return b.String()
 }
 
-// buildHumanDecisionHubPayload assembles the complete v1.9.0 payload.
-func (s *Server) buildHumanDecisionHubPayload(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, workspaceName, activeTeam string) HumanDecisionHubResponse {
-	if workspaceName == "" {
-		workspaceName = "default"
-	}
-	if activeTeam == "" {
-		activeTeam = "ops"
-	}
-
-	hasCode, _ := workspaceHasIndexedCode(ctx, pgStore, tenantID, workspaceID)
-	if !hasCode {
-		emptyMd := "# No Repositories Indexed Yet\n\nIndex a repository in workspace `" + workspaceName + "` (via `+ Index Repo URL` or `garuda analyze`) to synthesize architectural rules, surface criticality tiers, and multi-team formula weights.\n"
-		return HumanDecisionHubResponse{
-			Workspace:           workspaceName,
-			ActiveTeamRole:      strings.ToLower(activeTeam),
-			GovernancePrinciple: "HUMAN-IN-THE-LOOP BY DESIGN: Index a repository in this workspace to evaluate blast radius, criticality tiers, and formula weights.",
-			CriticalityTiers:    []SurfaceCriticalityTierDTO{},
-			LogicGroups:         []LogicDisambiguationGroupDTO{},
-			FinancialAudits:     []FinancialAuditDiscrepancyDTO{},
-			SynthesizedRulebook: SynthesizedRulebookDTO{
-				ID:              "rulebook-empty-" + workspaceName,
-				Workspace:       workspaceName,
-				VersionTag:      "unindexed",
-				Status:          "AWAITING_REPO_INDEX",
-				Title:           "Workspace Rulebook (No Repositories Indexed Yet)",
-				Summary:         "Index a repository in this workspace to auto-synthesize your Base Rulebook.",
-				MarkdownContent: emptyMd,
-				Rules:           []SynthesizedRuleItemDTO{},
-				UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
-			},
-			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
-		}
-	}
-
-	tiers := defaultCriticalityTiers()
-	logicGroups := computeLogicGroupsForTeam(activeTeam)
-	audits := defaultFinancialAudits()
-	rulebook := defaultSynthesizedRulebook(workspaceName)
-
-	// Dynamically enrich from live PostgreSQL workspace AST graph & persisted human audit records
-	if pgStore != nil && pgStore.Pool() != nil && workspaceID != uuid.Nil {
-		rows, err := pgStore.Pool().Query(ctx, `
-			SELECT COALESCE(e.package_path, 'pkg'), e.name, e.kind,
-			       COUNT(DISTINCT c.from_entity_id)::int AS callers_count
-			  FROM entities e
-			  LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
-			 WHERE e.workspace_id = $1
-			   AND e.kind NOT IN ('external', 'package', 'file')
-			 GROUP BY e.id, e.package_path, e.name, e.kind
-			 ORDER BY callers_count DESC, e.name ASC
-			 LIMIT 4
-		`, workspaceID)
-		if err == nil {
-			now := time.Now().UTC().Format(time.RFC3339)
-			for rows.Next() {
-				var pkgPath, symName, kind string
-				var callers int
-				if rows.Scan(&pkgPath, &symName, &kind, &callers) == nil {
-					tier := "LOW"
-					action := "ALLOW_WITH_INFO"
-					impact := fmt.Sprintf("Live indexed workspace symbol (%d callers in %s). Low blast radius.", callers, workspaceName)
-					if callers >= 25 {
-						tier = "HIGH_SEVERE"
-						action = "HUMAN_FREEZE_DO_NOT_TOUCH"
-						impact = fmt.Sprintf("SEVERE BLAST RADIUS: Live high-fan-in workspace hub (%d callers in %s). Freeze against unreviewed AI edits.", callers, workspaceName)
-					} else if callers >= 5 {
-						tier = "MEDIUM"
-						action = "HUMAN_TRADE_OFF_REVIEW"
-						impact = fmt.Sprintf("MEDIUM BLAST RADIUS: Live workspace component (%d callers in %s). Requires human trade-off review.", callers, workspaceName)
-					}
-					tiers = append(tiers, SurfaceCriticalityTierDTO{
-						ID:                fmt.Sprintf("tier-live-%s-%s", pkgPath, symName),
-						SurfaceName:       fmt.Sprintf("Live Workspace Hub: %s.%s (%s)", pkgPath, symName, kind),
-						PackagePattern:    pkgPath,
-						SymbolPattern:     symName,
-						CriticalityTier:   tier,
-						BlastRadiusImpact: impact,
-						HumanPolicyAction: action,
-						CallersCount:      callers,
-						DefinedBy:         "Garuda Live AST Classifier",
-						UpdatedAt:         now,
-					})
-				}
-			}
-			rows.Close()
-		}
-
-		// Sync any persisted human decisions from logic_variants_registry
-		lRows, lErr := pgStore.Pool().Query(ctx, `
-			SELECT variant_id, human_decision_status, COALESCE(approved_by, '')
-			  FROM logic_variants_registry
-			 WHERE workspace_id = $1
-		`, workspaceID)
-		if lErr == nil {
-			decMap := make(map[string]string)
-			appMap := make(map[string]string)
-			for lRows.Next() {
-				var vid, st, app string
-				if lRows.Scan(&vid, &st, &app) == nil {
-					decMap[vid] = st
-					appMap[vid] = app
-				}
-			}
-			lRows.Close()
-			for gIdx := range logicGroups {
-				for vIdx := range logicGroups[gIdx].Variants {
-					vid := logicGroups[gIdx].Variants[vIdx].VariantID
-					if st, ok := decMap[vid]; ok && st != "" {
-						logicGroups[gIdx].Variants[vIdx].HumanDecisionStatus = st
-					}
-					if app, ok := appMap[vid]; ok && app != "" {
-						logicGroups[gIdx].Variants[vIdx].ApprovedBy = app
-					}
-				}
-			}
-		}
-	}
-
-	// Check if a saved/approved rulebook exists in PostgreSQL workspace_documents or durable tenant storage for (tenantID, workspaceID)
+// applyApprovedRulebook replaces the draft with the approved rulebook, if one
+// has been saved for this workspace.
+func applyApprovedRulebook(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, rulebook *SynthesizedRulebookDTO) {
 	approvedPath := filepath.Join(durableTenantStorageDir(tenantID, workspaceID, "rulebooks"), "APPROVED_BASE_RULEBOOK.md")
 	var dbRulebookContent, dbRulebookHash string
 	if pgStore != nil && pgStore.Pool() != nil && workspaceID != uuid.Nil {
@@ -557,28 +294,70 @@ func (s *Server) buildHumanDecisionHubPayload(ctx context.Context, pgStore *stor
 	}
 	if dbRulebookContent != "" {
 		rulebook.Status = "APPROVED_BASE_RULEBOOK"
-		rulebook.VersionTag = "v1.9.0-approved"
+		rulebook.VersionTag = "approved"
 		rulebook.MarkdownContent = dbRulebookContent
-		rulebook.ApprovedBy = "Primary Stakeholder / Lead Architect"
 		rulebook.MerkleHash = dbRulebookHash
 	} else if data, err := os.ReadFile(approvedPath); err == nil && len(data) > 0 {
 		rulebook.Status = "APPROVED_BASE_RULEBOOK"
-		rulebook.VersionTag = "v1.9.0-approved"
+		rulebook.VersionTag = "approved"
 		rulebook.MarkdownContent = string(data)
-		rulebook.ApprovedBy = "Primary Stakeholder / Lead Architect"
 		sum := sha256.Sum256(data)
 		rulebook.MerkleHash = hex.EncodeToString(sum[:])
 	}
+}
+
+// buildHumanDecisionHubPayload assembles the Data & Logic Audit payload. It
+// reports only what was measured in the indexed code or recorded by a person:
+// competing formulas and cross-team number checks appear once someone runs
+// them (garuda audit logic / garuda audit data-logic, or the MCP tools), never
+// as built-in examples.
+func (s *Server) buildHumanDecisionHubPayload(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, workspaceName, activeTeam string) HumanDecisionHubResponse {
+	if workspaceName == "" {
+		workspaceName = "default"
+	}
+	if activeTeam == "" {
+		activeTeam = "ops"
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	hasCode, _ := workspaceHasIndexedCode(ctx, pgStore, tenantID, workspaceID)
+	if !hasCode {
+		emptyMd := "# No repositories indexed yet\n\nIndex a repository in workspace `" + workspaceName + "` (with **Index Repo URL** or `garuda analyze`) to draft a base rulebook from its code.\n"
+		return HumanDecisionHubResponse{
+			Workspace:           workspaceName,
+			ActiveTeamRole:      strings.ToLower(activeTeam),
+			GovernancePrinciple: "Index a repository in this workspace to see how far changes reach and which code needs a person's review.",
+			CriticalityTiers:    []SurfaceCriticalityTierDTO{},
+			LogicGroups:         []LogicDisambiguationGroupDTO{},
+			FinancialAudits:     []FinancialAuditDiscrepancyDTO{},
+			SynthesizedRulebook: SynthesizedRulebookDTO{
+				ID:              "rulebook-empty-" + workspaceName,
+				Workspace:       workspaceName,
+				VersionTag:      "unindexed",
+				Status:          "AWAITING_REPO_INDEX",
+				Title:           "Base rulebook (no repositories indexed yet)",
+				Summary:         "Index a repository in this workspace to draft a base rulebook.",
+				MarkdownContent: emptyMd,
+				Rules:           []SynthesizedRuleItemDTO{},
+				UpdatedAt:       now,
+			},
+			UpdatedAt: now,
+		}
+	}
+
+	tiers := liveCriticalityTiers(ctx, pgStore, workspaceID)
+	rulebook := rulebookFromTiers(workspaceName, tiers)
+	applyApprovedRulebook(ctx, pgStore, tenantID, workspaceID, &rulebook)
 
 	return HumanDecisionHubResponse{
 		Workspace:           workspaceName,
 		ActiveTeamRole:      strings.ToLower(activeTeam),
-		GovernancePrinciple: "HUMAN-IN-THE-LOOP BY DESIGN: Garuda calculates exact blast radius, criticality tiers (High/Severe, Medium, Low), team weights (0.0–1.0), and financial data discrepancies—giving the human developer all the context to make a logical decision instead of letting AI guess.",
+		GovernancePrinciple: "Garuda shows how far a change reaches and which code is most depended on, so a person makes the call instead of an AI guessing.",
 		CriticalityTiers:    tiers,
-		LogicGroups:         logicGroups,
-		FinancialAudits:     audits,
+		LogicGroups:         []LogicDisambiguationGroupDTO{},
+		FinancialAudits:     []FinancialAuditDiscrepancyDTO{},
 		SynthesizedRulebook: rulebook,
-		UpdatedAt:           time.Now().UTC().Format(time.RFC3339),
+		UpdatedAt:           now,
 	}
 }
 
@@ -685,7 +464,12 @@ func (s *Server) HandleDashboardLogicDecision(w http.ResponseWriter, r *http.Req
 // HandleDashboardCriticalityTiers serves GET & POST /api/v1/dashboard/criticality-tiers
 func (s *Server) HandleDashboardCriticalityTiers(w http.ResponseWriter, r *http.Request) {
 	applySecurityHeaders(w)
-	tiers := defaultCriticalityTiers()
+	tiers := []SurfaceCriticalityTierDTO{}
+	if pgStore, ok := s.store.(*store.PostgresStore); ok && pgStore != nil {
+		if scope, err := workspaceScopeFromRequest(r.Context(), r, pgStore); err == nil {
+			tiers = liveCriticalityTiers(r.Context(), pgStore, scope.WorkspaceID)
+		}
+	}
 
 	if r.Method == http.MethodPost {
 		var incoming SurfaceCriticalityTierDTO
@@ -733,7 +517,7 @@ type FinancialReconcileRequest struct {
 // HandleDashboardFinancialAudit serves GET & POST /api/v1/dashboard/financial-audit
 func (s *Server) HandleDashboardFinancialAudit(w http.ResponseWriter, r *http.Request) {
 	applySecurityHeaders(w)
-	audits := defaultFinancialAudits()
+	audits := []FinancialAuditDiscrepancyDTO{}
 
 	if r.Method == http.MethodPost {
 		if pgStore, ok := s.store.(*store.PostgresStore); ok && pgStore != nil {
@@ -764,23 +548,17 @@ func (s *Server) HandleDashboardFinancialAudit(w http.ResponseWriter, r *http.Re
 					sev = "HIGH_SEVERE"
 				}
 				customAudit := FinancialAuditDiscrepancyDTO{
-					ID:                  fmt.Sprintf("fin-audit-custom-%d", time.Now().Unix()),
+					ID:                  fmt.Sprintf("fin-audit-manual-%d", time.Now().Unix()),
 					MetricName:          req.MetricName,
 					TeamAName:           req.TeamAName,
 					TeamAValueRaw:       req.TeamAValueCr * 1e7,
 					TeamAValueFormatted: fmt.Sprintf("%.2f Crore INR", req.TeamAValueCr),
-					TeamASourceSymbol:   "teamA.AggregateMetricCrore",
-					TeamAFilePath:       "internal/ops/financial_rollup.go:84",
-					TeamAFormula:        "SUM(amount_inr) / 1e7",
 					TeamBName:           req.TeamBName,
 					TeamBValueRaw:       req.TeamBValueCr * 1e7,
 					TeamBValueFormatted: fmt.Sprintf("%.2f Crore INR", req.TeamBValueCr),
-					TeamBSourceSymbol:   "teamB.ExportSummaryCrore",
-					TeamBFilePath:       "internal/finance/reporting_export.go:119",
-					TeamBFormula:        "SUM(amount_lakhs) / 1000.0 (Unit divisor mismatch detected)",
 					VarianceRatio:       ratio,
-					DiscrepancyType:     fmt.Sprintf("%.2fx Cross-Team Business Number Discrepancy (%.2f Cr vs %.2f Cr)", ratio, req.TeamAValueCr, req.TeamBValueCr),
-					RootCauseASTTrace:   fmt.Sprintf("Garuda AST & SQL Lineage Audit: %s reports %.2f Crore while %s reports %.2f Crore (%.2fx variance). Discrepancy traced to inconsistent unit scaling / filter predicates between team aggregation pipelines.", req.TeamAName, req.TeamAValueCr, req.TeamBName, req.TeamBValueCr, ratio),
+					DiscrepancyType:     fmt.Sprintf("%.2fx difference between the two reported numbers", ratio),
+					RootCauseASTTrace:   fmt.Sprintf("Manual check: %s reported %.2f Crore and %s reported %.2f Crore (%.2fx apart). These are the numbers you entered; Garuda has not traced which code produced them. Run `garuda audit data-logic` with the source symbols to trace them.", req.TeamAName, req.TeamAValueCr, req.TeamBName, req.TeamBValueCr, ratio),
 					SeverityTier:        sev,
 					AuditStatus:         "FLAGGED_FOR_HUMAN_AUDIT",
 				}
@@ -820,16 +598,22 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 			wsName = scope.WorkspaceName
 		}
 	}
-	rb := defaultSynthesizedRulebook(wsName)
+	var tiers []SurfaceCriticalityTierDTO
+	if pgStore, ok := s.store.(*store.PostgresStore); ok && pgStore != nil {
+		tiers = liveCriticalityTiers(r.Context(), pgStore, workspaceID)
+	}
+	rb := rulebookFromTiers(wsName, tiers)
 	approvedPath := filepath.Join(durableTenantStorageDir(tenantID, workspaceID, "rulebooks"), "APPROVED_BASE_RULEBOOK.md")
 
 	if r.Method == http.MethodPost {
+		signedInUser := ""
 		if pgStore, ok := s.store.(*store.PostgresStore); ok && pgStore != nil {
 			if scope, err := workspaceScopeFromRequest(r.Context(), r, pgStore); err == nil {
 				if !scope.IsTenantOwner && scope.AccountType == "team_member" {
 					writeJSONError(w, http.StatusForbidden, "Tenant Owner authority required to approve and seal the Base Rulebook", map[string]any{"role": scope.WorkspaceRole})
 					return
 				}
+				signedInUser = strings.TrimSpace(fmt.Sprintf("%s <%s>", scope.UserFullName, scope.UserEmail))
 			}
 		}
 		var req RulebookApprovalRequest
@@ -845,10 +629,10 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 		}
 		approver := strings.TrimSpace(req.ApprovedBy)
 		if approver == "" {
-			approver = "Primary Stakeholder / Staff Architect"
+			approver = signedInUser
 		}
 		rb.Status = "APPROVED_BASE_RULEBOOK"
-		rb.VersionTag = "v1.9.0-approved"
+		rb.VersionTag = "approved"
 		rb.ApprovedBy = approver
 		rb.ApprovedAt = time.Now().UTC().Format(time.RFC3339)
 
@@ -882,9 +666,8 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 
 	if data, err := os.ReadFile(approvedPath); err == nil && len(data) > 0 {
 		rb.Status = "APPROVED_BASE_RULEBOOK"
-		rb.VersionTag = "v1.9.0-approved"
+		rb.VersionTag = "approved"
 		rb.MarkdownContent = string(data)
-		rb.ApprovedBy = "Primary Stakeholder / Staff Architect"
 		sum := sha256.Sum256(data)
 		rb.MerkleHash = hex.EncodeToString(sum[:])
 	}
@@ -1028,16 +811,6 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 			repoSlug = "ingested-repo"
 		}
 
-		// If the user pastes the garuda repo URL and a local checkout already exists at '.', use or clone cleanly
-		localSelf := "."
-		if strings.Contains(strings.ToLower(repoURL), "myshra777-ai/garuda") {
-			if st, err := os.Stat("cmd/garuda"); err == nil && st.IsDir() {
-				if absSelf, aErr := filepath.Abs("."); aErr == nil {
-					localSelf = absSelf
-				}
-			}
-		}
-
 		cloneDest := filepath.Join(reposBaseDir, repoSlug)
 		if _, err := os.Stat(filepath.Join(cloneDest, ".git")); err == nil {
 			pullCmd := exec.CommandContext(ctx, "git", "-C", cloneDest, "pull", "--ff-only")
@@ -1050,12 +823,17 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 			}
 			cloneArgs = append(cloneArgs, repoURL, cloneDest)
 			cloneCmd := exec.CommandContext(ctx, "git", cloneArgs...)
-			if err := cloneCmd.Run(); err == nil {
+			if out, err := cloneCmd.CombinedOutput(); err == nil {
 				targetPath = cloneDest
-			} else if localSelf != "." {
-				targetPath = localSelf
+			} else {
+				writeJSONError(w, http.StatusUnprocessableEntity, "could not clone "+repoURL+": "+lastLines(string(out), 3), nil)
+				return
 			}
 		}
+	}
+	if targetPath == "" {
+		writeJSONError(w, http.StatusUnprocessableEntity, "no folder or repository found at "+repoURL, nil)
+		return
 	}
 
 	// Locate the garuda CLI binary to run deterministic AST indexing & Talon contract compilation
@@ -1068,21 +846,17 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 	}
 
 	analyzeStatus := "indexed"
-	analyzeOutput := ""
-	if targetPath != "" {
-		cmd := exec.CommandContext(ctx, garudaBin, "analyze", targetPath, "--workspace", wsName, "--save")
-		cmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
-		if outBytes, err := cmd.CombinedOutput(); err == nil {
-			analyzeOutput = string(outBytes)
-		} else {
-			analyzeOutput = string(outBytes)
-		}
-		talonCmd := exec.CommandContext(ctx, garudaBin, "talon", "init", targetPath, "--workspace", wsName)
-		talonCmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
-		_ = talonCmd.Run()
-	} else {
-		analyzeStatus = "simulated_offline"
+	cmd := exec.CommandContext(ctx, garudaBin, "analyze", targetPath, "--workspace", wsName, "--save")
+	cmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
+	outBytes, analyzeErr := cmd.CombinedOutput()
+	analyzeOutput := string(outBytes)
+	if analyzeErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, "indexing failed: "+lastLines(analyzeOutput, 3), map[string]any{"cli_output": analyzeOutput})
+		return
 	}
+	talonCmd := exec.CommandContext(ctx, garudaBin, "talon", "init", targetPath, "--workspace", wsName)
+	talonCmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
+	_ = talonCmd.Run()
 
 	var entitiesCount, packagesCount, relsCount, reposCount int
 	if pg, ok := s.store.(*store.PostgresStore); ok && pg != nil && pg.Pool() != nil {
@@ -1110,4 +884,21 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		"cli_output":            analyzeOutput,
 		"indexed_at":            time.Now().UTC().Format(time.RFC3339),
 	})
+}
+
+// lastLines returns the last n non-empty lines of s, for short error messages.
+func lastLines(s string, n int) string {
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
+		if strings.TrimSpace(l) != "" {
+			lines = append(lines, strings.TrimSpace(l))
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	if len(lines) == 0 {
+		return "no output"
+	}
+	return strings.Join(lines, " · ")
 }

@@ -12,7 +12,19 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 ### Changed
 - Dashboard no longer shows invented values when data is missing. A missing ledger anchor shows as "No anchor yet" rather than "#1" or "Genesis verified"; policy and agent counts fall back to 0, not to sample numbers; the documentation graph starts empty instead of showing sample ADRs; Change Review shows no example file, rule or evaluation until you select one.
 
+- Data & Logic Audit no longer shows a built-in insurance example on every repository. Competing formulas appear only after someone asks Garuda to look for one (`garuda audit logic`, `garuda.disambiguate_logic`). **Compare two numbers** replaces the simulated check and reports only the figures entered, without invented source files. Criticality tiers and the base rulebook draft come only from the workspace's most depended-on code; drafted rules name the code and caller count they are based on, and the approver defaults to the signed-in user.
+- Change Review no longer lists Garuda's own types as a repository's dependencies or claims to have matched ADRs that were never ingested. With nothing selected it shows an empty state; the verdict reads **NOT CHECKED** until a policy evaluation exists.
+- Talon shows the last saved diff check (or **NOT CHECKED**) instead of a built-in ALLOW verdict with a fixed 18ms duration. Hooks, the build matrix, **Run diff check** and **Install hooks** use the workspace's own repository folder rather than the folder the server runs in, and return an error with the command to run when that folder is not on this machine. Risk scores use only measured callers; rule names are no longer guessed from package names. The example BLOCK and drift results are labelled as examples.
+- An empty workspace no longer shows ALLOW, "SYNCED", "Clean", "Live" or "RFC 6962 Ledger Verified". The policies API returns `NOT CHECKED` when no evaluation is recorded, and a ledger root is reported as anchored, not verified.
+- The dashboard shows the running version instead of a hard-coded v1.9.9.
+- Indexing a repository from the dashboard: the dialog no longer pre-fills Garuda's own repository or offers the developer's local folders as presets, shows elapsed time instead of a timed fake percentage, and reports clone and indexing errors instead of showing success.
+- Search suggestions are the workspace's own most depended-on code, not Garuda's function names.
+- The dashboard never shows a document, rulebook approval or hook install as done unless the server saved it.
+- Wording: plainer page headings, Ctrl K instead of ⌘K on Windows and Linux, and a top bar that keeps its buttons on one line at narrow widths.
+
 ### Fixed
+- Re-running `./setup.sh`, or analysing a fresh clone of a module that was indexed before, failed with `duplicate key value violates unique constraint "uq_repositories_workspace_module"`. The existing repository record is now updated instead.
+- `./setup.sh` suggested `GARUDA_PORT=8081` even when 8081 was the port in use. It now names the program holding the port and suggests one that is free. `garuda doctor` and `garuda daemon` print the dashboard's real address instead of `localhost:8080`.
 - `impacted_entities` in `garuda check --json` often had an empty `file` for the affected callers. The impact index did not load the caller's file path, and an entity's details came from whichever database row was read last, so a path set by one edge could be wiped by another. Callers now carry their file path, details from different edges are merged instead of overwritten, and a missing file path in the database no longer risks a scan error.
 
 ## [v1.9.13] - 2026-11-28 — Never apply a repository's own migrations to Garuda's database
