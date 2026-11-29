@@ -821,7 +821,9 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					// gRPC stream wrapper "implemented" a Pebble reader. Count
 					// only methods the type declares itself.
 					implements = declaresAllMethods(namedType, iface)
-					method = "DECLARED_METHODS"
+					// A name match on declared methods, not a type check:
+					// HEURISTIC is the honest (and schema-allowed) label.
+					method = "HEURISTIC"
 					confidence = 0.9
 				} else {
 					implements = types.Implements(namedType, iface) || types.Implements(types.NewPointer(namedType), iface)
