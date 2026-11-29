@@ -53,6 +53,13 @@ var adrDirNames = map[string]bool{
 
 var adrFileName = regexp.MustCompile(`(?i)^(adr[-_ ]?)?\d{3,5}[-_].+\.md$`)
 
+// datedFileName is a file named by date (2025-06-26-...): release notes,
+// migration guides and blog posts, not numbered decision records.
+var datedFileName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
+
+// notDecisionDirs hold numbered or dated documents that are not decisions.
+var notDecisionDirs = []string{"migration", "changelog", "release", "blog", "news", "upgrade"}
+
 // discoverRepoRuleDocs lists the rules documents in a repository, in a
 // stable order, without reading their contents. Templates, READMEs inside
 // decision folders, and anything under vendored, generated, example or
@@ -91,7 +98,8 @@ func discoverRepoRuleDocs(root string) []repoRuleDoc {
 			docType = "AGENT_RULES"
 		case strings.HasSuffix(lowerName, ".md") && lowerName != "readme.md" && inADRDir(rel):
 			docType = "ADR"
-		case adrFileName.MatchString(d.Name()) && strings.Contains(strings.ToLower(rel), "docs/"):
+		case adrFileName.MatchString(d.Name()) && !datedFileName.MatchString(d.Name()) &&
+			strings.Contains(strings.ToLower(rel), "docs/") && !inNonDecisionDir(rel):
 			docType = "ADR"
 		}
 		if docType == "" {
@@ -119,6 +127,16 @@ func discoverRepoRuleDocs(root string) []repoRuleDoc {
 		out = out[:maxAutoDocs]
 	}
 	return out
+}
+
+func inNonDecisionDir(rel string) bool {
+	lower := strings.ToLower(rel)
+	for _, d := range notDecisionDirs {
+		if strings.Contains(lower, d) {
+			return true
+		}
+	}
+	return false
 }
 
 func inADRDir(rel string) bool {

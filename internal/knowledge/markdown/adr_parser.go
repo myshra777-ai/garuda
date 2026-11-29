@@ -205,11 +205,16 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 		}
 		symbols := codeIdentifiers(sentence)
 
-		// "`A` must call `B`": only with a calling verb between the names.
+		// "`A` must call `B`": only with the modal and a calling verb between
+		// the names. A modal elsewhere in the sentence is not about A and B:
+		// "the spec uses `unknown`, never `any`" is not "`any` must not call
+		// `unknown`".
 		if len(symbols) >= 2 {
 			if pred, ok := callPredicateBetween(sentence, symbols[0], symbols[1]); ok {
-				add(symbols[0].name, modality, pred, symbols[1].name,
-					knowledge.ProvenanceExtracted, 0.95, sentence)
+				if between := detectModality(sentence[symbols[0].end:symbols[1].pos]); between != "" {
+					add(symbols[0].name, between, pred, symbols[1].name,
+						knowledge.ProvenanceExtracted, 0.95, sentence)
+				}
 			}
 			continue
 		}

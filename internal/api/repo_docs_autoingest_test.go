@@ -45,6 +45,9 @@ func TestDiscoverRepoRuleDocs(t *testing.T) {
 		"internal/testdata/AGENTS.md",
 		"docs/guide.md",
 		"0004-not-in-docs.md",
+		"docs/migration-guides/2025-06-26-subscription-alignment.md",
+		"docs/2026-01-01-release.md",
+		"docs/upgrades/0007-upgrade-to-v2.md",
 	} {
 		writeDoc(t, root, rel, body)
 	}

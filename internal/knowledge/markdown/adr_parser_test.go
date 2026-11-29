@@ -366,3 +366,35 @@ func TestParseADR_AbbreviationDoesNotSplitRule(t *testing.T) {
 		t.Fatalf("expected MUST_NOT rules for post_save and pre_delete, got %+v", claims)
 	}
 }
+
+// A modal outside the span between two code names does not make a rule
+// about them. Seen in openmeterio/openmeter api/spec/AGENTS.md: "the AIP
+// spec uses `unknown`, never `any`" became "`any` MUST_NOT CALLS `unknown`".
+func TestParseADR_ModalMustSitBetweenNames(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "AGENTS.md")
+	body := "# Spec\n\n" +
+		"The check is vacuous when either side is `any` (the AIP spec uses `unknown`, never `any`, so no field hits it).\n\n" +
+		"- `CheckoutHandler` must not call `BankClient` directly.\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, uuid.New(), "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range claims {
+		if c.Subject == "any" || c.Object == "unknown" {
+			t.Errorf("descriptive sentence became a rule: %s %s %s %s", c.Subject, c.Modality, c.Predicate, c.Object)
+		}
+	}
+	found := false
+	for _, c := range claims {
+		if c.Subject == "CheckoutHandler" && c.Modality == knowledge.ModalityMustNot && c.Object == "BankClient" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("real rule missing; got %+v", claims)
+	}
+}
