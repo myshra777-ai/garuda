@@ -248,10 +248,42 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 	}
 
-	// Pass 1.5: Propagate barrel re-exports (`export * from './repo'`, `export { OrderRepo as Repo } from './repo'`)
+	resolver := newTSResolver(rootPath, moduleByPath, moduleIDs, tsCfg)
+
+	// exportsOf indexes qualifiedIDs by module: module → exported suffix
+	// ("Repo", "Repo.fetch") → entity ID.
+	exportsOf := make(map[string]map[string]string, len(moduleIDs))
+	for filePath, m := range parsedModules {
+		_ = filePath
+		prefix := m.Module + "."
+		exp := make(map[string]string)
+		for _, cls := range m.Classes {
+			exp[cls.Name] = qualifiedIDs[prefix+cls.Name]
+			for _, mth := range cls.Methods {
+				exp[cls.Name+"."+mth.Name] = qualifiedIDs[prefix+cls.Name+"."+mth.Name]
+			}
+		}
+		for _, iface := range m.Interfaces {
+			exp[iface.Name] = qualifiedIDs[prefix+iface.Name]
+		}
+		for _, fn := range m.Functions {
+			exp[fn.Name] = qualifiedIDs[prefix+fn.Name]
+		}
+		exportsOf[m.Module] = exp
+	}
+
+	// Pass 1.5: Propagate barrel re-exports (`export * from './repo'`,
+	// `export { OrderRepo as Repo } from './repo'`), repeating until nothing
+	// changes so a barrel of barrels (a package index re-exporting folder
+	// indexes) exposes everything beneath it.
+	type reExportEdge struct {
+		module, target string
+		exp            Import
+	}
+	var reEdges []reExportEdge
 	for filePath, m := range parsedModules {
 		for _, reExp := range m.ReExports {
-			targetMod := resolveTSImportTarget(rootPath, filepath.Dir(filePath), reExp.Source, moduleByPath, moduleIDs, tsCfg)
+			targetMod := resolver.resolve(filepath.Dir(filePath), reExp.Source)
 			if targetMod == "" {
 				continue
 			}
@@ -269,33 +301,53 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 					})
 				}
 			}
-			if reExp.Namespace == "*" {
-				prefix := targetMod + "."
-				for k, id := range qualifiedIDs {
-					if strings.HasPrefix(k, prefix) {
-						suffix := strings.TrimPrefix(k, prefix)
-						dstKey := m.Module + "." + suffix
-						if _, exists := qualifiedIDs[dstKey]; !exists {
-							qualifiedIDs[dstKey] = id
-						}
+			reEdges = append(reEdges, reExportEdge{module: m.Module, target: targetMod, exp: reExp})
+		}
+	}
+	for pass := 0; pass < 8; pass++ {
+		changed := false
+		for _, e := range reEdges {
+			dst := exportsOf[e.module]
+			if dst == nil {
+				dst = make(map[string]string)
+				exportsOf[e.module] = dst
+			}
+			src := exportsOf[e.target]
+			if e.exp.Namespace == "*" {
+				for suffix, id := range src {
+					if _, exists := dst[suffix]; !exists && id != "" {
+						dst[suffix] = id
+						qualifiedIDs[e.module+"."+suffix] = id
+						changed = true
 					}
 				}
-			} else {
-				for localAlias, origName := range reExp.NameAliases {
-					srcQ := targetMod + "." + origName
-					dstQ := m.Module + "." + localAlias
-					if id, ok := qualifiedIDs[srcQ]; ok {
-						qualifiedIDs[dstQ] = id
-						prefix := srcQ + "."
-						for k, mID := range qualifiedIDs {
-							if strings.HasPrefix(k, prefix) {
-								mSuffix := strings.TrimPrefix(k, prefix)
-								qualifiedIDs[dstQ+"."+mSuffix] = mID
-							}
+				continue
+			}
+			for localAlias, origName := range e.exp.NameAliases {
+				id, ok := src[origName]
+				if !ok || id == "" {
+					continue
+				}
+				if _, exists := dst[localAlias]; !exists {
+					dst[localAlias] = id
+					qualifiedIDs[e.module+"."+localAlias] = id
+					changed = true
+				}
+				prefix := origName + "."
+				for suffix, mID := range src {
+					if strings.HasPrefix(suffix, prefix) {
+						k := localAlias + "." + strings.TrimPrefix(suffix, prefix)
+						if _, exists := dst[k]; !exists {
+							dst[k] = mID
+							qualifiedIDs[e.module+"."+k] = mID
+							changed = true
 						}
 					}
 				}
 			}
+		}
+		if !changed {
+			break
 		}
 	}
 
@@ -308,7 +360,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		importedSymbols := make(map[string]string)    // localAlias → targetModule + "." + exportedName
 
 		for _, imp := range m.Imports {
-			targetModule := resolveTSImportTarget(rootPath, filepath.Dir(filePath), imp.Source, moduleByPath, moduleIDs, tsCfg)
+			targetModule := resolver.resolve(filepath.Dir(filePath), imp.Source)
 
 			if targetModule != "" {
 				if targetID, ok := moduleIDs[targetModule]; ok {
@@ -616,6 +668,70 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 				return tid, 0.95, "AST_EXACT"
 			}
 			return "", 0, ""
+		}
+
+		// REFERENCES: a function's declared parameter and return types, and
+		// a class's or interface's property types, are uses of those types.
+		// Without them a request type such as medusa's SelectParams counted
+		// only the interfaces that extend it.
+		resolveTypeRef := func(t string) string {
+			t = strings.TrimSpace(t)
+			if t == "" {
+				return ""
+			}
+			if dot := strings.IndexByte(t, '.'); dot > 0 {
+				if targetMod, ok := importedNamespaces[t[:dot]]; ok {
+					return qualifiedIDs[targetMod+"."+t[dot+1:]]
+				}
+				return ""
+			}
+			if qSym, ok := importedSymbols[t]; ok {
+				return qualifiedIDs[qSym]
+			}
+			return qualifiedIDs[moduleName+"."+t]
+		}
+		emitTypeRefs := func(fromID string, types []string, line int) {
+			if fromID == "" {
+				return
+			}
+			seen := map[string]bool{}
+			for _, t := range types {
+				tid := resolveTypeRef(t)
+				if tid == "" || tid == fromID || seen[tid] {
+					continue
+				}
+				seen[tid] = true
+				result.Relationships = append(result.Relationships, RelationRecord{
+					FromID:           fromID,
+					ToID:             tid,
+					ClaimType:        "REFERENCES",
+					Confidence:       0.95,
+					ResolutionStatus: "RESOLVED",
+					ResolutionMethod: "AST_EXACT",
+					FilePath:         filePath,
+					Line:             line,
+				})
+			}
+		}
+		for _, fn := range m.Functions {
+			emitTypeRefs(qualifiedIDs[moduleName+"."+fn.Name], append(append([]string{}, fn.ParamTypes...), fn.ReturnType), fn.LineStart)
+		}
+		for _, cls := range m.Classes {
+			var props []string
+			for _, p := range cls.Properties {
+				props = append(props, p.Type)
+			}
+			emitTypeRefs(qualifiedIDs[moduleName+"."+cls.Name], props, cls.LineStart)
+			for _, mth := range cls.Methods {
+				emitTypeRefs(qualifiedIDs[moduleName+"."+cls.Name+"."+mth.Name], append(append([]string{}, mth.ParamTypes...), mth.ReturnType), mth.LineStart)
+			}
+		}
+		for _, iface := range m.Interfaces {
+			var props []string
+			for _, p := range iface.Properties {
+				props = append(props, p.Type)
+			}
+			emitTypeRefs(qualifiedIDs[moduleName+"."+iface.Name], props, iface.LineStart)
 		}
 
 		for _, fn := range m.Functions {

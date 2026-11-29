@@ -57,6 +57,7 @@ type Function struct {
 	Calls      []string
 	CallSites  []CallSite
 	LocalTypes map[string]string // variable/param name → class/type name
+	ParamTypes []string          // declared parameter types (core names)
 }
 
 type Property struct {
