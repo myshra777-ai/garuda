@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -165,7 +166,9 @@ func (s *PostgresStore) BuildImpactIndex(ctx context.Context, workspaceID uuid.U
 			c.claim_type, 
 			c.confidence,
 			COALESCE(te.file_path, '') as target_file,
-			te.commit_sha
+			te.commit_sha,
+			COALESCE(c.epistemic_class, ''),
+			COALESCE(c.resolution_method, '')
 		FROM claims c
 		JOIN entities se ON c.from_entity_id = se.id
 		JOIN entities te ON c.to_entity_id = te.id
@@ -192,6 +195,8 @@ func (s *PostgresStore) BuildImpactIndex(ctx context.Context, workspaceID uuid.U
 			confidence       float64
 			filePath         string
 			commitSHA        string
+			claimEpistemic   string
+			resolutionMethod string
 		)
 
 		if err := rows.Scan(
@@ -199,12 +204,12 @@ func (s *PostgresStore) BuildImpactIndex(ctx context.Context, workspaceID uuid.U
 			&tgtID, &tgtName, &tgtKind, &tgtPkg, &tgtRepo,
 			&claimType, &confidence,
 			&filePath, &commitSHA,
+			&claimEpistemic, &resolutionMethod,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan claim row: %w", err)
 		}
 
-		// Default epistemic class to "OBSERVATION" since the column doesn't exist
-		epistemicClass := "OBSERVATION"
+		epistemicClass := EdgeEpistemicClass(claimEpistemic, resolutionMethod)
 
 		// Build evidence from entity data
 		evidence := Evidence{
@@ -248,4 +253,21 @@ func (s *PostgresStore) BuildImpactIndex(ctx context.Context, workspaceID uuid.U
 	}
 
 	return idx, nil
+}
+
+// EdgeEpistemicClass says whether an edge was observed or inferred.
+// Edges resolved by name-matching heuristics (HEURISTIC) or derived from
+// other edges (GRAPH_DERIVED), or stored with an inferred epistemic class,
+// are INFERENCE; edges the compiler, type checker or import resolution
+// established are OBSERVATION. Blast-radius queries with IncludeInferred
+// off follow observed edges only.
+func EdgeEpistemicClass(epistemicClass, resolutionMethod string) string {
+	switch strings.ToUpper(strings.TrimSpace(resolutionMethod)) {
+	case "HEURISTIC", "GRAPH_DERIVED":
+		return "INFERENCE"
+	}
+	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(epistemicClass)), "INFER") {
+		return "INFERENCE"
+	}
+	return "OBSERVATION"
 }

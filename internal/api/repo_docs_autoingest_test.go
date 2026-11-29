@@ -53,7 +53,7 @@ func TestDiscoverRepoRuleDocs(t *testing.T) {
 	}
 	writeDoc(t, root, "docs/adr/0005-empty.md", "")
 
-	got := discoverRepoRuleDocs(root)
+	got, cov := discoverRepoRuleDocs(root)
 	var paths []string
 	types := map[string]string{}
 	for _, d := range got {
@@ -76,15 +76,45 @@ func TestDiscoverRepoRuleDocs(t *testing.T) {
 	if types["AGENTS.md"] != "AGENT_RULES" || types["docs/adr/0001-use-postgres.md"] != "ADR" {
 		t.Errorf("wrong document types: %v", types)
 	}
+	// The empty decision record is a rules document that was not read, and
+	// the coverage report says so.
+	if cov.Eligible != len(want)+1 || cov.Selected != len(want) || cov.Empty != 1 || cov.Complete {
+		t.Errorf("coverage = %+v, want %d eligible, %d selected, 1 empty, incomplete", cov, len(want)+1, len(want))
+	}
+	if len(cov.Omitted) != 1 || cov.Omitted[0].Path != "docs/adr/0005-empty.md" || cov.Omitted[0].Reason != "empty" {
+		t.Errorf("omitted = %+v", cov.Omitted)
+	}
 }
 
 func TestDiscoverRepoRuleDocs_Cap(t *testing.T) {
+	t.Setenv("GARUDA_MAX_AUTO_DOCS", "5")
 	root := t.TempDir()
-	for i := 0; i < maxAutoDocs+10; i++ {
+	for i := 0; i < 15; i++ {
 		writeDoc(t, root, filepath.ToSlash(filepath.Join("docs", "adr", "0"+itoa3(i)+"-d.md")), "# D\n")
 	}
-	if got := len(discoverRepoRuleDocs(root)); got != maxAutoDocs {
-		t.Fatalf("want at most %d documents, got %d", maxAutoDocs, got)
+	got, cov := discoverRepoRuleDocs(root)
+	if len(got) != 5 {
+		t.Fatalf("want at most 5 documents, got %d", len(got))
+	}
+	// Documents past the limit are reported, never dropped silently.
+	if cov.Eligible != 15 || cov.Selected != 5 || cov.OverLimit != 10 || cov.Limit != 5 || cov.Complete {
+		t.Errorf("coverage = %+v", cov)
+	}
+	if len(cov.Omitted) != 10 || cov.Omitted[0].Reason != "over_limit" {
+		t.Errorf("omitted = %+v", cov.Omitted)
+	}
+}
+
+func TestDiscoverRepoRuleDocs_DefaultLimitAndDepth(t *testing.T) {
+	if got := maxAutoDocs(); got != defaultMaxAutoDocs {
+		t.Fatalf("default limit = %d, want %d", got, defaultMaxAutoDocs)
+	}
+	root := t.TempDir()
+	writeDoc(t, root, "AGENTS.md", "# Root\n")
+	writeDoc(t, root, "a/b/c/d/e/f/g/h/i/AGENTS.md", "# Deep\n")
+	got, cov := discoverRepoRuleDocs(root)
+	if len(got) != 1 || cov.Eligible != 2 || cov.TooDeep != 1 {
+		t.Errorf("got %d documents, coverage %+v; want the deep file counted as too deep", len(got), cov)
 	}
 }
 

@@ -1519,6 +1519,7 @@ function renderDocsGraphAndTables() {
         }
     }
     setText("nav-badge-docsgraph", String(docsArr.length) + " Docs");
+    renderDocCoverage(dg.document_coverage);
 
     var searchVal = ((document.getElementById("docs-filter-search") && document.getElementById("docs-filter-search").value) || "").toLowerCase().trim();
 
@@ -2493,7 +2494,7 @@ function openPreEditBriefDrawer(symbolName) {
     }
 
     setText("drawer-title", "Talon Pre-Edit Briefing: " + h.name);
-    setText("drawer-kind", "GARUDA TALON PRE-FLIGHT · RISK SCORE " + h.risk_score + " (" + h.risk_tier + ")");
+    setText("drawer-kind", "GARUDA TALON PRE-FLIGHT · CENTRALITY " + h.risk_score + " (" + h.risk_tier + ")");
 
     var html = '<div class="detail-section"><div class="detail-section-title">Target Symbol &amp; Blast Radius</div>';
     html += propertyRow("Symbol", h.name);
@@ -5369,4 +5370,32 @@ function copyTenantJoinLink() {
 function copyTenantUUID() {
     var tid = (state.currentUserMe && state.currentUserMe.tenant_id) || (document.getElementById("team-tenant-id-val") && document.getElementById("team-tenant-id-val").textContent) || "";
     copyTextToClipboard(tid, "📋 Copied Tenant UUID to clipboard!");
+}
+
+// renderDocCoverage says how completely the repository's rules documents
+// were read, so a clean result is never mistaken for a complete one.
+function renderDocCoverage(cov) {
+    var el = document.getElementById("dg-stat-coverage");
+    if (!el) return;
+    if (!cov || !cov.eligible) {
+        el.style.display = "none";
+        return;
+    }
+    var left = cov.eligible - (cov.ingested || 0);
+    var text = "Read " + formatNumber(cov.ingested || 0) + " of " + formatNumber(cov.eligible) + " rules documents found in the repository.";
+    if (left > 0) {
+        var parts = [];
+        if (cov.omitted_over_limit) parts.push(formatNumber(cov.omitted_over_limit) + " over the " + formatNumber(cov.limit) + "-document limit");
+        if (cov.omitted_too_large) parts.push(formatNumber(cov.omitted_too_large) + " larger than 256 KB");
+        if (cov.omitted_too_deep) parts.push(formatNumber(cov.omitted_too_deep) + " nested too deep");
+        if (cov.omitted_empty) parts.push(formatNumber(cov.omitted_empty) + " empty");
+        if (cov.omitted_unreadable) parts.push(formatNumber(cov.omitted_unreadable) + " unreadable");
+        text += " Left out: " + parts.join(", ") + ". Rule results do not cover those documents.";
+        var shown = (cov.omitted || []).slice(0, 25).map(function(o) { return o.path + " (" + o.reason.replace(/_/g, " ") + ")"; });
+        el.title = shown.join("\n");
+    } else {
+        el.title = "";
+    }
+    el.textContent = text;
+    el.style.display = "";
 }

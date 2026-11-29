@@ -1021,7 +1021,8 @@
                                 <span><strong class="mono" id="dg-stat-total-comps">0</strong> extracted rules</span> <span>·</span>
                                 <span><strong class="mono" id="dg-stat-code-nodes">0</strong> code symbols (<span id="dg-stat-edges">0</span> edges)</span> <span>·</span>
                                 <span><strong class="mono" id="dg-stat-enforced">0</strong> hold</span> · <span><strong class="mono" id="dg-stat-broken">0</strong> broken</span> <span class="badge-pill info" id="dg-stat-doc-breakdown" style="display:none;">ADRs · Specs · Policies</span>
-                                <span class="badge-pill neutral" id="dg-stat-verdict-badge">—</span> </div></div>
+                                <span class="badge-pill neutral" id="dg-stat-verdict-badge">—</span> </div>
+                                <div class="sub-subtitle" id="dg-stat-coverage" style="display:none; margin-top:6px;"></div></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;"> <button class="btn-secondary" onclick="rescanWorkspaceDocs()">↻ Re-Scan Docs</button>
                             <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest Document / ADR</button> </div></div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;"> <div class="surface-tabs" role="tablist">
@@ -1114,14 +1115,16 @@
                                     <div class="sub-subtitle">Freezes mission-critical surfaces while allowing informed trade-offs on non-blocking features.</div></div> <button class="btn-secondary" onclick="showView('audit')">⚖️ Formula Weights →</button>
                             </div> <div id="criticality-tiers-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px;"></div></div>
                         <div> <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-                                <div class="sub-title">Architectural Risk Hub &amp; Blast-Radius Leaderboard</div> <div class="pill-group" id="risk-tier-filters">
-                                    <button class="filter-pill active" onclick="filterRiskHubs('ALL', this)">All Risk Tiers</button> <button class="filter-pill" onclick="filterRiskHubs('CRITICAL', this)">Critical (80+)</button>
-                                    <button class="filter-pill" onclick="filterRiskHubs('HIGH', this)">High (65–79)</button> <button class="filter-pill" onclick="filterRiskHubs('MEDIUM', this)">Medium (&lt;65)</button>
+                                <div> <div class="sub-title">Dependency Hubs: Centrality &amp; Blast Radius</div>
+                                    <div class="sub-subtitle" id="risk-hub-basis">Centrality ranks symbols in this workspace by direct production callers (relative to its most-used symbol; Critical needs at least 25 callers, High at least 10). Blast radius counts production code reached within 3 steps. Business criticality is set separately, under Surface Criticality above.</div></div>
+                                <div class="pill-group" id="risk-tier-filters">
+                                    <button class="filter-pill active" onclick="filterRiskHubs('ALL', this)">All tiers</button> <button class="filter-pill" onclick="filterRiskHubs('CRITICAL', this)">Critical (90+)</button>
+                                    <button class="filter-pill" onclick="filterRiskHubs('HIGH', this)">High (75–89)</button> <button class="filter-pill" onclick="filterRiskHubs('MEDIUM', this)">Medium (55–74)</button>
                                 </div></div> <div style="overflow-x:auto;">
                                 <table class="audit-table"> <thead>
-                                        <tr> <th>Risk Score &amp; Tier</th>
+                                        <tr> <th>Centrality &amp; Tier</th>
                                             <th>Symbol / Architectural Hub</th> <th>Package &amp; Source File</th>
-                                            <th>Blast Radius (Callers / Transitive)</th> <th>Governing ADRs &amp; Policies</th>
+                                            <th>Direct Callers / Blast Radius</th> <th>Governing ADRs &amp; Policies</th>
                                             <th>Actions</th> </tr>
                                     </thead> <tbody id="talon-risk-hubs-tbody">
                                         <tr><td colspan="6" style="color:var(--muted); padding:16px;">Loading risk hubs…</td></tr> </tbody>
