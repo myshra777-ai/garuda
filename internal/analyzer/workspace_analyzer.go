@@ -285,6 +285,57 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	return result, nil
 }
 
+// signatureUsesPackage reports whether any method of iface takes or returns
+// a named type declared in pkgPath.
+func signatureUsesPackage(iface *types.Interface, pkgPath string) bool {
+	var mentions func(t types.Type, depth int) bool
+	mentions = func(t types.Type, depth int) bool {
+		if t == nil || depth > 4 {
+			return false
+		}
+		switch x := t.(type) {
+		case *types.Named:
+			if x.Obj().Pkg() != nil && x.Obj().Pkg().Path() == pkgPath {
+				return true
+			}
+			if args := x.TypeArgs(); args != nil {
+				for i := 0; i < args.Len(); i++ {
+					if mentions(args.At(i), depth+1) {
+						return true
+					}
+				}
+			}
+		case *types.Alias:
+			return mentions(types.Unalias(x), depth+1)
+		case *types.Pointer:
+			return mentions(x.Elem(), depth+1)
+		case *types.Slice:
+			return mentions(x.Elem(), depth+1)
+		case *types.Array:
+			return mentions(x.Elem(), depth+1)
+		case *types.Map:
+			return mentions(x.Key(), depth+1) || mentions(x.Elem(), depth+1)
+		case *types.Chan:
+			return mentions(x.Elem(), depth+1)
+		case *types.Signature:
+			for _, tup := range []*types.Tuple{x.Params(), x.Results()} {
+				for i := 0; i < tup.Len(); i++ {
+					if mentions(tup.At(i).Type(), depth+1) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	for i := 0; i < iface.NumMethods(); i++ {
+		if mentions(iface.Method(i).Type(), 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // packageImports maps each parsed package to the import paths its files use.
 func packageImports(packageFiles map[string][]*ast.File) map[string]map[string]bool {
 	out := make(map[string]map[string]bool, len(packageFiles))
@@ -676,9 +727,11 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	// Type names this package refers to. A type implements an interface of
 	// another package for the purposes of the graph only when its package
 	// names that interface (`var _ models.Validator = (*X)(nil)`, a field, a
-	// parameter): Go satisfies interfaces structurally, so on openmeter every
-	// type with a Validate() error method "implemented" each of five
-	// one-method Validate interfaces, 330 to 1,236 types apiece.
+	// parameter), or when the interface's methods take or return that
+	// package's own types (Process(tx contracts.Transaction), which nothing
+	// matches by accident). Go satisfies interfaces structurally, so on
+	// openmeter every type with a Validate() error method "implemented" each
+	// of five one-method Validate interfaces, 330 to 1,236 types apiece.
 	usedTypeNames := make(map[*types.TypeName]bool)
 	if info != nil {
 		for _, obj := range info.Uses {
@@ -887,10 +940,11 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 				if ifaceNamed == nil {
 					continue
 				}
-				if target.Package != "" && target.Package != pkgPath && info != nil && !usedTypeNames[ifaceNamed.Obj()] {
+				iface, ok := ifaceNamed.Underlying().(*types.Interface)
+				if ok && target.Package != "" && target.Package != pkgPath && info != nil &&
+					!usedTypeNames[ifaceNamed.Obj()] && !signatureUsesPackage(iface, target.Package) {
 					continue
 				}
-				iface, ok := ifaceNamed.Underlying().(*types.Interface)
 				if !ok {
 					continue
 				}

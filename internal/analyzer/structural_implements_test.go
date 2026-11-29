@@ -70,8 +70,8 @@ func TestTypedImplementsNeedsTheInterfaceNamed(t *testing.T) {
 		}
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.22\n")
-	write("models/models.go", "package models\n\ntype Validator interface{ Validate() error }\n\ntype ID string\n\ntype Local struct{}\n\nfunc (Local) Validate() error { return nil }\n")
-	write("a/a.go", "package a\n\nimport \"example.com/m/models\"\n\ntype Input struct{ ID models.ID }\n\nfunc (Input) Validate() error { return nil }\n")
+	write("models/models.go", "package models\n\ntype Validator interface{ Validate() error }\n\ntype ID string\n\ntype Finder interface{ Find(id ID) error }\n\ntype Local struct{}\n\nfunc (Local) Validate() error { return nil }\n")
+	write("a/a.go", "package a\n\nimport \"example.com/m/models\"\n\ntype Input struct{ ID models.ID }\n\nfunc (Input) Validate() error { return nil }\n\nfunc (Input) Find(id models.ID) error { return nil }\n")
 	write("b/b.go", "package b\n\nimport \"example.com/m/models\"\n\nvar _ models.Validator = Order{}\n\ntype Order struct{}\n\nfunc (Order) Validate() error { return nil }\n")
 
 	ws, err := DiscoverWorkspace(root)
@@ -83,10 +83,17 @@ func TestTypedImplementsNeedsTheInterfaceNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	impl := map[string]bool{}
+	finders := map[string]bool{}
 	for _, r := range res.Relationships {
 		if r.Type == string(RelImplements) && r.To == "example.com/m/models.Validator" {
 			impl[r.From] = true
 		}
+		if r.Type == string(RelImplements) && r.To == "example.com/m/models.Finder" {
+			finders[r.From] = true
+		}
+	}
+	if !finders["example.com/m/a.Input"] {
+		t.Errorf("Find(id models.ID) takes the interface package's own type, so a.Input implements Finder: %v", finders)
 	}
 	if !impl["example.com/m/b.Order"] {
 		t.Errorf("b.Order names models.Validator and implements it: %v", impl)
