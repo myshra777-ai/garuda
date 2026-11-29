@@ -554,7 +554,7 @@ func splitSentences(s string) []string {
 		case '`':
 			inCode = !inCode
 		case '.', ';', '!', '?':
-			if !inCode && (i+1 == len(s) || s[i+1] == ' ') {
+			if !inCode && (i+1 == len(s) || s[i+1] == ' ') && !(s[i] == '.' && endsWithAbbreviation(s[start:i+1])) {
 				if seg := strings.TrimSpace(s[start : i+1]); seg != "" {
 					out = append(out, seg)
 				}
@@ -566,6 +566,23 @@ func splitSentences(s string) []string {
 		out = append(out, seg)
 	}
 	return out
+}
+
+// endsWithAbbreviation reports whether text ends with an abbreviation such
+// as "e.g." whose period does not end the sentence. Splitting there cut
+// "Do not use Django signals (e.g. `post_save`, `pre_delete`)" in two, and
+// neither half was a rule.
+func endsWithAbbreviation(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	last := strings.ToLower(strings.TrimLeft(fields[len(fields)-1], "(["))
+	switch last {
+	case "e.g.", "i.e.", "etc.", "vs.", "cf.", "approx.", "incl.":
+		return true
+	}
+	return false
 }
 
 // codeIdentifiers returns the backticked spans in a sentence that are code

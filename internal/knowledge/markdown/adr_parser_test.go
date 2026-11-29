@@ -343,3 +343,26 @@ func TestCodeIdentifiersSkipsFilesAndSnippets(t *testing.T) {
 		t.Fatalf("want only slog.Default, got %+v", syms)
 	}
 }
+
+// From saleor/saleor AGENTS.md: the "e.g." inside the parentheses used to
+// end the sentence, so the prohibition and its examples were never joined.
+func TestParseADR_AbbreviationDoesNotSplitRule(t *testing.T) {
+	doc := "# Agent guide\n\n## Code style\n\n- Do not use Django signals (e.g. `post_save`, `pre_delete`, `@receiver`). Call the relevant logic explicitly instead.\n"
+	p := filepath.Join(t.TempDir(), "AGENTS.md")
+	if err := os.WriteFile(p, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, testTenant, "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range claims {
+		if c.Modality == knowledge.ModalityMustNot && c.Subject == knowledge.SubjectAnyCode {
+			got[c.Object] = true
+		}
+	}
+	if !got["post_save"] || !got["pre_delete"] {
+		t.Fatalf("expected MUST_NOT rules for post_save and pre_delete, got %+v", claims)
+	}
+}
