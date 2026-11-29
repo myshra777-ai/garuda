@@ -35,7 +35,7 @@ const (
 	DashboardEndpointCount = 20
 
 	// MigrationCount is the canonical count of PostgreSQL migration files in migrations/*.sql.
-	MigrationCount = 95
+	MigrationCount = 96
 
 	// PolicyPredicateCount is the canonical count of graph-native YAML policy predicates.
 	PolicyPredicateCount = 9

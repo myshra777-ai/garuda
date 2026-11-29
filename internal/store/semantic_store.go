@@ -964,15 +964,28 @@ func (s *PostgresStore) PruneStaleGraph(ctx context.Context, workspaceID, repoID
 		return 0, 0, fmt.Errorf("failed to prune stale relationships: %w", err)
 	}
 	claims = tag.RowsAffected()
-	tag, err = s.pool.Exec(ctx, `
-		DELETE FROM entities
-		 WHERE workspace_id = $1
-		   AND repository_id = $2
-		   AND kind <> 'external'
-		   AND analysis_id IS DISTINCT FROM $3
-	`, workspaceID, repoID, analysisID)
-	if err != nil {
-		return claims, 0, fmt.Errorf("failed to prune stale entities: %w", err)
+	// Entities go in small batches: each one deleted is checked against
+	// every table that references it, and a workspace indexed many times
+	// can hold tens of thousands of stale symbols. One statement for all of
+	// them ran past the statement timeout on a long-lived workspace.
+	const batch = 2000
+	for {
+		tag, err = s.pool.Exec(ctx, `
+			DELETE FROM entities
+			 WHERE id IN (
+				SELECT id FROM entities
+				 WHERE workspace_id = $1
+				   AND repository_id = $2
+				   AND kind <> 'external'
+				   AND analysis_id IS DISTINCT FROM $3
+				 LIMIT $4)
+		`, workspaceID, repoID, analysisID, batch)
+		if err != nil {
+			return claims, entities, fmt.Errorf("failed to prune stale entities: %w", err)
+		}
+		entities += tag.RowsAffected()
+		if tag.RowsAffected() < batch {
+			return claims, entities, nil
+		}
 	}
-	return claims, tag.RowsAffected(), nil
 }
