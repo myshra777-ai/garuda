@@ -6,6 +6,8 @@ package store
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,6 +25,17 @@ func NewPostgresStore(connString string) (*PostgresStore, error) {
 		return nil, fmt.Errorf("parse pool config: %w", err)
 	}
 	poolConfig.ConnConfig.Tracer = QueryTracer{}
+	// GARUDA_STATEMENT_TIMEOUT (a Postgres interval such as "120s") bounds
+	// every statement on this pool. The API server sets it by default: a
+	// dashboard query whose browser request was abandoned otherwise keeps
+	// running inside Postgres, and one ran for over nine hours, slowing every
+	// other query on the machine.
+	if t := strings.TrimSpace(os.Getenv("GARUDA_STATEMENT_TIMEOUT")); t != "" {
+		if poolConfig.ConnConfig.RuntimeParams == nil {
+			poolConfig.ConnConfig.RuntimeParams = map[string]string{}
+		}
+		poolConfig.ConnConfig.RuntimeParams["statement_timeout"] = t
+	}
 	pool, err := pgxpool.NewWithConfig(context.Background(), poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create pool: %w", err)

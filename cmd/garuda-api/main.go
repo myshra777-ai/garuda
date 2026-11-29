@@ -28,6 +28,10 @@ func main() {
 	// 0. Automatically load .env configuration
 	config.LoadDotEnv()
 	memlimit.Apply()
+	// Dashboard reads must not outlive their request inside Postgres.
+	if os.Getenv("GARUDA_STATEMENT_TIMEOUT") == "" {
+		_ = os.Setenv("GARUDA_STATEMENT_TIMEOUT", "120s")
+	}
 
 	// 1. Initialize Telemetry
 	telConfig := telemetry.LoadConfigFromEnv()

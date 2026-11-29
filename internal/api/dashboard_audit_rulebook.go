@@ -877,7 +877,15 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 
 	analyzeStatus := "indexed"
 	cmd := exec.CommandContext(ctx, garudaBin, "analyze", targetPath, "--workspace", wsName, "--save")
-	cmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
+	// The indexer writes in long batches; it must not inherit the API
+	// server's per-statement timeout for dashboard reads.
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GARUDA_STATEMENT_TIMEOUT=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "GARUDA_TENANT_ID="+tenantID.String())
 	outBytes, analyzeErr := cmd.CombinedOutput()
 	analyzeOutput := string(outBytes)
 	if analyzeErr != nil {
