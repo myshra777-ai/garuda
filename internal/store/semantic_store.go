@@ -104,9 +104,18 @@ func (s *PostgresStore) findPackageEntityInRepo(ctx context.Context, tenantID, r
 }
 
 func GenerateCanonicalEntityID(tenantID, workspaceID, repoID uuid.UUID, entity *analyzer.Entity) uuid.UUID {
+	// The Go workspace analyzer sets Package (the import path) but not
+	// PackagePath. Without a package in the key, every struct named Store
+	// (or function named New) in the module got the same ID, and the last
+	// one saved took the others' callers and methods: formance ledger's
+	// usagestore.Store showed 80 users, most of them users of dal.Store.
+	pkg := strings.TrimSpace(entity.PackagePath)
+	if pkg == "" {
+		pkg = strings.TrimSpace(entity.Package)
+	}
 	canonicalKey := fmt.Sprintf("%s|%s|%s|%s|%s",
 		strings.TrimSpace(entity.ModulePath),
-		strings.TrimSpace(entity.PackagePath),
+		pkg,
 		strings.TrimSpace(string(entity.Kind)),
 		strings.TrimSpace(entity.ReceiverType),
 		strings.TrimSpace(entity.Name),

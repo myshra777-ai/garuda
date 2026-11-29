@@ -5,6 +5,7 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 ## [Unreleased]
 
 ### Fixed
+- **Go entities with the same name in different packages are no longer merged.** The entity ID ignored the package for Go (the Go analyzer fills `Package`, not `PackagePath`), so every struct named `Store`, or function named `New`, in a module shared one ID, and the last one saved took the others' callers and methods. formance ledger's `usagestore.Store` showed 80 users; it has 8. Re-index Go workspaces.
 - The risk leaderboard's "direct callers" now counts distinct callers, like the criticality cards above it. It counted edges, so the same symbol could read 237 in the leaderboard and 236 on its card.
 - **Constants and variables are no longer recorded as implementing interfaces or defining methods**, and library stubs no longer count as callers. A constant of a named type (`const ActionTypeStartStepRun ActionType = ...`) was treated as a type: hatchet's unexported `enums.validator` interface topped the risk leaderboard with 397 "implementers", of which 330 were constants and 67 were the types themselves.
 - **A method's own type no longer counts as one of its callers, and no longer widens its blast radius.** The type-to-method DEFINES edge was counted by rankings, criticality tiers and blast radius, so every method had one extra "caller", and blast radius walked from a method to its type and on to every user of the type: blnk's `RecordTransaction` showed 60 affected entities within 3 hops, most of them reached only through the `Blnk` type.
