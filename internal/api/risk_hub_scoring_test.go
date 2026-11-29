@@ -34,3 +34,28 @@ func TestScoreRiskHubsSeparatesHubs(t *testing.T) {
 		t.Errorf("unexpected summary %q / radius %d", hubs[0].BlastRadiusSummary, hubs[0].TransitiveRadius)
 	}
 }
+
+// In a small repository the most-used symbol still scores high relative to
+// the rest, but a handful of callers is not CRITICAL or HIGH.
+func TestScoreRiskHubsNeedsAbsoluteCallers(t *testing.T) {
+	hubs := []RiskHubDTO{
+		{Name: "Config", InboundCallers: 8},
+		{Name: "Logger", InboundCallers: 3},
+	}
+	critical, high := scoreRiskHubs(hubs)
+	if critical != 0 || high != 0 {
+		t.Fatalf("small repository: %d critical, %d high; want none (tiers %s, %s)", critical, high, hubs[0].RiskTier, hubs[1].RiskTier)
+	}
+	if hubs[0].RiskTier != "MEDIUM" || hubs[0].RiskScore != 74 {
+		t.Errorf("Config = %d %s, want 74 MEDIUM", hubs[0].RiskScore, hubs[0].RiskTier)
+	}
+
+	mid := []RiskHubDTO{{Name: "Top", InboundCallers: 200}, {Name: "Helper", InboundCallers: 20}}
+	scoreRiskHubs(mid)
+	if mid[0].RiskTier != "CRITICAL" {
+		t.Errorf("200 callers = %s, want CRITICAL", mid[0].RiskTier)
+	}
+	if mid[1].RiskTier == "CRITICAL" {
+		t.Errorf("20 callers must not be CRITICAL, got score %d", mid[1].RiskScore)
+	}
+}

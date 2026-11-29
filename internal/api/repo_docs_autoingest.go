@@ -7,11 +7,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -20,12 +22,65 @@ import (
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
-// Limits for documents taken from a repository when it is added.
+// Limits for documents taken from a repository when it is added. Documents
+// past a limit are counted and reported in docCoverage, never dropped
+// silently. GARUDA_MAX_AUTO_DOCS raises or lowers the document limit.
 const (
-	maxAutoDocs     = 60
-	maxAutoDocBytes = 256 << 10
-	maxAutoDocDepth = 6
+	defaultMaxAutoDocs = 200
+	maxAutoDocBytes    = 256 << 10
+	maxAutoDocDepth    = 8
+	maxOmittedListed   = 25
 )
+
+// maxAutoDocs is the number of documents read from one repository.
+func maxAutoDocs() int {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("GARUDA_MAX_AUTO_DOCS"))); err == nil && v > 0 {
+		return v
+	}
+	return defaultMaxAutoDocs
+}
+
+// docCoverage says how complete Garuda's reading of a repository's rules
+// documents is: how many it found, how many it read, and which it left out
+// and why. A governance result is only as complete as the documents behind
+// it, so this is shown next to the rule results.
+type docCoverage struct {
+	Eligible   int          `json:"eligible"`
+	Selected   int          `json:"selected"`
+	Ingested   int          `json:"ingested"`
+	Limit      int          `json:"limit"`
+	OverLimit  int          `json:"omitted_over_limit"`
+	TooLarge   int          `json:"omitted_too_large"`
+	Empty      int          `json:"omitted_empty"`
+	TooDeep    int          `json:"omitted_too_deep"`
+	Unreadable int          `json:"omitted_unreadable"`
+	Omitted    []omittedDoc `json:"omitted,omitempty"`
+	Complete   bool         `json:"complete"`
+}
+
+// omittedDoc is one rules document Garuda found but did not read.
+type omittedDoc struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"` // over_limit | too_large | empty | too_deep | unreadable
+}
+
+func (c *docCoverage) omit(path, reason string) {
+	switch reason {
+	case "over_limit":
+		c.OverLimit++
+	case "too_large":
+		c.TooLarge++
+	case "empty":
+		c.Empty++
+	case "too_deep":
+		c.TooDeep++
+	case "unreadable":
+		c.Unreadable++
+	}
+	if len(c.Omitted) < maxOmittedListed {
+		c.Omitted = append(c.Omitted, omittedDoc{Path: path, Reason: reason})
+	}
+}
 
 // repoRuleDoc is a rules document found in a repository: an AI agent
 // instruction file (AGENTS.md, CLAUDE.md, .cursorrules, *.mdc, ...) or an
@@ -61,11 +116,15 @@ var datedFileName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 var notDecisionDirs = []string{"migration", "changelog", "release", "blog", "news", "upgrade"}
 
 // discoverRepoRuleDocs lists the rules documents in a repository, in a
-// stable order, without reading their contents. Templates, READMEs inside
-// decision folders, and anything under vendored, generated, example or
-// test-fixture folders are left out.
-func discoverRepoRuleDocs(root string) []repoRuleDoc {
+// stable order, without reading their contents, and reports how many it
+// found and why any were left out. Templates, READMEs inside decision
+// folders, and anything under vendored, generated, example or test-fixture
+// folders are not rules documents and are not counted.
+func discoverRepoRuleDocs(root string) ([]repoRuleDoc, docCoverage) {
 	var out []repoRuleDoc
+	var cov docCoverage
+	limit := maxAutoDocs()
+	cov.Limit = limit
 	root = filepath.Clean(root)
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -80,7 +139,7 @@ func discoverRepoRuleDocs(root string) []repoRuleDoc {
 			if path == root {
 				return nil
 			}
-			if autoDocSkipDirs[strings.ToLower(d.Name())] || strings.Count(rel, "/") >= maxAutoDocDepth {
+			if autoDocSkipDirs[strings.ToLower(d.Name())] {
 				return filepath.SkipDir
 			}
 			return nil
@@ -105,10 +164,20 @@ func discoverRepoRuleDocs(root string) []repoRuleDoc {
 		if docType == "" {
 			return nil
 		}
-		if info, iErr := d.Info(); iErr != nil || info.Size() == 0 || info.Size() > maxAutoDocBytes {
-			return nil
+		cov.Eligible++
+		info, iErr := d.Info()
+		switch {
+		case iErr != nil:
+			cov.omit(rel, "unreadable")
+		case info.Size() == 0:
+			cov.omit(rel, "empty")
+		case info.Size() > maxAutoDocBytes:
+			cov.omit(rel, "too_large")
+		case strings.Count(rel, "/") > maxAutoDocDepth:
+			cov.omit(rel, "too_deep")
+		default:
+			out = append(out, repoRuleDoc{AbsPath: path, RelPath: rel, DocType: docType})
 		}
-		out = append(out, repoRuleDoc{AbsPath: path, RelPath: rel, DocType: docType})
 		return nil
 	})
 	// Agent files first (they are what AI coding tools follow), then ADRs;
@@ -123,10 +192,15 @@ func discoverRepoRuleDocs(root string) []repoRuleDoc {
 		}
 		return out[i].RelPath < out[j].RelPath
 	})
-	if len(out) > maxAutoDocs {
-		out = out[:maxAutoDocs]
+	if len(out) > limit {
+		for _, d := range out[limit:] {
+			cov.omit(d.RelPath, "over_limit")
+		}
+		out = out[:limit]
 	}
-	return out
+	cov.Selected = len(out)
+	cov.Complete = cov.Selected == cov.Eligible
+	return out, cov
 }
 
 func inNonDecisionDir(rel string) bool {
@@ -163,19 +237,26 @@ func docTitle(content, relPath string) string {
 // ingestRepoRuleDocs reads the repository's rules documents into the
 // workspace: each document is recorded, its checkable rules are extracted
 // and saved, and the rules are evaluated against the code graph that was
-// just indexed. It returns how many documents and rules were taken in.
-func ingestRepoRuleDocs(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, workspaceName, root string) (docs, rules int) {
+// just indexed. It returns how many documents and rules were taken in, and
+// the coverage report, which is also saved for the Docs & Rules graph.
+func ingestRepoRuleDocs(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, workspaceName, root string) (docs, rules int, cov docCoverage) {
 	if pgStore == nil || pgStore.Pool() == nil || workspaceID == uuid.Nil {
-		return 0, 0
+		return 0, 0, cov
 	}
-	found := discoverRepoRuleDocs(root)
+	found, cov := discoverRepoRuleDocs(root)
+	defer func() {
+		cov.Ingested = docs
+		cov.Complete = cov.Ingested == cov.Eligible
+		saveDocCoverage(ctx, pgStore, tenantID, workspaceID, cov)
+	}()
 	if len(found) == 0 {
-		return 0, 0
+		return 0, 0, cov
 	}
 	var allClaims []knowledge.ClaimIR
 	for _, doc := range found {
 		data, err := os.ReadFile(doc.AbsPath)
 		if err != nil {
+			cov.omit(doc.RelPath, "unreadable")
 			continue
 		}
 		content := string(data)
@@ -188,6 +269,7 @@ func ingestRepoRuleDocs(ctx context.Context, pgStore *store.PostgresStore, tenan
 			SET title = EXCLUDED.title, doc_type = EXCLUDED.doc_type, content = EXCLUDED.content,
 			    sha256_hash = EXCLUDED.sha256_hash, updated_at = NOW()
 		`, uuid.New(), tenantID, workspaceID, workspaceName, title, doc.DocType, doc.RelPath, content, hex.EncodeToString(sum[:])); err != nil {
+			cov.omit(doc.RelPath, "unreadable")
 			continue
 		}
 		docs++
@@ -213,5 +295,34 @@ func ingestRepoRuleDocs(ctx context.Context, pgStore *store.PostgresStore, tenan
 			_, _, _ = knowledge.NewEvaluator(pgStore.Pool()).EvaluateWorkspace(ctx, tenantID, workspaceID)
 		}
 	}
-	return docs, rules
+	return docs, rules, cov
+}
+
+// saveDocCoverage records the latest coverage report for the workspace.
+func saveDocCoverage(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, cov docCoverage) {
+	data, err := json.Marshal(cov)
+	if err != nil {
+		return
+	}
+	_, _ = pgStore.Pool().Exec(ctx, `
+		INSERT INTO workspace_doc_coverage (workspace_id, tenant_id, coverage, updated_at)
+		VALUES ($1, $2, $3, NOW())
+		ON CONFLICT (workspace_id) DO UPDATE SET coverage = EXCLUDED.coverage, updated_at = NOW()
+	`, workspaceID, tenantID, data)
+}
+
+// loadDocCoverage returns the workspace's latest coverage report, if any.
+func loadDocCoverage(ctx context.Context, pgStore *store.PostgresStore, workspaceID uuid.UUID) *docCoverage {
+	if pgStore == nil || pgStore.Pool() == nil || workspaceID == uuid.Nil {
+		return nil
+	}
+	var data []byte
+	if err := pgStore.Pool().QueryRow(ctx, `SELECT coverage FROM workspace_doc_coverage WHERE workspace_id = $1`, workspaceID).Scan(&data); err != nil {
+		return nil
+	}
+	var cov docCoverage
+	if json.Unmarshal(data, &cov) != nil {
+		return nil
+	}
+	return &cov
 }

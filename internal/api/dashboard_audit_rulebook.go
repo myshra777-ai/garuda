@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/myshra777-ai/garuda/internal/buildinfo"
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
@@ -922,8 +923,9 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 	// decision records) so the Docs & Rules graph and the rule checks are
 	// filled without a separate upload. Read-only: nothing in the clone changes.
 	docsIngested, rulesExtracted := 0, 0
+	var docCov docCoverage
 	if pg, ok := s.store.(*store.PostgresStore); ok {
-		docsIngested, rulesExtracted = ingestRepoRuleDocs(ctx, pg, tenantID, workspaceID, wsName, targetPath)
+		docsIngested, rulesExtracted, docCov = ingestRepoRuleDocs(ctx, pg, tenantID, workspaceID, wsName, targetPath)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -939,6 +941,8 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		"relationships_indexed": relsCount,
 		"documents_ingested":    docsIngested,
 		"rules_extracted":       rulesExtracted,
+		"document_coverage":     docCov,
+		"build":                 buildinfo.Get(),
 		"cli_output":            analyzeOutput,
 		"indexed_at":            time.Now().UTC().Format(time.RFC3339),
 	})

@@ -100,6 +100,9 @@ type DocsGraphResponse struct {
 	Components      []DocComponentDTO `json:"components"`
 	Graph           GraphResponseDTO  `json:"graph"`
 	UpdatedAt       string            `json:"updated_at"`
+	// DocumentCoverage says how many of the repository's rules documents
+	// were found and read, and which were left out and why.
+	DocumentCoverage *docCoverage `json:"document_coverage,omitempty"`
 }
 
 // DocsIngestRequest allows ingesting a file/directory path OR raw markdown/ADR content from the dashboard UI.
@@ -921,7 +924,8 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 			Truncated:  false,
 			TotalNodes: len(nodes),
 		},
-		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
+		DocumentCoverage: loadDocCoverage(ctx, pgStore, workspaceID),
 	}
 }
 
@@ -1719,9 +1723,32 @@ func exactRuleSymbols(ctx context.Context, pgStore *store.PostgresStore, workspa
 		if name == "" || name == "*" {
 			continue
 		}
+		matched := false
 		for _, e := range entities {
 			if e.Name == name || e.Package+"."+e.Name == name {
 				add(e, "GOVERNED_BY")
+				matched = true
+			}
+		}
+		// The preloaded list holds only part of a large workspace; look the
+		// name up directly so a rule links to its symbol however big the
+		// repository is.
+		if !matched && pgStore != nil && pgStore.Pool() != nil {
+			rows, err := pgStore.Pool().Query(ctx, `
+				SELECT id::text, name, kind, COALESCE(package, ''), COALESCE(file_path, ''), is_exported
+				FROM entities
+				WHERE workspace_id = $1 AND kind != 'external'
+				  AND (name = $2 OR COALESCE(package, '') || '.' || name = $2)
+				ORDER BY is_exported DESC, file_path, line_start
+				LIMIT 5`, workspaceID, name)
+			if err == nil {
+				for rows.Next() {
+					var e EntityRecord
+					if rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Package, &e.File, &e.Exported) == nil {
+						add(e, "GOVERNED_BY")
+					}
+				}
+				rows.Close()
 			}
 		}
 	}

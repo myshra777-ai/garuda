@@ -385,3 +385,28 @@ func TestBlastRadius_ConsumerFilePathSurvivesEdgeOrder(t *testing.T) {
 		})
 	}
 }
+
+// IncludeInferred decides whether inferred edges are followed, and a path
+// that crosses an inferred edge is reported as inferred.
+func TestComputeBlastRadius_IncludeInferred(t *testing.T) {
+	idx := newIndex()
+	a, b, c, d := ent("A", "FUNCTION"), ent("B", "FUNCTION"), ent("C", "FUNCTION"), ent("D", "FUNCTION")
+	consumes(idx, b, a, "CALLS", 1.0)                                                  // observed
+	idx.AddEdge(c, a, "CALLS", "INFERENCE", 0.8, store.Evidence{FilePath: c.FilePath}) // inferred
+	consumes(idx, d, c, "CALLS", 1.0)                                                  // observed, behind an inferred edge
+
+	all := affected(t, ComputeBlastRadius(idx, "A", DefaultBlastRadiusConfig()))
+	if len(all) != 3 {
+		t.Fatalf("with inferred edges: got %v, want B, C and D", all)
+	}
+	if all["B"].EpistemicClass != "OBSERVATION" || all["C"].EpistemicClass != "INFERENCE" || all["D"].EpistemicClass != "INFERENCE" {
+		t.Errorf("epistemic classes: B=%s C=%s D=%s", all["B"].EpistemicClass, all["C"].EpistemicClass, all["D"].EpistemicClass)
+	}
+
+	cfg := DefaultBlastRadiusConfig()
+	cfg.IncludeInferred = false
+	observed := affected(t, ComputeBlastRadius(idx, "A", cfg))
+	if len(observed) != 1 || observed["B"].Name != "B" {
+		t.Fatalf("observed edges only: got %v, want just B", observed)
+	}
+}

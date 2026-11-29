@@ -395,6 +395,9 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		// A qualified library function (context.TODO) with no stub, while
 		// other functions of the same package are recorded, has no direct
 		// calls: the indexer records every resolved call into that package.
+		// That is still not proof the rule holds: with no entity for the
+		// target, a reference to it as a value (f := context.TODO) cannot
+		// be recorded either. Report it as unverified, with what was seen.
 		if qualifier != "" {
 			var siblings int
 			_ = e.pool.QueryRow(ctx, `
@@ -403,7 +406,7 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 				  AND et.kind = 'external' AND et.package = $3
 			`, tenantID, workspaceID, qualifier).Scan(&siblings)
 			if siblings > 0 {
-				return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s' directly (calls into package '%s' are recorded; calls through function values are not)", c.Object, qualifier), nil
+				return StatusUnverified, fmt.Sprintf("NO_DIRECT_CALLS_SEEN: no production code calls '%s' directly (calls into package '%s' are recorded), but uses of it as a function value cannot be seen, so the rule is not counted as holding", c.Object, qualifier), nil
 			}
 		}
 		return StatusUnverified, fmt.Sprintf("NOT_IN_CALL_GRAPH: '%s' is not in the indexed call graph (built-ins and calls through interfaces or variables may not be recorded), so this rule could not be checked", c.Object), nil
