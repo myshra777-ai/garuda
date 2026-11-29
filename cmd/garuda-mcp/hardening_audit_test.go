@@ -234,7 +234,15 @@ func TestBug14_SynthesizeRulebookEmptyWorkspaceAndProposedFilename(t *testing.T)
 	if em["status"] != "INSUFFICIENT_DATA" {
 		t.Errorf("expected status='INSUFFICIENT_DATA' on empty workspace, got %v", em["status"])
 	}
-	jsonText := mustJSON(em)
+	// The Merkle hash covers the generation time, so it is random hex and
+	// contains "142" now and then; leave it out of the leak check.
+	checked := make(map[string]interface{}, len(em))
+	for k, v := range em {
+		if k != "merkle_hash" {
+			checked[k] = v
+		}
+	}
+	jsonText := mustJSON(checked)
 	if strings.Contains(jsonText, "ComputeOpsRetention") || strings.Contains(jsonText, "142") {
 		t.Errorf("empty workspace rulebook leaked fixture data: %s", jsonText)
 	}
