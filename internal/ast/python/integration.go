@@ -238,27 +238,63 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		}
 	}
 
-	// Pass 1.5: Propagate __init__.py re-exports (e.g., `from .repo import OrderRepository` in `db/__init__.py`)
-	for _, m := range parsedModules {
-		for _, imp := range m.Imports {
-			targetMod := resolvePythonModuleName(m.Module, imp.Module, moduleIDs)
-			for localAlias, origName := range imp.NameAliases {
-				srcQ := targetMod + "." + origName
-				dstQ := m.Module + "." + localAlias
-				if id, ok := qualifiedIDs[srcQ]; ok {
+	// Pass 1.5: Propagate __init__.py re-exports (e.g., `from .repo import OrderRepository` in `db/__init__.py`).
+	// Modules are visited in a fixed order and the pass repeats until nothing
+	// new is learned, so a chain of re-exports (a/__init__ -> b/__init__ -> c)
+	// resolves the same way on every run. Map iteration order used to decide
+	// which links were found, and the same repository produced a different
+	// call graph each time it was indexed.
+	modulePaths := make([]string, 0, len(parsedModules))
+	for p := range parsedModules {
+		modulePaths = append(modulePaths, p)
+	}
+	sort.Strings(modulePaths)
+	for round := 0; round < 8; round++ {
+		changed := false
+		// A sorted snapshot of the names, to find a class's methods by
+		// prefix without scanning every name for every import. Names
+		// added in this round are seen in the next.
+		names := make([]string, 0, len(qualifiedIDs))
+		for k := range qualifiedIDs {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, p := range modulePaths {
+			m := parsedModules[p]
+			for _, imp := range m.Imports {
+				targetMod := resolvePythonModuleName(m.Module, imp.Module, moduleIDs)
+				aliases := make([]string, 0, len(imp.NameAliases))
+				for a := range imp.NameAliases {
+					aliases = append(aliases, a)
+				}
+				sort.Strings(aliases)
+				for _, localAlias := range aliases {
+					origName := imp.NameAliases[localAlias]
+					srcQ := targetMod + "." + origName
+					dstQ := m.Module + "." + localAlias
+					id, ok := qualifiedIDs[srcQ]
+					if !ok {
+						continue
+					}
 					if _, exists := qualifiedIDs[dstQ]; !exists {
 						qualifiedIDs[dstQ] = id
+						changed = true
 					}
-					// Also copy method IDs for re-exported classes
+					// Also copy method IDs for re-exported classes.
 					prefix := srcQ + "."
-					for k, mID := range qualifiedIDs {
-						if strings.HasPrefix(k, prefix) {
-							mSuffix := strings.TrimPrefix(k, prefix)
-							qualifiedIDs[dstQ+"."+mSuffix] = mID
+					for i := sort.SearchStrings(names, prefix); i < len(names) && strings.HasPrefix(names[i], prefix); i++ {
+						k := names[i]
+						dk := dstQ + "." + strings.TrimPrefix(k, prefix)
+						if _, exists := qualifiedIDs[dk]; !exists {
+							qualifiedIDs[dk] = qualifiedIDs[k]
+							changed = true
 						}
 					}
 				}
 			}
+		}
+		if !changed {
+			break
 		}
 	}
 
@@ -708,12 +744,38 @@ func resolvePythonModuleName(currentModule, rawImport string, moduleIDs map[stri
 	if _, ok := moduleIDs["src."+rawImport]; ok {
 		return "src." + rawImport
 	}
+	// An absolute import that matches no module exactly may name a module
+	// by its tail (a package installed from a subfolder). When several
+	// modules end the same way, pick the one closest to the importing
+	// module, then the shortest, then the first by name: the same answer on
+	// every run, where taking the first map entry picked one at random.
+	best := ""
+	bestShared, bestParts := -1, 0
 	for mod := range moduleIDs {
-		if strings.HasSuffix(mod, "."+rawImport) {
-			return mod
+		if !strings.HasSuffix(mod, "."+rawImport) {
+			continue
+		}
+		shared := sharedPrefixParts(currentModule, mod)
+		parts := strings.Count(mod, ".")
+		if best == "" || shared > bestShared ||
+			(shared == bestShared && (parts < bestParts || (parts == bestParts && mod < best))) {
+			best, bestShared, bestParts = mod, shared, parts
 		}
 	}
+	if best != "" {
+		return best
+	}
 	return rawImport
+}
+
+// sharedPrefixParts counts the leading dotted parts two module names share.
+func sharedPrefixParts(a, b string) int {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	n := 0
+	for n < len(pa) && n < len(pb) && pa[n] == pb[n] {
+		n++
+	}
+	return n
 }
 
 func deriveModuleName(root, filePath string) string {

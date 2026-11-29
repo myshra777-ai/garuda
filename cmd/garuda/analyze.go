@@ -494,6 +494,15 @@ func handleAnalyze(path string) {
 		} else {
 			fmt.Printf("   🧠 Semantic graph saved (%d entities, %d relationships, commit: %s)\n",
 				len(result.Entities), len(result.Relationships), commitSHA[:min(14, len(commitSHA))])
+			// A full analysis is the whole graph of the repository: drop the
+			// edges an earlier analysis saved that this one did not find.
+			if !incrementalFlag {
+				if nc, ne, pErr := st.PruneStaleGraph(persistCtx, workspaceID, repoID, revisionID); pErr != nil {
+					fmt.Fprintf(os.Stderr, "⚠️ Could not remove outdated graph entries: %v\n", pErr)
+				} else if nc > 0 || ne > 0 {
+					fmt.Printf("   🧹 Removed %d relationship(s) and %d symbol(s) the previous analysis saved and this one no longer finds\n", nc, ne)
+				}
+			}
 			_ = st.UpdateRepositorySyncStatus(persistCtx, tenantIDStr, repoID, commitSHA, "synced")
 		}
 	}

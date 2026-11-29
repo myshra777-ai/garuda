@@ -943,3 +943,36 @@ func (s *PostgresStore) FindEntityIDByNameAndPackage(ctx context.Context, worksp
 func externalStubID(tenantID, workspaceID uuid.UUID, qualifiedName string) uuid.UUID {
 	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(tenantID.String()+":"+workspaceID.String()+":stub:"+qualifiedName))
 }
+
+// PruneStaleGraph deletes a repository's code entities and edges that the
+// latest full analysis did not produce. Saving upserts and never removed
+// anything, so a function deleted or moved in the code, or an edge the
+// analyzer stopped finding, stayed in the graph forever and every re-index
+// could only add to it: re-indexing dlt-hub/dlt twice at the same commit
+// grew it from 51,373 to 52,498 edges. Call it after SaveSemanticGraph for
+// a full analysis only; an incremental analysis saves part of the graph.
+// External library stubs are kept: other repositories may point at them.
+// It returns how many edges and entities were removed.
+func (s *PostgresStore) PruneStaleGraph(ctx context.Context, workspaceID, repoID, analysisID uuid.UUID) (claims, entities int64, err error) {
+	tag, err := s.pool.Exec(ctx, `
+		DELETE FROM claims
+		 WHERE workspace_id = $1
+		   AND repository_id = $2
+		   AND snapshot_id IS DISTINCT FROM $3
+	`, workspaceID, repoID, analysisID)
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to prune stale relationships: %w", err)
+	}
+	claims = tag.RowsAffected()
+	tag, err = s.pool.Exec(ctx, `
+		DELETE FROM entities
+		 WHERE workspace_id = $1
+		   AND repository_id = $2
+		   AND kind <> 'external'
+		   AND analysis_id IS DISTINCT FROM $3
+	`, workspaceID, repoID, analysisID)
+	if err != nil {
+		return claims, 0, fmt.Errorf("failed to prune stale entities: %w", err)
+	}
+	return claims, tag.RowsAffected(), nil
+}
