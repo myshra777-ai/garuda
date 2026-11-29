@@ -235,8 +235,9 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	}
 
 	// Pass 2: Extract relationships across all packages now that result.Entities is complete
+	methodKeys := workspaceMethodKeys(result.Entities)
 	for _, cp := range checkedPkgs {
-		pkgRels := extractWorkspaceRelationships(fset, cp.pkgPath, cp.files, cp.pkg, cp.info, result.Entities)
+		pkgRels := extractWorkspaceRelationships(fset, cp.pkgPath, cp.files, cp.pkg, cp.info, result.Entities, methodKeys)
 		result.Relationships = append(result.Relationships, pkgRels...)
 
 		if opts.Cache != nil {
@@ -623,7 +624,7 @@ func extractWorkspaceEntities(fset *token.FileSet, pkgPath string, files []*ast.
 	return entities
 }
 
-func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []*ast.File, pkg *types.Package, info *types.Info, allEntities []Entity) []Relationship {
+func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []*ast.File, pkg *types.Package, info *types.Info, allEntities []Entity, methodKeys map[string]bool) []Relationship {
 	var rels []Relationship
 
 	idx := buildEvidenceIndex(fset, files, info)
@@ -672,7 +673,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					}
 					rels = append(rels, Relationship{
 						From:             currentCaller,
-						To:               fmt.Sprintf("%s.%s", obj.Pkg().Path(), obj.Name()),
+						To:               callTarget(obj, methodKeys),
 						Type:             string(RelCalls),
 						Confidence:       1.0,
 						ResolutionStatus: "RESOLVED",
@@ -754,7 +755,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 				}
 				rels = append(rels, Relationship{
 					From:             fmt.Sprintf("%s.%s", pkgPath, name),
-					To:               fmt.Sprintf("%s.%s", pkgPath, m.Name()),
+					To:               callTarget(m, methodKeys),
 					Type:             string(RelDefines),
 					Confidence:       0.90,
 					ResolutionStatus: "RESOLVED",
@@ -903,7 +904,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 			if !ok || fd.Body == nil {
 				return true
 			}
-			funcName := fd.Name.Name
+			from := declKey(pkgPath, fd)
 			ast.Inspect(fd.Body, func(inner ast.Node) bool {
 				cl, ok := inner.(*ast.CompositeLit)
 				if !ok || cl.Type == nil {
@@ -914,7 +915,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					return true
 				}
 				rels = append(rels, Relationship{
-					From:             fmt.Sprintf("%s.%s", pkgPath, funcName),
+					From:             from,
 					To:               qname,
 					Type:             string(RelReferences),
 					Confidence:       0.90,
@@ -929,6 +930,90 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 		})
 	}
 
+	// ─── 5b. REFERENCES from uses that are not calls ───
+	// A function passed as a value (router.GET("/health", healthCheckHandler)),
+	// a method value (go p.run), a type named in a method signature, a
+	// conversion or a variable declaration, and package-level variables
+	// (var registry = []handler{...}) are uses too. Without them such code
+	// was listed as unreferenced.
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			var from string
+			// The receiver is left out: a method naming its own type is not a use.
+			var roots []ast.Node
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				from = declKey(pkgPath, d)
+				roots = append(roots, d.Type)
+				if d.Body != nil {
+					roots = append(roots, d.Body)
+				}
+			case *ast.GenDecl:
+				if d.Tok != token.VAR && d.Tok != token.CONST {
+					continue
+				}
+				from = pkgPath
+				roots = append(roots, d)
+			default:
+				continue
+			}
+			callFuns := map[*ast.Ident]bool{}
+			for _, root := range roots {
+				ast.Inspect(root, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok {
+						switch fun := call.Fun.(type) {
+						case *ast.Ident:
+							callFuns[fun] = true
+						case *ast.SelectorExpr:
+							callFuns[fun.Sel] = true
+						}
+					}
+					return true
+				})
+			}
+			for _, root := range roots {
+				ast.Inspect(root, func(n ast.Node) bool {
+					id, ok := n.(*ast.Ident)
+					if !ok || callFuns[id] {
+						return true
+					}
+					obj := info.Uses[id]
+					// Only uses of the workspace's own code: library types such
+					// as context.Context would add an edge to most functions.
+					if obj == nil || obj.Pkg() == nil || !methodKeys["pkg:"+obj.Pkg().Path()] {
+						return true
+					}
+					var to string
+					switch o := obj.(type) {
+					case *types.TypeName:
+						if _, isParam := o.Type().(*types.TypeParam); isParam {
+							return true
+						}
+						to = o.Pkg().Path() + "." + o.Name()
+					case *types.Func:
+						to = callTarget(o, methodKeys)
+					default:
+						return true
+					}
+					if to == from {
+						return true
+					}
+					rels = append(rels, Relationship{
+						From:             from,
+						To:               to,
+						Type:             string(RelReferences),
+						Confidence:       1.0,
+						ResolutionStatus: "RESOLVED",
+						ResolutionMethod: "GO_TYPES",
+						EpistemicClass:   "OBSERVATION",
+						Evidence:         evidenceAt(fset, id.Pos(), id.End()),
+					})
+					return true
+				})
+			}
+		}
+	}
+
 	// ─── 6. Deduplicate by (From, To, Type) ───
 	seen := map[string]bool{}
 	deduped := rels[:0]
@@ -941,6 +1026,82 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 		deduped = append(deduped, r)
 	}
 	return deduped
+}
+
+// declKey is the entity key of a function or method declaration, the same
+// "<package>.<name>" / "<package>.<receiver>.<name>" the CALLS pass uses.
+func declKey(pkgPath string, fd *ast.FuncDecl) string {
+	if fd.Recv != nil && len(fd.Recv.List) > 0 {
+		return fmt.Sprintf("%s.%s.%s", pkgPath, types.ExprString(fd.Recv.List[0].Type), fd.Name.Name)
+	}
+	return fmt.Sprintf("%s.%s", pkgPath, fd.Name.Name)
+}
+
+// workspaceMethodKeys indexes the workspace's methods as
+// "<package>.<receiver>.<name>", the key the caller side and the store use.
+// It also holds "pkg:<package>" for every analysed package.
+func workspaceMethodKeys(entities []Entity) map[string]bool {
+	keys := make(map[string]bool)
+	for _, e := range entities {
+		if e.Package != "" {
+			keys["pkg:"+e.Package] = true
+		}
+		if e.Kind == KindMethod && e.ReceiverType != "" {
+			keys[e.Package+"."+e.ReceiverType+"."+e.Name] = true
+		}
+	}
+	return keys
+}
+
+// callTarget names the entity a call resolves to. A call to a method of a
+// workspace type names the receiver too: two types in one package often
+// have methods with the same name (Start, run, Close), and "<package>.run"
+// sent every call to whichever was stored last. Functions, interface
+// methods and methods outside the workspace keep "<package>.<name>".
+func callTarget(obj types.Object, methodKeys map[string]bool) string {
+	plain := fmt.Sprintf("%s.%s", obj.Pkg().Path(), obj.Name())
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return plain
+	}
+	sig, ok := fn.Origin().Type().(*types.Signature)
+	if !ok || sig.Recv() == nil {
+		return plain
+	}
+	for _, recv := range receiverSpellings(sig.Recv().Type()) {
+		key := obj.Pkg().Path() + "." + recv + "." + obj.Name()
+		if methodKeys[key] {
+			return key
+		}
+	}
+	return plain
+}
+
+// receiverSpellings returns how a method's receiver may be written in its
+// declaration ("*T", "T", "*T[K, V]"), matching types.ExprString of the
+// receiver expression that names the method entity.
+func receiverSpellings(t types.Type) []string {
+	ptr := false
+	if p, ok := t.(*types.Pointer); ok {
+		ptr = true
+		t = p.Elem()
+	}
+	named, ok := t.(*types.Named)
+	if !ok {
+		return nil
+	}
+	name := named.Obj().Name()
+	if tps := named.TypeParams(); tps != nil && tps.Len() > 0 {
+		params := make([]string, tps.Len())
+		for i := range params {
+			params[i] = tps.At(i).Obj().Name()
+		}
+		name += "[" + strings.Join(params, ", ") + "]"
+	}
+	if ptr {
+		return []string{"*" + name, name}
+	}
+	return []string{name, "*" + name}
 }
 
 func emitReferencesForType(pkgPath, funcName string, t types.Type, evidence Evidence, seen map[string]bool, rels *[]Relationship) {
