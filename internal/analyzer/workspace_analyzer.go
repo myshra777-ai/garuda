@@ -250,7 +250,13 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	}
 
 	// Pass 3: Cross-package structural interface & struct embedding satisfaction fallback (deduplicated against existing edges)
-	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships, packageImports(packageFiles))
+	typedPkgs := make(map[string]bool, len(checkedPkgs))
+	for _, cp := range checkedPkgs {
+		if cp.info != nil {
+			typedPkgs[cp.pkgPath] = true
+		}
+	}
+	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships, packageImports(packageFiles), typedPkgs)
 	result.Relationships = append(result.Relationships, implRels...)
 	embedRels := deriveWorkspaceStructEmbeddings(result.Entities, result.Relationships)
 	result.Relationships = append(result.Relationships, embedRels...)
@@ -306,7 +312,11 @@ func packageImports(packageFiles map[string][]*ast.File) map[string]map[string]b
 // openmeter an unexported interface in api/v3/filters had 1,070 implementers
 // across the repository and ranked among its riskiest code. A package whose
 // imports are unknown (served from the cache) keeps the old behaviour.
-func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Relationship, imports map[string]map[string]bool) []Relationship {
+//
+// Packages the type checker handled (typed) are skipped: the go/types pass
+// has already decided for them, including leaving out interfaces the
+// package never names.
+func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Relationship, imports map[string]map[string]bool, typed map[string]bool) []Relationship {
 	var interfaces []Entity
 	var structs []Entity
 	methodsByStruct := make(map[string]map[string]bool)
@@ -347,6 +357,9 @@ func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Re
 		}
 		for _, iface := range interfaces {
 			if st.Name == iface.Name && st.Package == iface.Package {
+				continue
+			}
+			if typed[st.Package] {
 				continue
 			}
 			if st.Package != iface.Package {
@@ -660,6 +673,21 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 
 	idx := buildEvidenceIndex(fset, files, info)
 
+	// Type names this package refers to. A type implements an interface of
+	// another package for the purposes of the graph only when its package
+	// names that interface (`var _ models.Validator = (*X)(nil)`, a field, a
+	// parameter): Go satisfies interfaces structurally, so on openmeter every
+	// type with a Validate() error method "implemented" each of five
+	// one-method Validate interfaces, 330 to 1,236 types apiece.
+	usedTypeNames := make(map[*types.TypeName]bool)
+	if info != nil {
+		for _, obj := range info.Uses {
+			if tn, ok := obj.(*types.TypeName); ok {
+				usedTypeNames[tn] = true
+			}
+		}
+	}
+
 	// ─── 1. IMPORTS edges ───
 	for _, file := range files {
 		for _, imp := range file.Imports {
@@ -857,6 +885,9 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					}
 				}
 				if ifaceNamed == nil {
+					continue
+				}
+				if target.Package != "" && target.Package != pkgPath && info != nil && !usedTypeNames[ifaceNamed.Obj()] {
 					continue
 				}
 				iface, ok := ifaceNamed.Underlying().(*types.Interface)
