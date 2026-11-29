@@ -122,11 +122,12 @@ func ExcludeFixturesSQL(col string, includeFixtures bool) string {
 	if includeFixtures {
 		return ""
 	}
+	// The package column belongs to the same table alias as the file column.
+	// An unqualified "package" is ambiguous when two entities are joined
+	// (e1/e2), which made every such query fail and read as "not found".
 	pkgCol := "package"
-	if strings.HasPrefix(col, "e.") {
-		pkgCol = "e.package"
-	} else if strings.HasPrefix(col, "ef.") {
-		pkgCol = "ef.package"
+	if i := strings.Index(col, "."); i > 0 {
+		pkgCol = col[:i] + ".package"
 	}
 	return fmt.Sprintf(
 		" AND COALESCE(%s, '') NOT ILIKE '%%fixture%%' AND COALESCE(%s, '') NOT ILIKE '%%/testdata/%%' AND COALESCE(%s, '') NOT ILIKE '%%active_contradictions%%' AND COALESCE(%s, '') NOT ILIKE '%%garuda-bench%%' AND COALESCE(%s, '') NOT ILIKE '%%docs_src%%' AND COALESCE(%s, '') NOT ILIKE '%%conftest%%' AND COALESCE(%s, '') NOT ILIKE '%%conftest%%'",

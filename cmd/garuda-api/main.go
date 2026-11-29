@@ -18,6 +18,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/engine"
 	"github.com/myshra777-ai/garuda/internal/lineage"
 	"github.com/myshra777-ai/garuda/internal/mcp"
+	"github.com/myshra777-ai/garuda/internal/memlimit"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/telemetry"
 	"github.com/myshra777-ai/garuda/internal/topology"
@@ -26,6 +27,11 @@ import (
 func main() {
 	// 0. Automatically load .env configuration
 	config.LoadDotEnv()
+	memlimit.Apply()
+	// Dashboard reads must not outlive their request inside Postgres.
+	if os.Getenv("GARUDA_STATEMENT_TIMEOUT") == "" {
+		_ = os.Setenv("GARUDA_STATEMENT_TIMEOUT", "120s")
+	}
 
 	// 1. Initialize Telemetry
 	telConfig := telemetry.LoadConfigFromEnv()

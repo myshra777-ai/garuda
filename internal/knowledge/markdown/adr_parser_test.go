@@ -211,6 +211,10 @@ func TestExtractNaturalLanguageClaim(t *testing.T) {
 		{"The service must comply", "", "", "", knowledge.ModalityMust},            // no object
 		{"The service must use a", "", "", "", knowledge.ModalityMust},             // stopword object
 		{"The service is fine", "", "", "", ""},                                    // no modal
+		// Shapes seen in real ADRs (formancehq/ledger).
+		{"The design should therefore batch work with Ledger writes", "design", "batch", "work with Ledger writes", knowledge.ModalityShould},
+		{"Shipping EN-1779 itself is separate and must not depend on this migration", "", "", "", knowledge.ModalityMustNot},
+		{"The override requires a continuous option-aware path", "", "", "", knowledge.ModalityMust},
 	}
 	for _, tc := range cases {
 		s, p, o := extractNaturalLanguageClaim(tc.line, tc.modality)
@@ -253,7 +257,8 @@ func TestStripBulletPrefix(t *testing.T) {
 
 func TestIsValidSubjectAndStopword(t *testing.T) {
 	if !isValidSubject("Payment service") || isValidSubject("") || isValidSubject("a, b") ||
-		isValidSubject("it") || isValidSubject("one two three four five six seven") {
+		isValidSubject("it") || isValidSubject("one two three four five six seven") ||
+		isValidSubject("shipping EN-1779 itself is separate and") || isValidSubject("ledger writes and") {
 		t.Fatal("isValidSubject returned an unexpected result")
 	}
 	if !isStopword(" The ") || isStopword("ledger") {
@@ -336,5 +341,60 @@ func TestCodeIdentifiersSkipsFilesAndSnippets(t *testing.T) {
 	syms := codeIdentifiers("use `slog.Default()`, not `flake.lock`, `.golangci.yaml`, `return nil`, `pkg/x.Y` or `*slog.Logger`")
 	if len(syms) != 1 || syms[0].name != "slog.Default" {
 		t.Fatalf("want only slog.Default, got %+v", syms)
+	}
+}
+
+// From saleor/saleor AGENTS.md: the "e.g." inside the parentheses used to
+// end the sentence, so the prohibition and its examples were never joined.
+func TestParseADR_AbbreviationDoesNotSplitRule(t *testing.T) {
+	doc := "# Agent guide\n\n## Code style\n\n- Do not use Django signals (e.g. `post_save`, `pre_delete`, `@receiver`). Call the relevant logic explicitly instead.\n"
+	p := filepath.Join(t.TempDir(), "AGENTS.md")
+	if err := os.WriteFile(p, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, testTenant, "w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range claims {
+		if c.Modality == knowledge.ModalityMustNot && c.Subject == knowledge.SubjectAnyCode {
+			got[c.Object] = true
+		}
+	}
+	if !got["post_save"] || !got["pre_delete"] {
+		t.Fatalf("expected MUST_NOT rules for post_save and pre_delete, got %+v", claims)
+	}
+}
+
+// A modal outside the span between two code names does not make a rule
+// about them. Seen in openmeterio/openmeter api/spec/AGENTS.md: "the AIP
+// spec uses `unknown`, never `any`" became "`any` MUST_NOT CALLS `unknown`".
+func TestParseADR_ModalMustSitBetweenNames(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "AGENTS.md")
+	body := "# Spec\n\n" +
+		"The check is vacuous when either side is `any` (the AIP spec uses `unknown`, never `any`, so no field hits it).\n\n" +
+		"- `CheckoutHandler` must not call `BankClient` directly.\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, uuid.New(), "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range claims {
+		if c.Subject == "any" || c.Object == "unknown" {
+			t.Errorf("descriptive sentence became a rule: %s %s %s %s", c.Subject, c.Modality, c.Predicate, c.Object)
+		}
+	}
+	found := false
+	for _, c := range claims {
+		if c.Subject == "CheckoutHandler" && c.Modality == knowledge.ModalityMustNot && c.Object == "BankClient" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("real rule missing; got %+v", claims)
 	}
 }

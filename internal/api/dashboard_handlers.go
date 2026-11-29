@@ -927,14 +927,15 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hubRows, err := pgStore.Pool().Query(ctx, `
+		WITH `+store.ProductionCallersCTE()+`
 		SELECT e.id, e.name, e.kind, e.package,
-		       COALESCE(r.name, 'unknown') AS repo, count(c.id) as callers
-		FROM entities e
-		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
+		       COALESCE(r.name, 'unknown') AS repo, k.edges AS callers
+		FROM prod_callers k
+		JOIN entities e ON e.id = k.to_entity_id
+		JOIN prod_entities pe ON pe.id = e.id
 		LEFT JOIN repositories r ON r.id = e.repository_id
-		WHERE e.workspace_id = $1 AND e.kind != 'external'`+store.NotGeneratedSQL("e")+`
-		GROUP BY e.id, e.name, e.kind, e.package, r.name
-		ORDER BY callers DESC
+		WHERE e.workspace_id = $1 AND e.kind NOT IN ('external', 'package', 'file', 'module')
+		ORDER BY callers DESC, e.name ASC
 		LIMIT 5
 	`, workspaceID)
 	topHubs := make([]HubDTO, 0)
@@ -986,6 +987,16 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 				recentEvidence = append(recentEvidence, ev)
 			}
 		}
+	}
+
+	// What Garuda recorded for this workspace: each repository indexed (with
+	// its commit), each document ingested (with the rules taken from it) and
+	// each saved change check. Before, the Evidence & Ledger page listed only
+	// runtime traces, so a freshly indexed workspace looked empty.
+	recentEvidence = append(recentEvidence, workspaceActivity(ctx, pgStore, workspaceID)...)
+	sort.SliceStable(recentEvidence, func(i, j int) bool { return recentEvidence[i].Timestamp > recentEvidence[j].Timestamp })
+	if len(recentEvidence) > 15 {
+		recentEvidence = recentEvidence[:15]
 	}
 
 	// FIX: read the decision log's current root from merkle_roots, not

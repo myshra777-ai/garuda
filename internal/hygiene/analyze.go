@@ -35,6 +35,58 @@ func isNoisySymbolName(name string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, ".")
 }
 
+// isEntryPoint reports whether a function is called by the runtime or the
+// test runner rather than by other code, so having no incoming edge is
+// expected: init, main, and Go test, benchmark, fuzz and example functions.
+func isEntryPoint(entity analyzer.Entity) bool {
+	if entity.Kind != analyzer.KindFunction {
+		return false
+	}
+	switch entity.Name {
+	case "init", "main":
+		return true
+	}
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+		if strings.HasPrefix(entity.Name, prefix) && strings.HasSuffix(entity.File, "_test.go") {
+			return true
+		}
+	}
+	return false
+}
+
+// isTestDoublePackage reports whether a package only holds generated or
+// hand-written test doubles, whose names repeat the real implementation's
+// by design.
+func isTestDoublePackage(pkg string) bool {
+	last := pkg
+	if i := strings.LastIndexAny(pkg, "/."); i >= 0 {
+		last = pkg[i+1:]
+	}
+	switch strings.ToLower(last) {
+	case "mocks", "mock", "fakes", "fake", "stubs", "testutil", "testutils":
+		return true
+	}
+	return false
+}
+
+// stdlibAlternative suggests a standard-library function only for a function
+// or method whose name starts with the verb ("ContainsItem", "sortByDate").
+// Types and names that merely include the word (SortOrder,
+// GetSortableFields) are left alone.
+func stdlibAlternative(entity analyzer.Entity) string {
+	if entity.Kind != analyzer.KindFunction && entity.Kind != analyzer.KindMethod {
+		return ""
+	}
+	n := entity.Name
+	switch {
+	case strings.HasPrefix(n, "Contains") || strings.HasPrefix(n, "contains"):
+		return "slices.Contains"
+	case strings.HasPrefix(n, "Sort") || strings.HasPrefix(n, "sort"):
+		return "slices.Sort"
+	}
+	return ""
+}
+
 // Analyze produces deterministic advisory findings from typed semantic data.
 // It does not mutate the input slices or external state.
 func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) Report {
@@ -56,7 +108,8 @@ func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) 
 			entity.Kind == analyzer.KindPackage ||
 			entity.Kind == analyzer.KindFile ||
 			string(entity.Kind) == "external" ||
-			isNoisySymbolName(entity.Name) {
+			isNoisySymbolName(entity.Name) ||
+			isEntryPoint(entity) {
 			continue
 		}
 		line := entity.LineStart
@@ -82,7 +135,8 @@ func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) 
 	byName := make(map[string]map[string]struct{})
 	byNameLoc := make(map[string]map[string]string)
 	for _, entity := range entities {
-		if isNoisySymbolName(entity.Name) || entity.Package == "" || string(entity.Kind) == "external" {
+		if isNoisySymbolName(entity.Name) || entity.Package == "" || string(entity.Kind) == "external" ||
+			isTestDoublePackage(entity.Package) {
 			continue
 		}
 		if byName[entity.Name] == nil {
@@ -138,13 +192,7 @@ func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) 
 		if isNoisySymbolName(entity.Name) || string(entity.Kind) == "external" {
 			continue
 		}
-		alternative := ""
-		switch {
-		case strings.Contains(entity.Name, "Contains"):
-			alternative = "slices.Contains"
-		case strings.Contains(entity.Name, "Sort"):
-			alternative = "slices.Sort"
-		}
+		alternative := stdlibAlternative(entity)
 		if alternative == "" {
 			continue
 		}

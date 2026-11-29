@@ -145,14 +145,15 @@ func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, wor
 		return tiers
 	}
 	rows, err := pgStore.Pool().Query(ctx, `
+		WITH `+store.ProductionCallersCTE()+`
 		SELECT COALESCE(NULLIF(e.package_path, ''), NULLIF(e.package, ''), ''), e.name, e.kind,
 		       COALESCE(e.file_path, ''),
-		       COUNT(DISTINCT c.from_entity_id)::int AS callers_count
-		  FROM entities e
-		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
+		       k.callers AS callers_count
+		  FROM prod_callers k
+		  JOIN entities e ON e.id = k.to_entity_id
+		  JOIN prod_entities pe ON pe.id = e.id
 		 WHERE e.workspace_id = $1
-		   AND e.kind NOT IN ('external', 'package', 'file')`+store.NotGeneratedSQL("e")+`
-		 GROUP BY e.id, e.package_path, e.package, e.name, e.kind, e.file_path
+		   AND e.kind NOT IN ('external', 'package', 'file')
 		 ORDER BY callers_count DESC, e.name ASC
 		 LIMIT 8
 	`, workspaceID)
@@ -234,15 +235,15 @@ func rulebookFromTiers(workspaceName string, tiers []SurfaceCriticalityTierDTO) 
 		if t.CriticalityTier == "LOW" {
 			continue
 		}
-		statement := fmt.Sprintf("Before changing `%s`, review its %d direct callers.", t.SymbolPattern, t.CallersCount)
+		statement := fmt.Sprintf("Before changing `%s`, review the %d places in production code that use it directly.", t.SymbolPattern, t.CallersCount)
 		if t.CriticalityTier == "HIGH_SEVERE" {
-			statement = fmt.Sprintf("Automated edits to `%s` need a named person to approve them: %d other parts of the code call it directly.", t.SymbolPattern, t.CallersCount)
+			statement = fmt.Sprintf("Automated edits to `%s` need a named person to approve them: %d places in production code use it directly (call, implement or reference it).", t.SymbolPattern, t.CallersCount)
 		}
 		rules = append(rules, SynthesizedRuleItemDTO{
 			RuleID:          fmt.Sprintf("DRAFT-%03d", len(rules)+1),
 			Category:        "CRITICAL_SURFACE",
 			CriticalityTier: t.CriticalityTier,
-			InferredFrom:    fmt.Sprintf("%d direct callers of %s in the indexed code", t.CallersCount, t.SurfaceName),
+			InferredFrom:    fmt.Sprintf("%d direct uses of %s in production code (tests and generated code are not counted)", t.CallersCount, t.SurfaceName),
 			Statement:       statement,
 			BlastRadiusNote: t.BlastRadiusImpact,
 			HumanApproved:   false,
@@ -876,7 +877,15 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 
 	analyzeStatus := "indexed"
 	cmd := exec.CommandContext(ctx, garudaBin, "analyze", targetPath, "--workspace", wsName, "--save")
-	cmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
+	// The indexer writes in long batches; it must not inherit the API
+	// server's per-statement timeout for dashboard reads.
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GARUDA_STATEMENT_TIMEOUT=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "GARUDA_TENANT_ID="+tenantID.String())
 	outBytes, analyzeErr := cmd.CombinedOutput()
 	analyzeOutput := string(outBytes)
 	if analyzeErr != nil {
@@ -889,6 +898,7 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 	// rules. Hooks are installed only when someone clicks Install hooks.
 
 	var entitiesCount, packagesCount, relsCount, reposCount int
+	counted := false
 	if pg, ok := s.store.(*store.PostgresStore); ok && pg != nil && pg.Pool() != nil {
 		if workspaceID == uuid.Nil {
 			workspaceID, _ = store.ResolveWorkspaceID(ctx, pg.Pool(), tenantID, wsName)
@@ -897,7 +907,23 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM repositories WHERE workspace_id = $1`, workspaceID).Scan(&reposCount)
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE kind != 'external')::int, COUNT(DISTINCT package)::int FROM entities WHERE workspace_id = $1`, workspaceID).Scan(&entitiesCount, &packagesCount)
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM claims WHERE workspace_id = $1`, workspaceID).Scan(&relsCount)
+			counted = true
 		}
+	}
+
+	if counted && entitiesCount == 0 {
+		// The analyzer exited cleanly but nothing is in the workspace: report
+		// it as a failure rather than a successful scan of an empty repository.
+		writeJSONError(w, http.StatusUnprocessableEntity, "indexing saved no code: "+lastLines(analyzeOutput, 3), map[string]any{"cli_output": analyzeOutput})
+		return
+	}
+
+	// Take in the repository's own rules (agent instruction files and
+	// decision records) so the Docs & Rules graph and the rule checks are
+	// filled without a separate upload. Read-only: nothing in the clone changes.
+	docsIngested, rulesExtracted := 0, 0
+	if pg, ok := s.store.(*store.PostgresStore); ok {
+		docsIngested, rulesExtracted = ingestRepoRuleDocs(ctx, pg, tenantID, workspaceID, wsName, targetPath)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -911,6 +937,8 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		"entities_indexed":      entitiesCount,
 		"packages_indexed":      packagesCount,
 		"relationships_indexed": relsCount,
+		"documents_ingested":    docsIngested,
+		"rules_extracted":       rulesExtracted,
 		"cli_output":            analyzeOutput,
 		"indexed_at":            time.Now().UTC().Format(time.RFC3339),
 	})

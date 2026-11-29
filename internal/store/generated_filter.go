@@ -12,7 +12,71 @@ package store
 // otherwise dominates them (one scanned ledger had 13,008 entities in a single
 // generated package). Explicit lookups by name should not use it.
 func NotGeneratedSQL(alias string) string {
-	return ` AND NOT COALESCE(` + alias + `.is_generated, false)` +
-		` AND COALESCE(` + alias + `.file_path, '') !~* '(\.pb\.go|\.pb\.gw\.go|_gen\.go|\.gen\.go|_pb2(_grpc)?\.pyi?|\.pb\.ts|_pb\.ts|\.pb\.js|_pb\.js|\.generated\.tsx?)$'` +
-		` AND COALESCE(` + alias + `.file_path, '') !~* '(^|/)(zz_generated[^/]*|__generated__/.*)$'`
+	return ` AND NOT ` + generatedSQL(alias)
+}
+
+// ProductionCodeSQL returns a SQL condition that keeps only production
+// entities for the entities table aliased as alias: neither generated code
+// nor tests. Use it in hub and criticality rankings, where a test helper
+// called from hundreds of tests (setup_pipeline, assert_load_info) or a
+// generated marshaler otherwise ranks as the most important code.
+func ProductionCodeSQL(alias string) string {
+	return ` AND NOT ` + generatedSQL(alias) + ` AND NOT ` + testSQL(alias)
+}
+
+// FromProductionCodeSQL returns a SQL condition that keeps only claims whose
+// source entity is production code (not generated, not a test), for the
+// claims table aliased as claimAlias. Use it when counting a symbol's
+// callers for a ranking: a hand-written interface that thousands of
+// generated types implement, or a helper every test calls, otherwise ranks
+// as the most depended-on code in the repository.
+func FromProductionCodeSQL(claimAlias string) string {
+	// gen.workspace_id ties the lookup to the claim's workspace, so the
+	// planner never evaluates the path patterns over every workspace's
+	// entities (a hash anti-join over the whole table took more than 15s on
+	// a database holding a dozen scanned repositories).
+	return ` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
+		`.from_entity_id AND gen.workspace_id = ` + claimAlias + `.workspace_id AND (` +
+		generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
+}
+
+// ProductionCallersCTE returns two WITH-clause entries, to be placed after
+// WITH, for a query whose $1 is a workspace id:
+//
+//	prod_entities(id)                    production entities of the workspace
+//	prod_callers(to_entity_id, callers, edges)
+//	                                     per target: distinct production callers
+//	                                     and the number of edges from them
+//
+// Ranking queries join prod_callers instead of filtering each claim with a
+// correlated lookup. The patterns are evaluated once per entity of the
+// workspace and both steps are materialized, so the plan stays linear in the
+// workspace size (the correlated form took minutes on polarsource/polar).
+func ProductionCallersCTE() string {
+	return `prod_entities AS MATERIALIZED (
+			SELECT pe.id FROM entities pe
+			 WHERE pe.workspace_id = $1` + ProductionCodeSQL("pe") + `
+		),
+		prod_callers AS MATERIALIZED (
+			SELECT c.to_entity_id,
+			       COUNT(DISTINCT c.from_entity_id)::int AS callers,
+			       COUNT(*)::int AS edges
+			  FROM claims c
+			  JOIN prod_entities p ON p.id = c.from_entity_id
+			 WHERE c.workspace_id = $1
+			 GROUP BY c.to_entity_id
+		)`
+}
+
+func testSQL(alias string) string {
+	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|__tests__|fixtures?)/'` +
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$'` +
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(test_[^/]*\.py|conftest\.py)$'` +
+		` OR COALESCE(` + alias + `.package, '') ~* '^tests?(\.|$)')`
+}
+
+func generatedSQL(alias string) string {
+	return `(COALESCE(` + alias + `.is_generated, false)` +
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(\.pb\.go|\.pb\.gw\.go|_gen\.go|\.gen\.go|_pb2(_grpc)?\.pyi?|\.pb\.ts|_pb\.ts|\.pb\.js|_pb\.js|\.generated\.tsx?)$'` +
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(zz_generated[^/]*|__generated__/.*)$')`
 }

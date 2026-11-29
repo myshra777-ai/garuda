@@ -693,6 +693,12 @@ function emptyTalonVerdict() {
     return { workspace: WORKSPACE || "default", outcome: "NOT CHECKED", checked: false, touched_files: [], touched_symbols: [], touched_packages: [], blast_radius_affected: 0, by_severity: {}, net_new_violations_count: 0, baseline_violations_count: 0, adr_contradictions_count: 0, violations: [], self_repair_instructions: [], merkle_block_height: null, duration_ms: null, matrix_results: [] };
 }
 
+// Colours for package communities in the architecture and docs graphs.
+var communityPalette = [
+    "#191B19", "#4D5E10", "#2E5A44", "#7C5816", "#525866", "#7A2E2E",
+    "#3D5A6C", "#5E4B70", "#6B5E4C", "#3B6E5C", "#854D0E", "#4A4D48"
+];
+
 function getCommunityColor(node) {
     if (!node) return communityPalette[0];
     if (node.status === "CONTRADICTED") return "#991B1B";
@@ -1150,7 +1156,9 @@ function renderPolicies(data) {
             chip.textContent = "block #" + data.latest_merkle_anchor;
             chip.classList.remove("invalid");
         } else {
-            chip.textContent = "not anchored";
+            // The latest policy check has no ledger block (often: no check yet).
+            // Plain "not anchored" read as if the workspace ledger were missing.
+            chip.textContent = decided ? "check not anchored" : "no check yet";
             chip.classList.remove("invalid");
         }
     }
@@ -2169,7 +2177,7 @@ function renderTalonVerdict(verdict) {
     setText("talon-baseline-count", String(verdict.baseline_violations_count || 0));
     setText("talon-adr-contra-count", String(verdict.adr_contradictions_count || 0));
     setText("talon-duration-ms", verdict.duration_ms ? (verdict.duration_ms + "ms") : "—");
-    setText("talon-merkle-chip", verdict.merkle_block_height ? ("block #" + verdict.merkle_block_height) : "not anchored");
+    setText("talon-merkle-chip", verdict.merkle_block_height ? ("block #" + verdict.merkle_block_height) : "check not anchored");
 
     var termStatus = document.getElementById("talon-term-status");
     if (termStatus) {
@@ -2372,7 +2380,7 @@ function renderRiskHubsTable() {
                 '<div style="color:var(--muted); font-size:10.5px;">' + escapeHTML(shortenPath(h.file || "")) + '</div>' +
             '</td>' +
             '<td>' +
-                '<div style="font-weight:650; font-size:12px;">' + h.inbound_callers + ' direct callers · ~' + h.transitive_radius + ' transitive</div>' +
+                '<div style="font-weight:650; font-size:12px;">' + h.inbound_callers + ' direct callers' + (h.transitive_radius > 0 ? ' · ' + h.transitive_radius + ' within 3 hops' : '') + '</div>' +
                 '<div style="font-size:11px; color:var(--muted);">' + h.outbound_callees + ' outgoing callees</div>' +
             '</td>' +
             '<td>' + rulesHtml + '</td>' +
@@ -2479,7 +2487,7 @@ function openPreEditBriefDrawer(symbolName) {
     html += propertyRow("Package", h.package);
     html += propertyRow("Source File", h.file || h.package);
     html += propertyRow("Direct Callers", h.inbound_callers + " inbound edges");
-    html += propertyRow("Transitive Impact", "~" + h.transitive_radius + " downstream/upstream symbols");
+    html += propertyRow("Transitive Impact", h.transitive_radius > 0 ? h.transitive_radius + " symbols reach it within 3 hops (measured)" : "Not measured");
     html += propertyRow("Risk Tier", h.risk_tier + " (Score " + h.risk_score + "/100)");
     html += '</div>';
 
@@ -3663,10 +3671,12 @@ function buildAuditEntries() {
         entries.push({
             id: item.id || ("ev-" + i),
             time: item.timestamp,
-            actor: item.kind || "ast-analyzer",
+            actor: item.kind === "Runtime Trace" ? "runtime" : "garuda",
             action: item.summary,
             object: item.source || WORKSPACE,
-            anchor: (state.stats && state.stats.latest_block_height) ? ("block #" + state.stats.latest_block_height) : "not anchored",
+            // Only runtime traces are sealed into the decision log; index runs,
+            // document ingests and saved checks are records, not anchored blocks.
+            anchor: (item.kind === "Runtime Trace" && state.stats && state.stats.latest_block_height) ? ("block #" + state.stats.latest_block_height) : "not anchored",
             result: item.kind === "Runtime Trace" ? "SUPPORTED" : "RECORDED",
             rule: item.kind || "—",
             lookedAt: item.source || "—",
@@ -5030,6 +5040,9 @@ async function submitIngestRepo() {
             resultEl.style.display = "block";
             resultEl.innerHTML = 'Indexed <strong>' + formatNumber(payload.entities_indexed || 0) + '</strong> functions and types in <strong>' +
                 formatNumber(payload.packages_indexed || 0) + '</strong> packages into workspace <code>' + escapeHTML(targetWs) + '</code>. ' +
+                (payload.documents_ingested ? ('Read <strong>' + formatNumber(payload.documents_ingested) + '</strong> rules document' + (payload.documents_ingested === 1 ? '' : 's') +
+                    ' from the repository (' + formatNumber(payload.rules_extracted || 0) + ' checkable rule' + (payload.rules_extracted === 1 ? '' : 's') + '). ') :
+                    'No agent instruction files or decision records found in the repository. ') +
                 '<button type="button" class="btn-primary" style="margin-left:6px;" onclick="finishIngestRepo(\'' + escapeJS(targetWs) + '\')">Open the workspace</button>';
         }
         showToast("Indexed " + repoURL);

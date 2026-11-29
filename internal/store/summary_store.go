@@ -130,7 +130,7 @@ func (s *PostgresStore) GetTopArchitecturalHubs(ctx context.Context, workspaceID
 	rows, err := s.pool.Query(ctx, `
 		SELECT e.name, e.kind, COALESCE(e.package, ''), COUNT(c.id)::int AS callers
 		FROM entities e
-		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
+		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+FromProductionCodeSQL("c")+`
 		WHERE e.workspace_id = $1
 		  AND e.kind NOT IN ('external', 'package', 'file', 'module')
 		  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
@@ -144,7 +144,7 @@ func (s *PostgresStore) GetTopArchitecturalHubs(ctx context.Context, workspaceID
 		  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
 		  AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
 		  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-		  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+NotGeneratedSQL("e")+`
+		  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+ProductionCodeSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package
 		ORDER BY callers DESC, e.name ASC
 		LIMIT $2;

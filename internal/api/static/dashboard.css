@@ -307,6 +307,7 @@ code, pre, .mono { font-family: var(--font-mono); }
 .doc-type-badge.ADR { background: #E6F4EA; color: #137333; border: 1px solid #CEEAD6; }
 .doc-type-badge.SPEC, .doc-type-badge.INVARIANT { background: #FEF7E0; color: #B06000; border: 1px solid #FDD663; }
 .doc-type-badge.POLICY, .doc-type-badge.GUARDRAIL { background: var(--ink); color: var(--brand-accent); border: 1px solid var(--ink); }
+.doc-type-badge.AGENT_RULES { background: #E8EAF6; color: #3949AB; border: 1px solid #C5CAE9; }
 .code-ref-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; margin: 2px 3px 2px 0; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border-strong); font-family: var(--font-mono); font-size: 10.5px; color: var(--text); cursor: pointer; transition: all 0.12s; }
 .code-ref-chip:hover { background: var(--brand-accent-soft); border-color: var(--ink); color: var(--ink); }
 .talon-terminal-card { background: #111411; color: #E5E7EB; border: 1px solid #2A312A; border-radius: var(--radius); padding: 16px 18px; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; box-shadow: var(--shadow-sm); }

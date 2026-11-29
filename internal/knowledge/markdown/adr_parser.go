@@ -205,11 +205,16 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 		}
 		symbols := codeIdentifiers(sentence)
 
-		// "`A` must call `B`": only with a calling verb between the names.
+		// "`A` must call `B`": only with the modal and a calling verb between
+		// the names. A modal elsewhere in the sentence is not about A and B:
+		// "the spec uses `unknown`, never `any`" is not "`any` must not call
+		// `unknown`".
 		if len(symbols) >= 2 {
 			if pred, ok := callPredicateBetween(sentence, symbols[0], symbols[1]); ok {
-				add(symbols[0].name, modality, pred, symbols[1].name,
-					knowledge.ProvenanceExtracted, 0.95, sentence)
+				if between := detectModality(sentence[symbols[0].end:symbols[1].pos]); between != "" {
+					add(symbols[0].name, between, pred, symbols[1].name,
+						knowledge.ProvenanceExtracted, 0.95, sentence)
+				}
 			}
 			continue
 		}
@@ -370,8 +375,9 @@ func extractNaturalLanguageClaim(line string, modality knowledge.Modality) (stri
 		}
 		// Copula matched but yielded no usable object. Fall through.
 	}
-	// Remove common leading verbs of obligation
-	for _, prefix := range []string{"be ", "have ", "not ", "always ", "never "} {
+	// Remove common leading verbs of obligation and sentence adverbs
+	// ("the design should therefore batch work" -> verb "batch").
+	for _, prefix := range []string{"be ", "have ", "not ", "always ", "never ", "therefore ", "also ", "still ", "only "} {
 		if strings.HasPrefix(strings.ToLower(rest), prefix) {
 			// Don't strip "not" if it's the only content
 			if prefix == "not " && len(rest) <= 4 {
@@ -385,8 +391,13 @@ func extractNaturalLanguageClaim(line string, modality knowledge.Modality) (stri
 		return "", "", ""
 	}
 
-	// First word after modal = verb → predicate
+	// First word after modal = verb → predicate. An article here means the
+	// modal was used as a noun phrase ("requires a continuous path"), not a
+	// subject-verb-object rule.
 	verb := strings.ToLower(parts[0])
+	if isStopword(verb) {
+		return "", "", ""
+	}
 	predicate := knowledge.Predicate(verb)
 
 	// Rest = object
@@ -426,6 +437,18 @@ func isValidSubject(s string) bool {
 	switch words[0] {
 	case "this", "that", "these", "those", "it", "they", "we", "there":
 		return false
+	}
+	// A clause is not a noun phrase: "shipping EN-1779 itself is separate
+	// and" has a verb and ends on a conjunction.
+	switch words[len(words)-1] {
+	case "and", "or", "but", "nor", "of", "to", "in", "on", "for", "with", "by", "is", "are", "was", "were", "be", "the", "a", "an":
+		return false
+	}
+	for _, w := range words {
+		switch w {
+		case "is", "are", "was", "were", "itself", "themselves":
+			return false
+		}
 	}
 	return true
 }
@@ -536,7 +559,7 @@ func splitSentences(s string) []string {
 		case '`':
 			inCode = !inCode
 		case '.', ';', '!', '?':
-			if !inCode && (i+1 == len(s) || s[i+1] == ' ') {
+			if !inCode && (i+1 == len(s) || s[i+1] == ' ') && !(s[i] == '.' && endsWithAbbreviation(s[start:i+1])) {
 				if seg := strings.TrimSpace(s[start : i+1]); seg != "" {
 					out = append(out, seg)
 				}
@@ -548,6 +571,23 @@ func splitSentences(s string) []string {
 		out = append(out, seg)
 	}
 	return out
+}
+
+// endsWithAbbreviation reports whether text ends with an abbreviation such
+// as "e.g." whose period does not end the sentence. Splitting there cut
+// "Do not use Django signals (e.g. `post_save`, `pre_delete`)" in two, and
+// neither half was a rule.
+func endsWithAbbreviation(text string) bool {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return false
+	}
+	last := strings.ToLower(strings.TrimLeft(fields[len(fields)-1], "(["))
+	switch last {
+	case "e.g.", "i.e.", "etc.", "vs.", "cf.", "approx.", "incl.":
+		return true
+	}
+	return false
 }
 
 // codeIdentifiers returns the backticked spans in a sentence that are code

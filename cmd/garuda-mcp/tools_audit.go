@@ -1246,12 +1246,12 @@ func (s *MCPServer) handleCriticalityTiers(args map[string]interface{}) (interfa
 				       e.name,
 				       COUNT(DISTINCT c.from_entity_id)::int AS callers
 				FROM entities e
-				LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id
+				LEFT JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id`+store.FromProductionCodeSQL("c")+`
 				WHERE e.workspace_id = $1
 				  AND e.kind NOT IN ('external', 'package', 'file', 'module')
 				  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
 				  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-			`+ExcludeFixturesSQL("e.file_path", false)+store.NotGeneratedSQL("e")+`
+			`+ExcludeFixturesSQL("e.file_path", false)+store.ProductionCodeSQL("e")+`
 				GROUP BY e.id, COALESCE(NULLIF(e.package, ''), 'root'), e.name
 			)
 			SELECT pkg,
@@ -2175,6 +2175,18 @@ func (s *MCPServer) handleSymbolTestCoverage(args map[string]interface{}) (inter
 	}
 
 	items := make([]covItem, 0)
+	// Test code may not be indexed at all (the Go analyzer skips *_test.go).
+	// Then no symbol can show a test caller, and "UNCOVERED" would be a
+	// claim the graph cannot support.
+	testsIndexed := false
+	if s.store != nil && s.safePool() != nil && workspaceID != uuid.Nil {
+		_ = s.safePool().QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM entities t WHERE t.workspace_id = $1 AND t.kind IN ('function', 'method')
+			  AND (COALESCE(t.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$'
+			       OR COALESCE(t.file_path, '') ~* '(^|/)(tests|__tests__)/.*\.(py|[cm]?[jt]sx?)$'
+			       OR COALESCE(t.file_path, '') ~* '(^|/)test_[^/]*\.py$'))
+		`, workspaceID).Scan(&testsIndexed)
+	}
 	if s.store != nil && s.safePool() != nil && workspaceID != uuid.Nil {
 		q := `
 			SELECT e.id::text, e.name, COALESCE(e.package, ''), COALESCE(e.file_path, ''), COALESCE(e.line_start, 0), COALESCE(e.is_exported, false)
@@ -2211,18 +2223,24 @@ func (s *MCPServer) handleSymbolTestCoverage(args map[string]interface{}) (inter
 							tests = append(tests, fmt.Sprintf("%s (%s:%d)", inE.From, inE.File, inE.Line))
 						}
 					}
+					// Runtime evidence for this symbol only. Counting every
+					// verification in the workspace marked all symbols observed.
 					var rtCount int
 					_ = s.safePool().QueryRow(ctx, `
-						SELECT COUNT(*)::int FROM claim_verifications WHERE workspace_id = $1 AND status = 'SUPPORTED'
-					`, workspaceID).Scan(&rtCount)
-					rtObs := rtCount > 0 || len(tests) > 0
+						SELECT COUNT(*)::int FROM claim_verifications
+						WHERE workspace_id = $1 AND status = 'SUPPORTED' AND source_entity_id::text = $2
+					`, workspaceID, eid).Scan(&rtCount)
+					rtObs := rtCount > 0
 					status := "UNCOVERED"
-					if len(tests) > 0 && rtObs {
+					switch {
+					case len(tests) > 0 && rtObs:
 						status = "COVERED_STATIC_AND_RUNTIME"
-					} else if len(tests) > 0 {
+					case len(tests) > 0:
 						status = "COVERED_BY_UNIT_TEST"
-					} else if rtObs {
+					case rtObs:
 						status = "COVERED_BY_RUNTIME_TRACE"
+					case !testsIndexed:
+						status = "NOT_MEASURED"
 					}
 					items = append(items, covItem{
 						Symbol:          ename,
@@ -2240,15 +2258,20 @@ func (s *MCPServer) handleSymbolTestCoverage(args map[string]interface{}) (inter
 		}
 	}
 
-	return map[string]interface{}{
-		"workspace":    wsName,
-		"tenant_id":    tenantID.String(),
-		"workspace_id": workspaceID.String(),
-		"symbol":       target,
-		"package":      pkgFilter,
-		"count":        len(items),
-		"results":      items,
-	}, nil
+	resp := map[string]interface{}{
+		"workspace":     wsName,
+		"tenant_id":     tenantID.String(),
+		"workspace_id":  workspaceID.String(),
+		"symbol":        target,
+		"package":       pkgFilter,
+		"count":         len(items),
+		"results":       items,
+		"tests_indexed": testsIndexed,
+	}
+	if !testsIndexed {
+		resp["note"] = "No test code is indexed for this workspace (Go *_test.go files are not analyzed), so test coverage is NOT_MEASURED rather than absent."
+	}
+	return resp, nil
 }
 
 // 19. handleAuditExport implements `garuda.audit_export`.
@@ -2514,7 +2537,7 @@ func (s *MCPServer) handleVerifyClaim(args map[string]interface{}) (interface{},
 
 	if fromSym != "" && toSym != "" && s.store != nil && s.safePool() != nil && workspaceID != uuid.Nil {
 		var exists bool
-		_ = s.safePool().QueryRow(ctx, `
+		qErr := s.safePool().QueryRow(ctx, `
 			SELECT EXISTS(
 				SELECT 1 FROM claims c
 				JOIN entities e1 ON e1.id = c.from_entity_id
@@ -2525,6 +2548,10 @@ func (s *MCPServer) handleVerifyClaim(args map[string]interface{}) (interface{},
 				  AND ($4 = '' OR UPPER(c.claim_type) = UPPER($4))
 			`+ExcludeFixturesSQL("e1.file_path", false)+`)
 		`, workspaceID, fromSym, toSym, predStr).Scan(&exists)
+		if qErr != nil {
+			// A failed lookup is not evidence that the edge is absent.
+			return nil, fmt.Errorf("verify_claim lookup failed: %w", qErr)
+		}
 		st := "NOT_IN_GRAPH"
 		if exists {
 			st = "SUPPORTED"

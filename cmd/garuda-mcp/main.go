@@ -22,6 +22,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/budget"
 	"github.com/myshra777-ai/garuda/internal/config"
 	"github.com/myshra777-ai/garuda/internal/engine"
+	"github.com/myshra777-ai/garuda/internal/memlimit"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/tenant"
 	"github.com/myshra777-ai/garuda/internal/types"
@@ -46,6 +47,7 @@ type MCPServer struct {
 }
 
 func main() {
+	memlimit.Apply()
 	for _, arg := range os.Args[1:] {
 		switch arg {
 		case "--help", "-h", "help":
@@ -1737,7 +1739,19 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 			reqWs, _ := args["workspace"].(string)
 			avail := []string{"default", "audit-sandbox"}
 			if s.store != nil && s.safePool() != nil {
-				if rows, qErr := s.safePool().Query(context.Background(), `SELECT DISTINCT name FROM workspaces ORDER BY name ASC LIMIT 25`); qErr == nil {
+				// Only the requesting tenant's workspaces: listing every
+				// tenant's names here leaked them across accounts.
+				listTenant := defaultTenantID
+				if raw, ok := args["tenant_id"].(string); ok && strings.TrimSpace(raw) != "" {
+					if parsed, pErr := uuid.Parse(strings.TrimSpace(raw)); pErr == nil {
+						listTenant = parsed
+					}
+				} else if envTid := strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")); envTid != "" {
+					if parsed, pErr := uuid.Parse(envTid); pErr == nil {
+						listTenant = parsed
+					}
+				}
+				if rows, qErr := s.safePool().Query(context.Background(), `SELECT DISTINCT name FROM workspaces WHERE tenant_id = $1 ORDER BY name ASC LIMIT 25`, listTenant); qErr == nil {
 					var dbWs []string
 					for rows.Next() {
 						var wn string

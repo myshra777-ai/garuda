@@ -682,7 +682,29 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					})
 				case *ast.Ident:
 					obj, exists := info.Uses[fun]
-					if !exists || obj == nil || obj.Pkg() == nil {
+					if !exists || obj == nil {
+						return true
+					}
+					// panic and recover are builtins (no package), so they were
+					// never recorded and a rule like "never use panic in
+					// non-test code" could not be checked. Record them as calls
+					// to builtin.panic / builtin.recover.
+					if b, isBuiltin := obj.(*types.Builtin); isBuiltin {
+						if name := b.Name(); name == "panic" || name == "recover" {
+							rels = append(rels, Relationship{
+								From:             currentCaller,
+								To:               "builtin." + name,
+								Type:             string(RelCalls),
+								Confidence:       1.0,
+								ResolutionStatus: "RESOLVED",
+								ResolutionMethod: "GO_TYPES",
+								EpistemicClass:   "OBSERVATION",
+								Evidence:         evidenceAt(fset, node.Pos(), node.End()),
+							})
+						}
+						return true
+					}
+					if obj.Pkg() == nil {
 						return true
 					}
 					if _, isFunc := obj.(*types.Func); !isFunc {
@@ -805,15 +827,37 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					continue
 				}
 				iface.Complete()
+				// An interface whose method set is empty, or that embeds a type
+				// the type checker could not resolve, says nothing about who
+				// implements it.
+				if iface.NumMethods() == 0 || interfaceEmbedsInvalid(iface) {
+					continue
+				}
 
-				if types.Implements(namedType, iface) || types.Implements(types.NewPointer(namedType), iface) {
+				implements := false
+				method := "GO_TYPES"
+				confidence := 1.0
+				if structEmbedsInvalid(namedType) {
+					// go/types treats an unresolved embedded field (a dependency
+					// it could not import) as satisfying every interface, so a
+					// gRPC stream wrapper "implemented" a Pebble reader. Count
+					// only methods the type declares itself.
+					implements = declaresAllMethods(namedType, iface)
+					// A name match on declared methods, not a type check:
+					// HEURISTIC is the honest (and schema-allowed) label.
+					method = "HEURISTIC"
+					confidence = 0.9
+				} else {
+					implements = types.Implements(namedType, iface) || types.Implements(types.NewPointer(namedType), iface)
+				}
+				if implements {
 					rels = append(rels, Relationship{
 						From:             fmt.Sprintf("%s.%s", pkgPath, name),
 						To:               fmt.Sprintf("%s.%s", target.Package, target.Name),
 						Type:             string(RelImplements),
-						Confidence:       1.0,
+						Confidence:       confidence,
 						ResolutionStatus: "RESOLVED",
-						ResolutionMethod: "GO_TYPES",
+						ResolutionMethod: method,
 						EpistemicClass:   "OBSERVATION",
 						Evidence:         srcEvidence,
 					})
@@ -970,4 +1014,58 @@ func extractCompositeLitTypeName(expr ast.Expr, info *types.Info) string {
 		return ""
 	}
 	return named.Obj().Pkg().Path() + "." + named.Obj().Name()
+}
+
+// isInvalidType reports whether t is the type checker's placeholder for a
+// type it could not resolve (for example from a dependency it could not
+// import).
+func isInvalidType(t types.Type) bool {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	b, ok := t.(*types.Basic)
+	return ok && b.Kind() == types.Invalid
+}
+
+// structEmbedsInvalid reports whether a named struct embeds a field whose
+// type could not be resolved. Its full method set is then unknown.
+func structEmbedsInvalid(named *types.Named) bool {
+	st, ok := named.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for i := 0; i < st.NumFields(); i++ {
+		f := st.Field(i)
+		if f.Embedded() && isInvalidType(f.Type()) {
+			return true
+		}
+	}
+	return false
+}
+
+// interfaceEmbedsInvalid reports whether an interface embeds a type that
+// could not be resolved, so its method set is incomplete.
+func interfaceEmbedsInvalid(iface *types.Interface) bool {
+	for i := 0; i < iface.NumEmbeddeds(); i++ {
+		if isInvalidType(iface.EmbeddedType(i)) {
+			return true
+		}
+	}
+	return false
+}
+
+// declaresAllMethods reports whether named declares, on itself or its
+// pointer, a method of every name in iface. Used when promoted methods are
+// unknown; names only, since signatures may involve unresolved types.
+func declaresAllMethods(named *types.Named, iface *types.Interface) bool {
+	declared := make(map[string]bool, named.NumMethods())
+	for i := 0; i < named.NumMethods(); i++ {
+		declared[named.Method(i).Name()] = true
+	}
+	for i := 0; i < iface.NumMethods(); i++ {
+		if !declared[iface.Method(i).Name()] {
+			return false
+		}
+	}
+	return true
 }
