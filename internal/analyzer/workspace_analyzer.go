@@ -682,7 +682,29 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					})
 				case *ast.Ident:
 					obj, exists := info.Uses[fun]
-					if !exists || obj == nil || obj.Pkg() == nil {
+					if !exists || obj == nil {
+						return true
+					}
+					// panic and recover are builtins (no package), so they were
+					// never recorded and a rule like "never use panic in
+					// non-test code" could not be checked. Record them as calls
+					// to builtin.panic / builtin.recover.
+					if b, isBuiltin := obj.(*types.Builtin); isBuiltin {
+						if name := b.Name(); name == "panic" || name == "recover" {
+							rels = append(rels, Relationship{
+								From:             currentCaller,
+								To:               "builtin." + name,
+								Type:             string(RelCalls),
+								Confidence:       1.0,
+								ResolutionStatus: "RESOLVED",
+								ResolutionMethod: "GO_TYPES",
+								EpistemicClass:   "OBSERVATION",
+								Evidence:         evidenceAt(fset, node.Pos(), node.End()),
+							})
+						}
+						return true
+					}
+					if obj.Pkg() == nil {
 						return true
 					}
 					if _, isFunc := obj.(*types.Func); !isFunc {

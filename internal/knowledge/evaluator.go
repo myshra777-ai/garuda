@@ -318,6 +318,7 @@ const testPathFilter = `
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%.spec.%'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%fixture%'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%/testdata/%'
+	AND COALESCE(ef.file_path, '') !~* '/(testutils?|testhelpers?|testing|testsupport)/'
 `
 
 // evaluateAnyCodeRule checks a rule that applies to all production code, such
@@ -351,11 +352,27 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		       OR COALESCE(et.receiver_type, '') ILIKE '%' || $4)
 	`, tenantID, workspaceID, name, qualifier).Scan(&targets)
 	if targets == 0 {
+		// A qualified library function (context.TODO) with no stub, while
+		// other functions of the same package are recorded, has no direct
+		// calls: the indexer records every resolved call into that package.
+		if qualifier != "" {
+			var siblings int
+			_ = e.pool.QueryRow(ctx, `
+				SELECT COUNT(*)::int FROM entities et
+				WHERE et.tenant_id = $1 AND et.workspace_id = $2
+				  AND et.kind = 'external' AND et.package = $3
+			`, tenantID, workspaceID, qualifier).Scan(&siblings)
+			if siblings > 0 {
+				return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s' directly (calls into package '%s' are recorded; calls through function values are not)", c.Object, qualifier), nil
+			}
+		}
 		return StatusUnverified, fmt.Sprintf("NOT_IN_CALL_GRAPH: '%s' is not in the indexed call graph (built-ins and calls through interfaces or variables may not be recorded), so this rule could not be checked", c.Object), nil
 	}
 
 	rows, err := e.pool.Query(ctx, `
-		SELECT ef.id, ef.name, COALESCE(ef.package, ''), COALESCE(ef.file_path, ''), COALESCE(ef.line_start, 0)
+		SELECT ef.id, ef.name, COALESCE(ef.package, ''),
+		       COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''),
+		       COALESCE(NULLIF(cl.line_start, 0), ef.line_start, 0)
 		FROM claims cl
 		JOIN entities ef ON ef.id = cl.from_entity_id
 		JOIN entities et ON et.id = cl.to_entity_id
@@ -392,7 +409,7 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 			first = &idCopy
 		}
 		if len(examples) < 3 {
-			examples = append(examples, fmt.Sprintf("%s (%s:%d)", fn, file, line))
+			examples = append(examples, fmt.Sprintf("%s (%s:%d)", fn, repoRelativePath(file), line))
 		}
 	}
 	if count == 0 {
@@ -402,6 +419,19 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 	if count == 50 {
 		more = " or more"
 	}
-	return StatusContradicted, fmt.Sprintf("ARCHITECTURE CONTRADICTION: %d%s production call site(s) of '%s', for example %s",
+	return StatusContradicted, fmt.Sprintf("ARCHITECTURE CONTRADICTION: %d%s production function(s) call '%s', for example %s",
 		count, more, c.Object, strings.Join(examples, "; ")), first
+}
+
+// repoRelativePath trims the indexer's clone location (".../.garuda/repos/<owner>-<repo>/")
+// so findings name the file as it appears in the repository.
+func repoRelativePath(p string) string {
+	const marker = ".garuda/repos/"
+	if i := strings.Index(p, marker); i >= 0 {
+		rest := p[i+len(marker):]
+		if j := strings.Index(rest, "/"); j >= 0 {
+			return rest[j+1:]
+		}
+	}
+	return p
 }
