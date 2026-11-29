@@ -164,3 +164,60 @@ func Routes() { register(health) }
 		t.Errorf("a method's own receiver counted as a use of Unused: %v", refs)
 	}
 }
+
+// A struct field or an interface method that names a type is a use of it.
+// Seen on blnkfinance/blnk: the database.balance interface and the
+// model.Account struct use model.Balance but were not counted.
+func TestTypeDeclarationsReferenceTypes(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.22\n")
+	write("w/w.go", `package w
+
+type Balance struct{ v int }
+
+type Account struct {
+	Main    *Balance
+	History []Balance
+}
+
+type store interface {
+	Get(id string) (*Balance, error)
+}
+
+type node struct{ next *node }
+`)
+	ws, err := analyzer.DiscoverWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := analyzer.AnalyzeWorkspace(context.Background(), ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := map[string]bool{}
+	for _, r := range res.Relationships {
+		if r.Type == string(analyzer.RelReferences) {
+			refs[r.From+" -> "+r.To] = true
+		}
+	}
+	for _, want := range []string{
+		"example.com/m/w.Account -> example.com/m/w.Balance",
+		"example.com/m/w.store -> example.com/m/w.Balance",
+	} {
+		if !refs[want] {
+			t.Errorf("missing reference %s; have %v", want, refs)
+		}
+	}
+	if refs["example.com/m/w.node -> example.com/m/w.node"] {
+		t.Errorf("a type referring to itself was recorded as a use")
+	}
+}
