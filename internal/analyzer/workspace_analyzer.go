@@ -938,78 +938,62 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	// was listed as unreferenced.
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			var from string
-			// The receiver is left out: a method naming its own type is not a use.
-			var roots []ast.Node
-			switch d := decl.(type) {
-			case *ast.FuncDecl:
-				from = declKey(pkgPath, d)
-				roots = append(roots, d.Type)
-				if d.Body != nil {
-					roots = append(roots, d.Body)
-				}
-			case *ast.GenDecl:
-				if d.Tok != token.VAR && d.Tok != token.CONST {
-					continue
-				}
-				from = pkgPath
-				roots = append(roots, d)
-			default:
-				continue
-			}
-			callFuns := map[*ast.Ident]bool{}
-			for _, root := range roots {
-				ast.Inspect(root, func(n ast.Node) bool {
-					if call, ok := n.(*ast.CallExpr); ok {
-						switch fun := call.Fun.(type) {
-						case *ast.Ident:
-							callFuns[fun] = true
-						case *ast.SelectorExpr:
-							callFuns[fun.Sel] = true
+			for _, u := range refUnits(pkgPath, decl) {
+				from, roots := u.from, u.roots
+				callFuns := map[*ast.Ident]bool{}
+				for _, root := range roots {
+					ast.Inspect(root, func(n ast.Node) bool {
+						if call, ok := n.(*ast.CallExpr); ok {
+							switch fun := call.Fun.(type) {
+							case *ast.Ident:
+								callFuns[fun] = true
+							case *ast.SelectorExpr:
+								callFuns[fun.Sel] = true
+							}
 						}
-					}
-					return true
-				})
-			}
-			for _, root := range roots {
-				ast.Inspect(root, func(n ast.Node) bool {
-					id, ok := n.(*ast.Ident)
-					if !ok || callFuns[id] {
 						return true
-					}
-					obj := info.Uses[id]
-					// Only uses of the workspace's own code: library types such
-					// as context.Context would add an edge to most functions.
-					if obj == nil || obj.Pkg() == nil || !methodKeys["pkg:"+obj.Pkg().Path()] {
-						return true
-					}
-					var to string
-					switch o := obj.(type) {
-					case *types.TypeName:
-						if _, isParam := o.Type().(*types.TypeParam); isParam {
+					})
+				}
+				for _, root := range roots {
+					ast.Inspect(root, func(n ast.Node) bool {
+						id, ok := n.(*ast.Ident)
+						if !ok || callFuns[id] {
 							return true
 						}
-						to = o.Pkg().Path() + "." + o.Name()
-					case *types.Func:
-						to = callTarget(o, methodKeys)
-					default:
+						obj := info.Uses[id]
+						// Only uses of the workspace's own code: library types such
+						// as context.Context would add an edge to most functions.
+						if obj == nil || obj.Pkg() == nil || !methodKeys["pkg:"+obj.Pkg().Path()] {
+							return true
+						}
+						var to string
+						switch o := obj.(type) {
+						case *types.TypeName:
+							if _, isParam := o.Type().(*types.TypeParam); isParam {
+								return true
+							}
+							to = o.Pkg().Path() + "." + o.Name()
+						case *types.Func:
+							to = callTarget(o, methodKeys)
+						default:
+							return true
+						}
+						if to == from {
+							return true
+						}
+						rels = append(rels, Relationship{
+							From:             from,
+							To:               to,
+							Type:             string(RelReferences),
+							Confidence:       1.0,
+							ResolutionStatus: "RESOLVED",
+							ResolutionMethod: "GO_TYPES",
+							EpistemicClass:   "OBSERVATION",
+							Evidence:         evidenceAt(fset, id.Pos(), id.End()),
+						})
 						return true
-					}
-					if to == from {
-						return true
-					}
-					rels = append(rels, Relationship{
-						From:             from,
-						To:               to,
-						Type:             string(RelReferences),
-						Confidence:       1.0,
-						ResolutionStatus: "RESOLVED",
-						ResolutionMethod: "GO_TYPES",
-						EpistemicClass:   "OBSERVATION",
-						Evidence:         evidenceAt(fset, id.Pos(), id.End()),
 					})
-					return true
-				})
+				}
 			}
 		}
 	}
@@ -1026,6 +1010,44 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 		deduped = append(deduped, r)
 	}
 	return deduped
+}
+
+// refUnit is one declaration whose non-call uses are recorded: the entity
+// key they come from and the syntax to scan.
+type refUnit struct {
+	from  string
+	roots []ast.Node
+}
+
+// refUnits splits a declaration into the parts whose uses are recorded. A
+// function or method is scanned without its receiver (a method naming its
+// own type is not a use). Each type declaration is its own source, so a
+// struct field or interface method that names a type counts as a use of it
+// (blnk: the database.balance interface and model.Account's fields use
+// model.Balance). Package-level var/const come from the package.
+func refUnits(pkgPath string, decl ast.Decl) []refUnit {
+	switch d := decl.(type) {
+	case *ast.FuncDecl:
+		u := refUnit{from: declKey(pkgPath, d), roots: []ast.Node{d.Type}}
+		if d.Body != nil {
+			u.roots = append(u.roots, d.Body)
+		}
+		return []refUnit{u}
+	case *ast.GenDecl:
+		switch d.Tok {
+		case token.VAR, token.CONST:
+			return []refUnit{{from: pkgPath, roots: []ast.Node{d}}}
+		case token.TYPE:
+			var units []refUnit
+			for _, spec := range d.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					units = append(units, refUnit{from: pkgPath + "." + ts.Name.Name, roots: []ast.Node{ts.Type}})
+				}
+			}
+			return units
+		}
+	}
+	return nil
 }
 
 // declKey is the entity key of a function or method declaration, the same
