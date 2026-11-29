@@ -5,6 +5,7 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 ## [Unreleased]
 
 ### Fixed
+- The risk leaderboard's "direct callers" now counts distinct callers, like the criticality cards above it. It counted edges, so the same symbol could read 237 in the leaderboard and 236 on its card.
 - **Constants and variables are no longer recorded as implementing interfaces or defining methods**, and library stubs no longer count as callers. A constant of a named type (`const ActionTypeStartStepRun ActionType = ...`) was treated as a type: hatchet's unexported `enums.validator` interface topped the risk leaderboard with 397 "implementers", of which 330 were constants and 67 were the types themselves.
 - **A method's own type no longer counts as one of its callers, and no longer widens its blast radius.** The type-to-method DEFINES edge was counted by rankings, criticality tiers and blast radius, so every method had one extra "caller", and blast radius walked from a method to its type and on to every user of the type: blnk's `RecordTransaction` showed 60 affected entities within 3 hops, most of them reached only through the `Blnk` type.
 - **Repositories with a TypeScript root and a Python backend (or the reverse) are now analysed in both languages.** polarsource/polar has `package.json` at the root and its Python backend in `server/`; only the TypeScript clients were indexed (8,661 entities), so none of the backend's rules could be checked.

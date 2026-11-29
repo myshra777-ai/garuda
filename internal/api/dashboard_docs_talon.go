@@ -1243,7 +1243,7 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 				 GROUP BY c2.from_entity_id
 			)
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
-			       COALESCE(k.edges, 0) AS inbound,
+			       COALESCE(k.callers, 0) AS inbound,
 			       COALESCE(o.n, 0) AS outbound
 			FROM entities e
 			JOIN prod_entities pe ON pe.id = e.id
