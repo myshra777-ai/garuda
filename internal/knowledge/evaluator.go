@@ -318,7 +318,7 @@ const testPathFilter = `
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%.spec.%'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%fixture%'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%/testdata/%'
-	AND COALESCE(ef.file_path, '') !~* '/(testutils?|testhelpers?|testing|testsupport)/'
+	AND COALESCE(ef.file_path, '') !~* '/(testutils?|testhelpers?|testing|testsupport|test-utils?|__mocks__|integration-tests?|e2e|examples?)/'
 `
 
 // evaluateAnyCodeRule checks a rule that applies to all production code, such

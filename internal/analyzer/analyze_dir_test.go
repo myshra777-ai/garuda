@@ -68,7 +68,7 @@ func main() {
 		switch {
 		case r.Type == string(RelImports) && r.To == "fmt":
 			hasImportsFmt = true
-		case r.Type == string(RelCalls) && r.To == "example.com/test.Greet":
+		case r.Type == string(RelCalls) && r.To == "example.com/test.*User.Greet":
 			hasCallsGreet = true
 		case r.Type == string(RelCalls) && r.To == "fmt.Println":
 			hasCallsPrintln = true
@@ -93,7 +93,7 @@ func main() {
 		t.Errorf("expected IMPORTS edge to fmt (got %d relationships)", len(result.Relationships))
 	}
 	if !hasCallsGreet {
-		t.Errorf("expected CALLS edge to example.com/test.Greet (got %d relationships)", len(result.Relationships))
+		t.Errorf("expected CALLS edge to example.com/test.*User.Greet (got %d relationships)", len(result.Relationships))
 	}
 	if !hasCallsPrintln {
 		t.Errorf("expected CALLS edge to fmt.Println (got %d relationships)", len(result.Relationships))

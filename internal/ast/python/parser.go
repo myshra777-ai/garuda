@@ -129,7 +129,11 @@ func Parse(src, path, moduleName string) (*Module, error) {
 		}
 
 		// Function / method
-		if dm := reDef.FindStringSubmatch(text); dm != nil {
+		dm := reDef.FindStringSubmatch(text)
+		if dm == nil {
+			dm = matchNestedDef(text)
+		}
+		if dm != nil {
 			localTypes := parseParamTypes(dm[2])
 			fn := Function{
 				Name:       dm[1],
@@ -636,4 +640,76 @@ func splitTopLevel(s string, sep rune) []string {
 func attachDocstrings(m *Module, lines []cleanLine) {
 	_ = m
 	_ = lines
+}
+
+var reDefHead = regexp.MustCompile(`^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+
+// matchNestedDef parses a def whose parameters contain parentheses, as in
+// FastAPI's `session: AsyncSession = Depends(get_db_session)`, which reDef
+// cannot match. It returns the same groups as reDef: the whole match, the
+// name, the parameter list and the return annotation.
+func matchNestedDef(text string) []string {
+	head := reDefHead.FindStringSubmatch(text)
+	if head == nil {
+		return nil
+	}
+	open := len(head[0]) - 1
+	depth := 0
+	var quote byte
+	closeAt := -1
+	for i := open; i < len(text) && closeAt < 0; i++ {
+		c := text[i]
+		switch {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			depth--
+			if depth == 0 {
+				closeAt = i
+			}
+		}
+	}
+	if closeAt < 0 {
+		return nil
+	}
+	rest := strings.TrimSpace(text[closeAt+1:])
+	ret := ""
+	if strings.HasPrefix(rest, "->") {
+		colon := topLevelColon(rest)
+		if colon < 0 {
+			return nil
+		}
+		ret = strings.TrimSpace(rest[2:colon])
+		rest = rest[colon:]
+	}
+	if !strings.HasPrefix(rest, ":") {
+		return nil
+	}
+	return []string{text, head[1], text[open+1 : closeAt], ret}
+}
+
+// topLevelColon is the index of the first ":" outside brackets.
+func topLevelColon(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ':':
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
 }

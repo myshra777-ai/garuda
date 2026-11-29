@@ -69,7 +69,7 @@ func ProductionCallersCTE() string {
 }
 
 func testSQL(alias string) string {
-	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|__tests__|fixtures?)/'` +
+	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|fixtures?|integration-tests?|e2e|examples?)/'` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$'` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(test_[^/]*\.py|conftest\.py)$'` +
 		` OR COALESCE(` + alias + `.package, '') ~* '^tests?(\.|$)')`
@@ -78,5 +78,7 @@ func testSQL(alias string) string {
 func generatedSQL(alias string) string {
 	return `(COALESCE(` + alias + `.is_generated, false)` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(\.pb\.go|\.pb\.gw\.go|_gen\.go|\.gen\.go|_pb2(_grpc)?\.pyi?|\.pb\.ts|_pb\.ts|\.pb\.js|_pb\.js|\.generated\.tsx?)$'` +
-		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(zz_generated[^/]*|__generated__/.*)$')`
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(zz_generated[^/]*|__generated__/.*)$'` +
+		// ANTLR output (TSQLParser.ts, TSQLLexer.ts, ...) under a grammar folder.
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)grammar/[^/]*(Parser|Lexer|Listener|Visitor)\.[cm]?[jt]s$')`
 }

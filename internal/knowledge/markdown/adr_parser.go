@@ -228,13 +228,24 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 
 		// Plain-English rule, ADR normative sections only.
 		if len(symbols) == 0 && normative && !agentFile && !strings.Contains(sentence, "`") {
-			if subj, pred, obj := extractNaturalLanguageClaim(sentence, modality); subj != "" && obj != "" {
+			// A plain-English rule names its parts in a few words; a longer
+			// subject or object is a whole clause the split cut through
+			// ("Reserve 422 for request-payload validation" MUST NOT
+			// re-raise ...), not something a rule can be checked against.
+			if subj, pred, obj := extractNaturalLanguageClaim(sentence, modality); subj != "" && obj != "" &&
+				len(strings.Fields(subj)) <= maxPlainSubjectWords && len(strings.Fields(obj)) <= maxPlainObjectWords {
 				add(subj, modality, pred, obj, knowledge.ProvenanceInferred, 0.75, sentence)
 			}
 		}
 	}
 	return out
 }
+
+// Longest subject and object kept for a plain-English rule.
+const (
+	maxPlainSubjectWords = 4
+	maxPlainObjectWords  = 6
+)
 
 // newClaim builds a ClaimIR with consistent defaults.
 func newClaim(
@@ -487,6 +498,9 @@ var (
 	// prohibitionRegex is a sentence that forbids something without naming
 	// who: "Do not call", "Never use", "Avoid importing", "don't fall back to".
 	prohibitionRegex = regexp.MustCompile(`(?i)^(?:[a-z]+:\s*)?(?:do not|don't|never|avoid|must not)\s+(call(?:ing)?|us(?:e|ing)|introduc(?:e|ing)|invok(?:e|ing)|import(?:ing)?|fall(?:ing)? back to|rely(?:ing)? on|depend(?:ing)? on)\b`)
+	// clauseBreakRegex ends the part of a sentence a prohibition covers:
+	// a dash, a semicolon, or a turn to what to do instead.
+	clauseBreakRegex = regexp.MustCompile(`(?i)\s[-–—]\s|;|\b(?:instead|use|prefer)\b`)
 	// conditionalTailRegex marks a prohibition that applies only in some
 	// situation ("... before X", "... unless Y", "... when Z").
 	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
@@ -637,10 +651,17 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 	if strings.HasPrefix(strings.ToLower(sentence[loc[2]:loc[3]]), "import") {
 		pred = knowledge.PredicateImports
 	}
+	// The prohibition ends at the first clause break: in "Never use
+	// `node-fetch` - Use the built-in `fetch` function" the second name is
+	// what to use instead (trigger.dev .claude/skills/trigger-dev-tasks).
+	clauseEnd := len(sentence)
+	if m := clauseBreakRegex.FindStringIndex(sentence[loc[1]:]); m != nil {
+		clauseEnd = loc[1] + m[0]
+	}
 	var objs []string
 	lastEnd := 0
 	for _, sym := range codeIdentifiers(sentence) {
-		if sym.pos >= loc[1] {
+		if sym.pos >= loc[1] && sym.end <= clauseEnd {
 			objs = append(objs, sym.name)
 			lastEnd = sym.end
 		}
