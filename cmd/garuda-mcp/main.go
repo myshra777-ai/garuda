@@ -22,6 +22,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/budget"
 	"github.com/myshra777-ai/garuda/internal/config"
 	"github.com/myshra777-ai/garuda/internal/engine"
+	"github.com/myshra777-ai/garuda/internal/memlimit"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/tenant"
 	"github.com/myshra777-ai/garuda/internal/types"
@@ -46,6 +47,7 @@ type MCPServer struct {
 }
 
 func main() {
+	memlimit.Apply()
 	for _, arg := range os.Args[1:] {
 		switch arg {
 		case "--help", "-h", "help":
