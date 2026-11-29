@@ -1181,12 +1181,22 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 
 	if pgStore != nil && pgStore.Pool() != nil && hasIndexedCode {
 		rows, err := pgStore.Pool().Query(ctx, `
+			WITH `+store.ProductionCallersCTE()+`,
+			outbound AS MATERIALIZED (
+				SELECT c2.from_entity_id, COUNT(*)::int AS n
+				  FROM claims c2
+				 WHERE c2.workspace_id = $1
+				 GROUP BY c2.from_entity_id
+			)
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
-			       (SELECT COUNT(*)::int FROM claims c WHERE c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromProductionCodeSQL("c")+`) AS inbound,
-			       (SELECT COUNT(*)::int FROM claims c2 WHERE c2.from_entity_id = e.id AND c2.workspace_id = e.workspace_id) AS outbound
+			       COALESCE(k.edges, 0) AS inbound,
+			       COALESCE(o.n, 0) AS outbound
 			FROM entities e
+			JOIN prod_entities pe ON pe.id = e.id
+			LEFT JOIN prod_callers k ON k.to_entity_id = e.id
+			LEFT JOIN outbound o ON o.from_entity_id = e.id
 			WHERE e.workspace_id = $1
-			  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.ProductionCodeSQL("e")+`
+			  AND e.kind NOT IN ('external', 'package', 'file', 'module')
 			ORDER BY inbound DESC, outbound DESC, e.name ASC
 			LIMIT 15
 		`, workspaceID)

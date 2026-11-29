@@ -927,14 +927,15 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hubRows, err := pgStore.Pool().Query(ctx, `
+		WITH `+store.ProductionCallersCTE()+`
 		SELECT e.id, e.name, e.kind, e.package,
-		       COALESCE(r.name, 'unknown') AS repo, count(c.id) as callers
-		FROM entities e
-		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromProductionCodeSQL("c")+`
+		       COALESCE(r.name, 'unknown') AS repo, k.edges AS callers
+		FROM prod_callers k
+		JOIN entities e ON e.id = k.to_entity_id
+		JOIN prod_entities pe ON pe.id = e.id
 		LEFT JOIN repositories r ON r.id = e.repository_id
-		WHERE e.workspace_id = $1 AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.ProductionCodeSQL("e")+`
-		GROUP BY e.id, e.name, e.kind, e.package, r.name
-		ORDER BY callers DESC
+		WHERE e.workspace_id = $1 AND e.kind NOT IN ('external', 'package', 'file', 'module')
+		ORDER BY callers DESC, e.name ASC
 		LIMIT 5
 	`, workspaceID)
 	topHubs := make([]HubDTO, 0)

@@ -40,6 +40,34 @@ func FromProductionCodeSQL(claimAlias string) string {
 		generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
 }
 
+// ProductionCallersCTE returns two WITH-clause entries, to be placed after
+// WITH, for a query whose $1 is a workspace id:
+//
+//	prod_entities(id)                    production entities of the workspace
+//	prod_callers(to_entity_id, callers, edges)
+//	                                     per target: distinct production callers
+//	                                     and the number of edges from them
+//
+// Ranking queries join prod_callers instead of filtering each claim with a
+// correlated lookup. The patterns are evaluated once per entity of the
+// workspace and both steps are materialized, so the plan stays linear in the
+// workspace size (the correlated form took minutes on polarsource/polar).
+func ProductionCallersCTE() string {
+	return `prod_entities AS MATERIALIZED (
+			SELECT pe.id FROM entities pe
+			 WHERE pe.workspace_id = $1` + ProductionCodeSQL("pe") + `
+		),
+		prod_callers AS MATERIALIZED (
+			SELECT c.to_entity_id,
+			       COUNT(DISTINCT c.from_entity_id)::int AS callers,
+			       COUNT(*)::int AS edges
+			  FROM claims c
+			  JOIN prod_entities p ON p.id = c.from_entity_id
+			 WHERE c.workspace_id = $1
+			 GROUP BY c.to_entity_id
+		)`
+}
+
 func testSQL(alias string) string {
 	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|__tests__|fixtures?)/'` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$'` +

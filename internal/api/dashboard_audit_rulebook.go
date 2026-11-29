@@ -145,14 +145,15 @@ func liveCriticalityTiers(ctx context.Context, pgStore *store.PostgresStore, wor
 		return tiers
 	}
 	rows, err := pgStore.Pool().Query(ctx, `
+		WITH `+store.ProductionCallersCTE()+`
 		SELECT COALESCE(NULLIF(e.package_path, ''), NULLIF(e.package, ''), ''), e.name, e.kind,
 		       COALESCE(e.file_path, ''),
-		       COUNT(DISTINCT c.from_entity_id)::int AS callers_count
-		  FROM entities e
-		  JOIN claims c ON c.workspace_id = e.workspace_id AND c.to_entity_id = e.id`+store.FromProductionCodeSQL("c")+`
+		       k.callers AS callers_count
+		  FROM prod_callers k
+		  JOIN entities e ON e.id = k.to_entity_id
+		  JOIN prod_entities pe ON pe.id = e.id
 		 WHERE e.workspace_id = $1
-		   AND e.kind NOT IN ('external', 'package', 'file')`+store.ProductionCodeSQL("e")+`
-		 GROUP BY e.id, e.package_path, e.package, e.name, e.kind, e.file_path
+		   AND e.kind NOT IN ('external', 'package', 'file')
 		 ORDER BY callers_count DESC, e.name ASC
 		 LIMIT 8
 	`, workspaceID)
