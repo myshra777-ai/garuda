@@ -221,3 +221,57 @@ type node struct{ next *node }
 		t.Errorf("a type referring to itself was recorded as a use")
 	}
 }
+
+// A constant of a named type is not a type: it must not be recorded as
+// implementing an interface or defining methods. Seen on hatchet: 330
+// enum constants were listed as implementers of enums.validator.
+func TestConstantsDoNotImplementInterfaces(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.22\n")
+	write("w/w.go", `package w
+
+type validator interface{ Valid() bool }
+
+type Kind string
+
+func (k Kind) Valid() bool { return k != "" }
+
+const (
+	KindA Kind = "a"
+	KindB Kind = "b"
+)
+
+var Default = KindA
+`)
+	ws, err := analyzer.DiscoverWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := analyzer.AnalyzeWorkspace(context.Background(), ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	impl := map[string]bool{}
+	for _, r := range res.Relationships {
+		if r.Type == string(analyzer.RelImplements) || r.Type == string(analyzer.RelDefines) {
+			impl[r.From] = true
+		}
+	}
+	if !impl["example.com/m/w.Kind"] {
+		t.Errorf("the type Kind should implement validator and define Valid: %v", impl)
+	}
+	for _, c := range []string{"example.com/m/w.KindA", "example.com/m/w.KindB", "example.com/m/w.Default"} {
+		if impl[c] {
+			t.Errorf("%s is a value, not a type, but was recorded as implementing or defining", c)
+		}
+	}
+}

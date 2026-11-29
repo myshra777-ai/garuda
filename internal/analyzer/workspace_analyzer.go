@@ -732,8 +732,13 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	if pkg != nil && pkg.Scope() != nil {
 		scope := pkg.Scope()
 		for _, name := range scope.Names() {
-			obj := scope.Lookup(name)
-			if obj == nil {
+			// Only type declarations. A constant or variable of a named type
+			// (const ActionTypeStartStepRun ActionType = ...) has the type's
+			// methods too, and was recorded as defining them and implementing
+			// its interfaces: hatchet's unexported enums.validator interface
+			// showed 397 "implementers", 330 of them constants.
+			obj, isType := scope.Lookup(name).(*types.TypeName)
+			if !isType || obj == nil {
 				continue
 			}
 			namedType, ok := obj.Type().(*types.Named)

@@ -40,7 +40,7 @@ func FromProductionCodeSQL(claimAlias string) string {
 	return ` AND ` + claimAlias + `.claim_type <> 'DEFINES'` +
 		` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
 		`.from_entity_id AND gen.workspace_id = ` + claimAlias + `.workspace_id AND (` +
-		generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
+		generatedSQL("gen") + ` OR ` + testSQL("gen") + ` OR gen.kind IN ('external', 'package', 'file', 'module')))`
 }
 
 // ProductionCallersCTE returns two WITH-clause entries, to be placed after
@@ -58,7 +58,8 @@ func FromProductionCodeSQL(claimAlias string) string {
 func ProductionCallersCTE() string {
 	return `prod_entities AS MATERIALIZED (
 			SELECT pe.id FROM entities pe
-			 WHERE pe.workspace_id = $1` + ProductionCodeSQL("pe") + `
+			 WHERE pe.workspace_id = $1
+			   AND pe.kind NOT IN ('external', 'package', 'file', 'module')` + ProductionCodeSQL("pe") + `
 		),
 		prod_callers AS MATERIALIZED (
 			SELECT c.to_entity_id,
