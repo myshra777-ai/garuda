@@ -75,7 +75,7 @@ func ProductionCallersCTE() string {
 
 func testSQL(alias string) string {
 	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|mocks?|fixtures?|integration-tests?|e2e|examples?)/'` +
-		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$'` +
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.([cm]?[jt]sx?|py))$'` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(test_[^/]*\.py|conftest\.py)$'` +
 		` OR COALESCE(` + alias + `.package, '') ~* '^tests?(\.|$)')`
 }

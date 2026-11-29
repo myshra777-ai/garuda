@@ -473,6 +473,9 @@ func TestParseADR_DataNameIsNotACallRule(t *testing.T) {
 	body := "# Code style\n\n" +
 		"Don't use the `id` DB field in Django models, instead use `pk` when referencing the object ID.\n\n" +
 		"Never read the `legacy_mode` flag directly.\n\n" +
+		"- **NEVER use** `styles`(v8) or `sx`(v6) props.\n\n" +
+		"Do not use the removed `activeIndex` prop to control highlighting.\n\n" +
+		"Do not call `panic`, `log.Fatal` or `os.Exit` in handlers.\n\n" +
 		"Do not call `os.Exit` in library code.\n"
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -485,10 +488,10 @@ func TestParseADR_DataNameIsNotACallRule(t *testing.T) {
 	for _, c := range claims {
 		got[c.Object] = true
 	}
-	if got["id"] || got["pk"] || got["legacy_mode"] {
+	if got["id"] || got["pk"] || got["legacy_mode"] || got["styles"] || got["sx"] || got["activeIndex"] {
 		t.Errorf("a data name became a call rule: %v", got)
 	}
-	if !got["os.Exit"] {
+	if !got["os.Exit"] || !got["panic"] || !got["log.Fatal"] {
 		t.Errorf("the call rule was lost: %v", got)
 	}
 }
