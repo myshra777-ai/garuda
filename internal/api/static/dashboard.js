@@ -1150,7 +1150,9 @@ function renderPolicies(data) {
             chip.textContent = "block #" + data.latest_merkle_anchor;
             chip.classList.remove("invalid");
         } else {
-            chip.textContent = "not anchored";
+            // The latest policy check has no ledger block (often: no check yet).
+            // Plain "not anchored" read as if the workspace ledger were missing.
+            chip.textContent = decided ? "check not anchored" : "no check yet";
             chip.classList.remove("invalid");
         }
     }
@@ -2169,7 +2171,7 @@ function renderTalonVerdict(verdict) {
     setText("talon-baseline-count", String(verdict.baseline_violations_count || 0));
     setText("talon-adr-contra-count", String(verdict.adr_contradictions_count || 0));
     setText("talon-duration-ms", verdict.duration_ms ? (verdict.duration_ms + "ms") : "—");
-    setText("talon-merkle-chip", verdict.merkle_block_height ? ("block #" + verdict.merkle_block_height) : "not anchored");
+    setText("talon-merkle-chip", verdict.merkle_block_height ? ("block #" + verdict.merkle_block_height) : "check not anchored");
 
     var termStatus = document.getElementById("talon-term-status");
     if (termStatus) {
@@ -2372,7 +2374,7 @@ function renderRiskHubsTable() {
                 '<div style="color:var(--muted); font-size:10.5px;">' + escapeHTML(shortenPath(h.file || "")) + '</div>' +
             '</td>' +
             '<td>' +
-                '<div style="font-weight:650; font-size:12px;">' + h.inbound_callers + ' direct callers · ~' + h.transitive_radius + ' transitive</div>' +
+                '<div style="font-weight:650; font-size:12px;">' + h.inbound_callers + ' direct callers' + (h.transitive_radius > 0 ? ' · ' + h.transitive_radius + ' within 3 hops' : '') + '</div>' +
                 '<div style="font-size:11px; color:var(--muted);">' + h.outbound_callees + ' outgoing callees</div>' +
             '</td>' +
             '<td>' + rulesHtml + '</td>' +
@@ -2479,7 +2481,7 @@ function openPreEditBriefDrawer(symbolName) {
     html += propertyRow("Package", h.package);
     html += propertyRow("Source File", h.file || h.package);
     html += propertyRow("Direct Callers", h.inbound_callers + " inbound edges");
-    html += propertyRow("Transitive Impact", "~" + h.transitive_radius + " downstream/upstream symbols");
+    html += propertyRow("Transitive Impact", h.transitive_radius > 0 ? h.transitive_radius + " symbols reach it within 3 hops (measured)" : "Not measured");
     html += propertyRow("Risk Tier", h.risk_tier + " (Score " + h.risk_score + "/100)");
     html += '</div>';
 

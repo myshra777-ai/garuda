@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1204,33 +1203,15 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 			for rows.Next() {
 				var rh RiskHubDTO
 				if rows.Scan(&rh.ID, &rh.Name, &rh.Kind, &rh.Package, &rh.File, &rh.InboundCallers, &rh.OutboundCallees) == nil {
-					rh.TransitiveRadius = int(math.Min(float64(rh.InboundCallers*3+rh.OutboundCallees), 250))
-					// The score uses only measured fan-in and fan-out, never package names.
-					score := 35 + rh.InboundCallers*4 + rh.OutboundCallees*2
-					if score > 98 {
-						score = 98
-					}
-					rh.RiskScore = score
-					switch {
-					case score >= 80:
-						rh.RiskTier = "CRITICAL"
-						criticalCount++
-					case score >= 65:
-						rh.RiskTier = "HIGH"
-						highCount++
-					case score >= 45:
-						rh.RiskTier = "MEDIUM"
-					default:
-						rh.RiskTier = "LOW"
-					}
 					rh.EpistemicStatus = "STATIC"
 					rh.GoverningRules = []string{}
-					rh.BlastRadiusSummary = fmt.Sprintf("%d direct callers · ~%d transitive symbols across %s", rh.InboundCallers, rh.TransitiveRadius, shortenString(rh.Package, 32))
 					riskHubs = append(riskHubs, rh)
 				}
 			}
 			rows.Close()
 		}
+		measureTransitiveCallers(ctx, pgStore, workspaceID, riskHubs)
+		criticalCount, highCount = scoreRiskHubs(riskHubs)
 	}
 
 	sort.Slice(riskHubs, func(i, j int) bool {
