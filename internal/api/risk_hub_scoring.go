@@ -37,11 +37,11 @@ func measureTransitiveCallers(ctx context.Context, pgStore *store.PostgresStore,
 		WITH RECURSIVE up(hub, ent, depth) AS (
 			SELECT h.id, c.from_entity_id, 1
 			  FROM unnest($2::uuid[]) AS h(id)
-			  JOIN claims c ON c.to_entity_id = h.id AND c.workspace_id = $1
+			  JOIN claims c ON c.to_entity_id = h.id AND c.workspace_id = $1 AND c.claim_type <> 'DEFINES'
 			UNION
 			SELECT u.hub, c.from_entity_id, u.depth + 1
 			  FROM up u
-			  JOIN claims c ON c.to_entity_id = u.ent AND c.workspace_id = $1
+			  JOIN claims c ON c.to_entity_id = u.ent AND c.workspace_id = $1 AND c.claim_type <> 'DEFINES'
 			 WHERE u.depth < $3
 		)
 		SELECT hub::text, COUNT(DISTINCT ent)::int

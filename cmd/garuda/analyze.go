@@ -272,6 +272,10 @@ func handleAnalyze(path string) {
 		os.Exit(1)
 	}
 
+	if n := analyzer.MarkLinguistGenerated(absPath, result); n > 0 {
+		fmt.Printf("   🏭 %d entities in files .gitattributes marks linguist-generated are treated as generated code\n", n)
+	}
+
 	if result.BuildContext != nil {
 		if analyzeCommitOverride != "" {
 			result.BuildContext.CommitSHA = analyzeCommitOverride

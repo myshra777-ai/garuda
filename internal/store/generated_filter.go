@@ -35,9 +35,12 @@ func FromProductionCodeSQL(claimAlias string) string {
 	// planner never evaluates the path patterns over every workspace's
 	// entities (a hash anti-join over the whole table took more than 15s on
 	// a database holding a dozen scanned repositories).
-	return ` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
+	// A DEFINES edge runs from a type to its own method: the owner, not a
+	// user, so it never counts as a caller.
+	return ` AND ` + claimAlias + `.claim_type <> 'DEFINES'` +
+		` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
 		`.from_entity_id AND gen.workspace_id = ` + claimAlias + `.workspace_id AND (` +
-		generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
+		generatedSQL("gen") + ` OR ` + testSQL("gen") + ` OR gen.kind IN ('external', 'package', 'file', 'module')))`
 }
 
 // ProductionCallersCTE returns two WITH-clause entries, to be placed after
@@ -55,7 +58,8 @@ func FromProductionCodeSQL(claimAlias string) string {
 func ProductionCallersCTE() string {
 	return `prod_entities AS MATERIALIZED (
 			SELECT pe.id FROM entities pe
-			 WHERE pe.workspace_id = $1` + ProductionCodeSQL("pe") + `
+			 WHERE pe.workspace_id = $1
+			   AND pe.kind NOT IN ('external', 'package', 'file', 'module')` + ProductionCodeSQL("pe") + `
 		),
 		prod_callers AS MATERIALIZED (
 			SELECT c.to_entity_id,
@@ -64,13 +68,14 @@ func ProductionCallersCTE() string {
 			  FROM claims c
 			  JOIN prod_entities p ON p.id = c.from_entity_id
 			 WHERE c.workspace_id = $1
+			   AND c.claim_type <> 'DEFINES'
 			 GROUP BY c.to_entity_id
 		)`
 }
 
 func testSQL(alias string) string {
 	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|mocks?|fixtures?|integration-tests?|e2e|examples?)/'` +
-		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$'` +
+		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.([cm]?[jt]sx?|py))$'` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(^|/)(test_[^/]*\.py|conftest\.py)$'` +
 		` OR COALESCE(` + alias + `.package, '') ~* '^tests?(\.|$)')`
 }

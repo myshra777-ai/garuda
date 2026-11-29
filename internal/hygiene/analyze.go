@@ -98,7 +98,9 @@ func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) 
 
 	incoming := make(map[string]int, len(entities))
 	for _, relationship := range relationships {
-		if relationship.To != "" {
+		// A type DEFINES its own methods; that edge is not a use, so it must
+		// not hide a method nothing calls.
+		if relationship.To != "" && relationship.Type != string(analyzer.RelDefines) {
 			incoming[relationship.To]++
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -249,7 +250,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	}
 
 	// Pass 3: Cross-package structural interface & struct embedding satisfaction fallback (deduplicated against existing edges)
-	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships)
+	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships, packageImports(packageFiles))
 	result.Relationships = append(result.Relationships, implRels...)
 	embedRels := deriveWorkspaceStructEmbeddings(result.Entities, result.Relationships)
 	result.Relationships = append(result.Relationships, embedRels...)
@@ -278,9 +279,34 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	return result, nil
 }
 
+// packageImports maps each parsed package to the import paths its files use.
+func packageImports(packageFiles map[string][]*ast.File) map[string]map[string]bool {
+	out := make(map[string]map[string]bool, len(packageFiles))
+	for pkgPath, files := range packageFiles {
+		set := make(map[string]bool)
+		for _, f := range files {
+			for _, im := range f.Imports {
+				if p, err := strconv.Unquote(im.Path.Value); err == nil {
+					set[p] = true
+				}
+			}
+		}
+		out[pkgPath] = set
+	}
+	return out
+}
+
 // deriveWorkspaceInterfaceImplementations computes structural IMPLEMENTS edges
 // across workspace structs and interfaces when not already emitted by go/types.
-func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Relationship) []Relationship {
+//
+// It matches method names only, so it pairs a struct with an interface only
+// when the struct's package is the interface's package or imports it, as the
+// go/types pass does. Without that, every type with a Validate method
+// "implemented" every one-method Validate interface in the module: on
+// openmeter an unexported interface in api/v3/filters had 1,070 implementers
+// across the repository and ranked among its riskiest code. A package whose
+// imports are unknown (served from the cache) keeps the old behaviour.
+func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Relationship, imports map[string]map[string]bool) []Relationship {
 	var interfaces []Entity
 	var structs []Entity
 	methodsByStruct := make(map[string]map[string]bool)
@@ -323,6 +349,11 @@ func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Re
 			if st.Name == iface.Name && st.Package == iface.Package {
 				continue
 			}
+			if st.Package != iface.Package {
+				if imps, known := imports[st.Package]; known && !imps[iface.Package] {
+					continue
+				}
+			}
 			allMatch := true
 			for _, m := range iface.Methods {
 				if !stMethods[m.Name] {
@@ -342,9 +373,9 @@ func deriveWorkspaceInterfaceImplementations(allEntities []Entity, existing []Re
 					From:             fromQ,
 					To:               toQ,
 					Type:             string(RelImplements),
-					Confidence:       1.0,
+					Confidence:       0.9,
 					ResolutionStatus: "RESOLVED",
-					ResolutionMethod: "GO_TYPES",
+					ResolutionMethod: "HEURISTIC",
 					EpistemicClass:   "OBSERVATION",
 					Evidence: Evidence{
 						File:      st.File,
@@ -732,8 +763,13 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	if pkg != nil && pkg.Scope() != nil {
 		scope := pkg.Scope()
 		for _, name := range scope.Names() {
-			obj := scope.Lookup(name)
-			if obj == nil {
+			// Only type declarations. A constant or variable of a named type
+			// (const ActionTypeStartStepRun ActionType = ...) has the type's
+			// methods too, and was recorded as defining them and implementing
+			// its interfaces: hatchet's unexported enums.validator interface
+			// showed 397 "implementers", 330 of them constants.
+			obj, isType := scope.Lookup(name).(*types.TypeName)
+			if !isType || obj == nil {
 				continue
 			}
 			namedType, ok := obj.Type().(*types.Named)

@@ -503,6 +503,14 @@ var (
 	clauseBreakRegex = regexp.MustCompile(`(?i)\s[-–—]\s|;|\b(?:instead|use|prefer)\b`)
 	// conditionalTailRegex marks a prohibition that applies only in some
 	// situation ("... before X", "... unless Y", "... when Z").
+	// dataNounRegex follows a name that is data, not a function: "Don't use
+	// the `id` DB field" (saleor AGENTS.md) forbids a model field, which a
+	// call-graph rule would match against every `id.isdigit()`.
+	dataNounRegex = regexp.MustCompile(`(?i)^\s*(?:(?:db|database|model|query|url|env(?:ironment)?|config(?:uration)?|form|request|response)\s+)?(?:field|fields|column|columns|attribute|attributes|property|properties|prop|props|parameter|parameters|param|params|argument|arguments|arg|args|variable|variables|key|keys|flag|flags|option|options|setting|settings|value|values|header|headers|table|tables)\b`)
+	// parentheticalRegex strips a leading "(v8)" after a name, and
+	// listJoinRegex is the text between two names of one list.
+	parentheticalRegex   = regexp.MustCompile(`^\s*\([^)]*\)`)
+	listJoinRegex        = regexp.MustCompile(`(?i)^\s*(?:\([^)]*\))?\s*(?:,|/|\bor\b|\band\b|,\s*(?:or|and)\b)\s*$`)
 	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
 	fileExtensions       = map[string]bool{"yaml": true, "yml": true, "json": true, "md": true, "lock": true, "toml": true, "go": true, "py": true, "ts": true, "tsx": true, "js": true, "mod": true, "sum": true, "txt": true, "sh": true, "proto": true, "sql": true, "env": true, "cfg": true, "ini": true}
 	agentFileNames       = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
@@ -658,13 +666,36 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 	if m := clauseBreakRegex.FindStringIndex(sentence[loc[1]:]); m != nil {
 		clauseEnd = loc[1] + m[0]
 	}
-	var objs []string
-	lastEnd := 0
+	var inClause []codeSymbol
 	for _, sym := range codeIdentifiers(sentence) {
 		if sym.pos >= loc[1] && sym.end <= clauseEnd {
-			objs = append(objs, sym.name)
-			lastEnd = sym.end
+			inClause = append(inClause, sym)
 		}
+	}
+	// Names joined by "or", "and", commas or slashes form one list; a data
+	// noun after any of them ("`styles`(v8) or `sx`(v6) props", lightdash's
+	// frontend guide) makes the whole list data.
+	var objs []string
+	lastEnd := 0
+	for i := 0; i < len(inClause); {
+		j := i
+		for j+1 < len(inClause) && listJoinRegex.MatchString(sentence[inClause[j].end:inClause[j+1].pos]) {
+			j++
+		}
+		data := false
+		for k := i; k <= j; k++ {
+			if dataNounRegex.MatchString(parentheticalRegex.ReplaceAllString(sentence[inClause[k].end:], "")) {
+				data = true
+				break
+			}
+		}
+		if !data {
+			for k := i; k <= j; k++ {
+				objs = append(objs, inClause[k].name)
+				lastEnd = inClause[k].end
+			}
+		}
+		i = j + 1
 	}
 	// "Do not use `Div` before exact rounding decisions" forbids a use in a
 	// situation, not every call; a call-graph check cannot see the situation.

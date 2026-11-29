@@ -170,6 +170,9 @@ func (s *PostgresStore) BuildImpactIndex(ctx context.Context, workspaceID uuid.U
 		JOIN entities se ON c.from_entity_id = se.id
 		JOIN entities te ON c.to_entity_id = te.id
 		WHERE c.workspace_id = $1
+		  -- A type DEFINES its methods; changing a method does not reach
+		  -- every user of the type through that edge.
+		  AND c.claim_type <> 'DEFINES'
 	`
 	rows, err := s.pool.Query(ctx, query, workspaceID)
 	if err != nil {
