@@ -1499,12 +1499,24 @@ function renderDocsGraphAndTables() {
     setText("dg-stat-total-comps", formatNumber(st.total_components != null ? st.total_components : compsArr.length));
     setText("dg-stat-code-nodes", formatNumber(st.connected_code_nodes || 0));
     setText("dg-stat-edges", formatNumber(st.total_graph_edges != null ? st.total_graph_edges : edgesArr.length));
-    var enforcedCount = st.verified_components != null ? st.verified_components : 0;
-    setText("dg-stat-enforced", formatNumber(enforcedCount));
+    // "Hold" is a rule the code was checked against and obeys; "broken" is
+    // one it contradicts. Neither means Talon enforces it.
+    var holdCount = st.verified_components != null ? st.verified_components : 0;
+    var brokenCount = st.contradicted_count != null ? st.contradicted_count : 0;
+    setText("dg-stat-enforced", formatNumber(holdCount));
+    setText("dg-stat-broken", formatNumber(brokenCount));
     var dgBadge = document.getElementById("dg-stat-verdict-badge");
     if (dgBadge) {
-        dgBadge.textContent = enforcedCount > 0 ? "ENFORCED" : (compsArr.length > 0 ? "NOT ENFORCED YET" : "NO RULES YET");
-        dgBadge.className = "badge-pill " + (enforcedCount > 0 ? "success" : "neutral");
+        if (brokenCount > 0) {
+            dgBadge.textContent = brokenCount + (brokenCount === 1 ? " RULE BROKEN" : " RULES BROKEN");
+            dgBadge.className = "badge-pill critical";
+        } else if (holdCount > 0) {
+            dgBadge.textContent = "CHECKED RULES HOLD";
+            dgBadge.className = "badge-pill success";
+        } else {
+            dgBadge.textContent = compsArr.length > 0 ? "NOT CHECKABLE YET" : "NO RULES YET";
+            dgBadge.className = "badge-pill neutral";
+        }
     }
     setText("nav-badge-docsgraph", String(docsArr.length) + " Docs");
 
@@ -2367,7 +2379,7 @@ function renderRiskHubsTable() {
         tr.innerHTML =
             '<td>' +
                 '<div style="display:flex; align-items:center; gap:8px;">' +
-                    '<span class="risk-score-pill ' + escapeHTML(h.risk_tier) + '">' + h.risk_score + ' · ' + escapeHTML(h.risk_tier) + '</span>' +
+                    '<span class="risk-score-pill ' + escapeHTML(h.risk_tier) + '" style="white-space:nowrap;">' + h.risk_score + ' · ' + escapeHTML(h.risk_tier) + '</span>' +
                     '<div class="risk-bar-track"><div class="risk-bar-fill" style="width:' + h.risk_score + '%; background:' + barColor + ';"></div></div>' +
                 '</div>' +
             '</td>' +
@@ -2380,14 +2392,15 @@ function renderRiskHubsTable() {
                 '<div style="color:var(--muted); font-size:10.5px;">' + escapeHTML(shortenPath(h.file || "")) + '</div>' +
             '</td>' +
             '<td>' +
-                '<div style="font-weight:650; font-size:12px;">' + h.inbound_callers + ' direct callers' + (h.transitive_radius > 0 ? ' · ' + h.transitive_radius + ' within 3 hops' : '') + '</div>' +
-                '<div style="font-size:11px; color:var(--muted);">' + h.outbound_callees + ' outgoing callees</div>' +
+                '<div style="font-weight:650; font-size:12px; white-space:nowrap;">' + formatNumber(h.inbound_callers) + ' direct callers</div>' +
+                (h.transitive_radius > 0 ? '<div style="font-size:11.5px; color:var(--text-2); white-space:nowrap;">' + formatNumber(h.transitive_radius) + ' within 3 hops</div>' : '') +
+                '<div style="font-size:11px; color:var(--muted); white-space:nowrap;">' + formatNumber(h.outbound_callees) + ' outgoing callees</div>' +
             '</td>' +
             '<td>' + rulesHtml + '</td>' +
             '<td>' +
-                '<div style="display:flex; gap:6px;">' +
-                    '<button class="btn-secondary" style="height:26px; font-size:11px;" onclick="event.stopPropagation(); openPreEditBriefDrawer(\'' + escapeJS(h.name) + '\')">Pre-Edit Brief</button>' +
-                    '<button class="btn-primary" style="height:26px; font-size:11px;" onclick="event.stopPropagation(); focusSymbolOnArchitectureMap(\'' + escapeJS(h.name) + '\', \'' + escapeJS(h.package) + '\', null)">1-Hop Map →</button>' +
+                '<div style="display:flex; flex-direction:column; align-items:stretch; gap:6px;">' +
+                    '<button class="btn-secondary" style="height:26px; font-size:11px; white-space:nowrap;" onclick="event.stopPropagation(); openPreEditBriefDrawer(\'' + escapeJS(h.name) + '\')" title="Pre-edit brief">Brief</button>' +
+                    '<button class="btn-primary" style="height:26px; font-size:11px; white-space:nowrap;" onclick="event.stopPropagation(); focusSymbolOnArchitectureMap(\'' + escapeJS(h.name) + '\', \'' + escapeJS(h.package) + '\', null)" title="1-hop map">Map</button>' +
                 '</div>' +
             '</td>';
 
@@ -4746,7 +4759,7 @@ function renderCriticalityTiersGrid() {
                 '<span class="mono" style="font-size:11px; font-weight:700; color:var(--text-2);">' + (t.callers_count || 0) + ' callers</span>' +
             '</div>' +
             '<div style="font-weight:700; font-size:13.5px; color:var(--text); margin-top:4px;">' + escapeHTML(t.surface_name) + '</div>' +
-            '<div class="mono" style="font-size:10.5px; color:var(--muted);">Packages: ' + escapeHTML(t.package_pattern) + '</div>' +
+            '<div class="mono" style="font-size:10.5px; color:var(--muted); overflow-wrap:anywhere;">Packages: ' + escapeHTML(t.package_pattern) + '</div>' +
             '<div style="font-size:11.5px; color:var(--text-2); line-height:1.45; margin-top:4px;">' + escapeHTML(t.blast_radius_impact) + '</div>' +
             '<div style="margin-top:auto; padding-top:8px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">' +
                 '<span class="kbd-chip">' + escapeHTML(t.human_policy_action) + '</span>' +

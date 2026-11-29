@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -221,7 +222,12 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 				}
 			}
 		}
-		if len(matched) == 0 && len(entities) > 0 {
+		// Only a workspace with no indexed code gets placeholder links; in an
+		// indexed workspace a rule that names no code links to nothing, rather
+		// than to the first two symbols in alphabetical order (on openmeter,
+		// "do not call context.Background" was drawn as governing Access and
+		// AccessConfig).
+		if len(matched) == 0 && len(entities) > 0 && graphSourceMode != "live_indexed_ast" {
 			for i := 0; i < len(entities) && len(matched) < 2; i++ {
 				e := entities[i]
 				matched = append(matched, LinkedCodeRef{
@@ -435,7 +441,14 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 
 					// Link a rule only to the code it names. Extra keywords here used
 					// to attach any rule to unrelated "payment" or "store" symbols.
-					linked := matchCodeSymbols(subj, obj)
+					var linked []LinkedCodeRef
+					if isCanonicalIndexedWorkspace {
+						linked = matchCodeSymbols(subj, obj)
+					} else {
+						// A repository's rule links to the code it names exactly,
+						// and a contradicted rule to the functions that break it.
+						linked = exactRuleSymbols(ctx, pgStore, workspaceID, entities, subj, obj, status, reason)
+					}
 					// A rule that has not been evaluated is unverified, not supported.
 					effectiveStatus := status
 					if effectiveStatus == "" {
@@ -1669,4 +1682,48 @@ func shortenString(s string, maxLen int) string {
 		return s
 	}
 	return s[:maxLen-1] + "…"
+}
+
+var ruleExampleRegex = regexp.MustCompile(`([A-Za-z_$][A-Za-z0-9_$.]*) \(([^():;]+):(\d+)\)`)
+
+// exactRuleSymbols returns the code a repository rule is about: indexed
+// symbols whose name is exactly the rule's subject or object, and, for a
+// contradicted rule, the example functions its verdict names
+// ("for example RegisterRoutes (api/v3/server/server.go:431)").
+func exactRuleSymbols(ctx context.Context, pgStore *store.PostgresStore, workspaceID uuid.UUID, entities []EntityRecord, subj, obj, status, reason string) []LinkedCodeRef {
+	var out []LinkedCodeRef
+	seen := map[string]bool{}
+	add := func(e EntityRecord, rel string) {
+		if seen[e.ID] || len(out) >= 5 {
+			return
+		}
+		seen[e.ID] = true
+		out = append(out, LinkedCodeRef{ID: e.ID, Name: e.Name, Kind: e.Kind, Package: e.Package, File: e.File, Relation: rel, MatchMethod: "ast_exact"})
+	}
+	if status == "CONTRADICTED" && pgStore != nil && pgStore.Pool() != nil {
+		for _, m := range ruleExampleRegex.FindAllStringSubmatch(reason, 3) {
+			var e EntityRecord
+			err := pgStore.Pool().QueryRow(ctx, `
+				SELECT id::text, name, kind, COALESCE(package, ''), COALESCE(file_path, ''), is_exported
+				FROM entities
+				WHERE workspace_id = $1 AND name = $2 AND kind != 'external' AND file_path LIKE '%' || $3
+				ORDER BY line_start
+				LIMIT 1`, workspaceID, m[1], m[2]).Scan(&e.ID, &e.Name, &e.Kind, &e.Package, &e.File, &e.Exported)
+			if err == nil {
+				add(e, "VIOLATES")
+			}
+		}
+	}
+	for _, name := range []string{subj, obj} {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "*" {
+			continue
+		}
+		for _, e := range entities {
+			if e.Name == name || e.Package+"."+e.Name == name {
+				add(e, "GOVERNED_BY")
+			}
+		}
+	}
+	return out
 }
