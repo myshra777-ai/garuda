@@ -151,10 +151,14 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		if c.Predicate == PredicateCalls || predUpper == "CALLS" || predUpper == "IMPORTS" || predUpper == "USE" || predUpper == "USES" {
 			if c.Modality == ModalityMustNot {
 				if objErr != nil {
-					// If the forbidden target (e.g. DirectBankAPI) does not even exist in production AST, MUST_NOT CALLS is statically satisfied!
-					status = StatusSupported
-					reason = fmt.Sprintf("VERIFIED_STATIC_AST: Forbidden target '%s' is absent from production AST", c.Object)
-					stats.Supported++
+					// A forbidden target missing from the graph is not proof the
+					// rule holds: it may be a library or built-in call the graph
+					// does not record, or live in a language that was not
+					// indexed (polarsource/polar: a TypeScript CLI rule was
+					// "verified" against the Python graph).
+					status = StatusUnverified
+					reason = fmt.Sprintf("NOT_IN_CALL_GRAPH: '%s' is not in the indexed call graph (library and built-in calls, calls through interfaces or variables, and code in languages that were not indexed may not be recorded), so this rule could not be checked", c.Object)
+					stats.Unverified++
 					e.updateClaim(ctx, c.ID, &subjectID, status, reason)
 					continue
 				}
