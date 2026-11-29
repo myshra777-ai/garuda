@@ -918,6 +918,14 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Take in the repository's own rules (agent instruction files and
+	// decision records) so the Docs & Rules graph and the rule checks are
+	// filled without a separate upload. Read-only: nothing in the clone changes.
+	docsIngested, rulesExtracted := 0, 0
+	if pg, ok := s.store.(*store.PostgresStore); ok {
+		docsIngested, rulesExtracted = ingestRepoRuleDocs(ctx, pg, tenantID, workspaceID, wsName, targetPath)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":                analyzeStatus,
@@ -929,6 +937,8 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		"entities_indexed":      entitiesCount,
 		"packages_indexed":      packagesCount,
 		"relationships_indexed": relsCount,
+		"documents_ingested":    docsIngested,
+		"rules_extracted":       rulesExtracted,
 		"cli_output":            analyzeOutput,
 		"indexed_at":            time.Now().UTC().Format(time.RFC3339),
 	})

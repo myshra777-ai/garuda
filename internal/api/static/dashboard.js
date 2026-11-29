@@ -3671,10 +3671,12 @@ function buildAuditEntries() {
         entries.push({
             id: item.id || ("ev-" + i),
             time: item.timestamp,
-            actor: item.kind || "ast-analyzer",
+            actor: item.kind === "Runtime Trace" ? "runtime" : "garuda",
             action: item.summary,
             object: item.source || WORKSPACE,
-            anchor: (state.stats && state.stats.latest_block_height) ? ("block #" + state.stats.latest_block_height) : "not anchored",
+            // Only runtime traces are sealed into the decision log; index runs,
+            // document ingests and saved checks are records, not anchored blocks.
+            anchor: (item.kind === "Runtime Trace" && state.stats && state.stats.latest_block_height) ? ("block #" + state.stats.latest_block_height) : "not anchored",
             result: item.kind === "Runtime Trace" ? "SUPPORTED" : "RECORDED",
             rule: item.kind || "—",
             lookedAt: item.source || "—",
@@ -5038,6 +5040,9 @@ async function submitIngestRepo() {
             resultEl.style.display = "block";
             resultEl.innerHTML = 'Indexed <strong>' + formatNumber(payload.entities_indexed || 0) + '</strong> functions and types in <strong>' +
                 formatNumber(payload.packages_indexed || 0) + '</strong> packages into workspace <code>' + escapeHTML(targetWs) + '</code>. ' +
+                (payload.documents_ingested ? ('Read <strong>' + formatNumber(payload.documents_ingested) + '</strong> rules document' + (payload.documents_ingested === 1 ? '' : 's') +
+                    ' from the repository (' + formatNumber(payload.rules_extracted || 0) + ' checkable rule' + (payload.rules_extracted === 1 ? '' : 's') + '). ') :
+                    'No agent instruction files or decision records found in the repository. ') +
                 '<button type="button" class="btn-primary" style="margin-left:6px;" onclick="finishIngestRepo(\'' + escapeJS(targetWs) + '\')">Open the workspace</button>';
         }
         showToast("Indexed " + repoURL);

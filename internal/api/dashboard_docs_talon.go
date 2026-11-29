@@ -390,7 +390,7 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 			       COALESCE(NULLIF(document_type, ''), 'ADR'),
 			       COALESCE(section_title, 'Decision'), COALESCE(line_start, 1),
 			       subject, modality, predicate, object,
-			       COALESCE(raw_statement, ''), COALESCE(status, 'SUPPORTED'),
+			       COALESCE(raw_statement, ''), COALESCE(status, 'UNVERIFIED'),
 			       COALESCE(contradiction_reason, '')
 			FROM document_claims
 			WHERE tenant_id = $1 AND workspace_id = $2
@@ -406,37 +406,62 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 					if docType == "" {
 						docType = "ADR"
 					}
+					// Agent files are keyed by full path: a repository can have
+					// several AGENTS.md files (root and per package).
 					baseName := filepath.Base(docPath)
 					docID := "doc:" + strings.ToLower(docType) + ":" + strings.TrimSuffix(baseName, filepath.Ext(baseName))
+					if docType != "ADR" {
+						docID = "doc:" + strings.ToLower(docType) + ":" + strings.TrimSuffix(filepath.ToSlash(docPath), filepath.Ext(docPath))
+					}
 					relPath := docPath
 					if idx := strings.Index(relPath, "docs/"); idx >= 0 {
 						relPath = relPath[idx:]
 					}
+					summary := docType + " governing " + subj + " and " + obj + "."
+					if !isCanonicalIndexedWorkspace {
+						summary = "Rules taken from " + relPath + "."
+					}
+					// Talon enforces only Garuda's own workspace contract; a
+					// repository's own documents are checked, not enforced.
 					doc := ensureDoc(
 						docID,
 						docTitle,
 						docType,
 						relPath,
-						docType+" governing "+subj+" and "+obj+".",
-						true,
+						summary,
+						isCanonicalIndexedWorkspace,
 						[]string{docType, mod, pred},
 					)
 
-					linked := matchCodeSymbols(subj, obj, "refund", "payment", "merkle", "store")
+					// Link a rule only to the code it names. Extra keywords here used
+					// to attach any rule to unrelated "payment" or "store" symbols.
+					linked := matchCodeSymbols(subj, obj)
+					// A rule that has not been evaluated is unverified, not supported.
 					effectiveStatus := status
 					if effectiveStatus == "" {
-						effectiveStatus = "SUPPORTED"
+						effectiveStatus = "UNVERIFIED"
 					}
-					if reason == "" {
-						reason = "Correlated with workspace AST and Talon contract."
+					if reason == "" && effectiveStatus == "UNVERIFIED" {
+						reason = "Not checkable against the code graph yet."
+					}
+					if !isCanonicalIndexedWorkspace {
+						// The document's status is its worst rule: one contradicted
+						// rule makes the document contradicted.
+						rank := map[string]int{"SUPPORTED": 1, "UNVERIFIED": 2, "CONTRADICTED": 3}
+						if doc.Status == "VERIFIED" || rank[effectiveStatus] > rank[doc.Status] {
+							doc.Status = effectiveStatus
+						}
 					}
 					if rawStmt == "" {
 						rawStmt = fmt.Sprintf("[%s] %s %s %s", mod, subj, pred, obj)
 					}
+					// Garuda's own sample policies apply only to its own workspace.
 					var policyLink string
-					if strings.Contains(strings.ToLower(subj), "refund") || strings.Contains(strings.ToLower(subj), "payment") {
+					switch {
+					case !isCanonicalIndexedWorkspace:
+					case strings.Contains(strings.ToLower(subj), "refund") || strings.Contains(strings.ToLower(subj), "payment"):
 						policyLink = "payment-no-direct-db"
-					} else if strings.Contains(strings.ToLower(docTitle), "merkle") {
+					case strings.Contains(strings.ToLower(docTitle), "merkle"):
 						policyLink = "architecture-no-api-to-store-bypass"
 					}
 
@@ -459,6 +484,36 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 						LinkedCode: linked,
 					})
 				}
+			}
+			rows.Close()
+		}
+	}
+
+	// 5b. Documents read from the repository that yielded no checkable rule
+	// still appear, so the page shows everything Garuda read.
+	if pgStore != nil && pgStore.Pool() != nil && !isCanonicalIndexedWorkspace {
+		rows, err := pgStore.Pool().Query(ctx, `
+			SELECT d.title, d.doc_type, d.path
+			  FROM workspace_documents d
+			 WHERE d.tenant_id = $1 AND d.workspace_id = $2 AND d.doc_type IN ('AGENT_RULES', 'ADR')
+			   AND NOT EXISTS (SELECT 1 FROM document_claims c
+			                    WHERE c.tenant_id = d.tenant_id AND c.workspace_id = d.workspace_id AND c.document_path = d.path)
+			 ORDER BY d.path
+			 LIMIT 60
+		`, tenantID, workspaceID)
+		if err == nil {
+			for rows.Next() {
+				var title, docType, path string
+				if rows.Scan(&title, &docType, &path) != nil {
+					continue
+				}
+				id := "doc:" + strings.ToLower(docType) + ":" + strings.TrimSuffix(filepath.ToSlash(path), filepath.Ext(path))
+				if docType == "ADR" {
+					base := filepath.Base(path)
+					id = "doc:adr:" + strings.TrimSuffix(base, filepath.Ext(base))
+				}
+				doc := ensureDoc(id, title, docType, path, "Read from the repository; no rule in it names code that can be checked.", false, []string{docType})
+				doc.Status = "NO_CHECKABLE_RULES"
 			}
 			rows.Close()
 		}

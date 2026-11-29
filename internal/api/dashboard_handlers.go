@@ -989,6 +989,16 @@ func (s *Server) HandleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// What Garuda recorded for this workspace: each repository indexed (with
+	// its commit), each document ingested (with the rules taken from it) and
+	// each saved change check. Before, the Evidence & Ledger page listed only
+	// runtime traces, so a freshly indexed workspace looked empty.
+	recentEvidence = append(recentEvidence, workspaceActivity(ctx, pgStore, workspaceID)...)
+	sort.SliceStable(recentEvidence, func(i, j int) bool { return recentEvidence[i].Timestamp > recentEvidence[j].Timestamp })
+	if len(recentEvidence) > 15 {
+		recentEvidence = recentEvidence[:15]
+	}
+
 	// FIX: read the decision log's current root from merkle_roots, not
 	// the worker's periodic snapshot counter in merkle_snapshots. The
 	// two advance at different rates. The dashboard "block height" is
