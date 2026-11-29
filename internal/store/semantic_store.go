@@ -394,7 +394,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 
 		if !fromOk {
 			pkgPath, symName, modPath := parseExternalTarget(rel.From)
-			extFromID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(tenantID.String()+":stub:"+rel.From))
+			extFromID := externalStubID(tenantID, workspaceID, rel.From)
 			relBatch.Queue(insertStubSQL, extFromID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
 			fromID = extFromID
 			entityIDMap[rel.From] = extFromID
@@ -402,7 +402,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 
 		if !toOk {
 			pkgPath, symName, modPath := parseExternalTarget(rel.To)
-			extToID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(tenantID.String()+":stub:"+rel.To))
+			extToID := externalStubID(tenantID, workspaceID, rel.To)
 			relBatch.Queue(insertStubSQL, extToID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
 			toID = extToID
 			entityIDMap[rel.To] = extToID
@@ -922,4 +922,15 @@ func (s *PostgresStore) FindEntityIDByNameAndPackage(ctx context.Context, worksp
 		return uuid.Nil, err
 	}
 	return entityID, nil
+}
+
+// externalStubID is the id of the placeholder entity for a symbol outside
+// the analyzed code (context.Background, fmt.Errorf, a dependency's type).
+// It is scoped to the workspace: a tenant-wide id made every workspace's
+// calls to context.Background point at the stub row owned by whichever
+// workspace was indexed first, so queries scoped to the other workspaces
+// never saw it (rules about library calls read NOT_IN_CALL_GRAPH, and the
+// stub showed the first workspace's repository).
+func externalStubID(tenantID, workspaceID uuid.UUID, qualifiedName string) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(tenantID.String()+":"+workspaceID.String()+":stub:"+qualifiedName))
 }
