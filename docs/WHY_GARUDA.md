@@ -4,6 +4,8 @@
 Garuda checks every AI change against your architecture and business rules, blocks what breaks them, and tells the agent how to fix it.
 You can see it work on your laptop with one command: `./bin/garuda demo`.
 
+**Proof on real code:** on 11 open-source codebases (12.8 million lines) Garuda built the full dependency map in 11.5 minutes on an 8 GB laptop, work worth about 6,400 engineer-hours by hand, and found the teams' own written rules broken in production code. [Read the case study](case-studies/OPEN_SOURCE_AUDIT_2026.md).
+
 ---
 
 ## 1. What an unchecked AI change costs

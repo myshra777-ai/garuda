@@ -4,6 +4,9 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Documentation
+- **Case study: 11 open-source codebases audited on one laptop.** [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md) summarises the November 2026 audit: 12.8 million lines mapped in 11 min 32 s on an 8 GB i3, 290 team documents read, written rules found broken with file and line, 36x to 278x less context for AI agents, and how the figures were re-checked. The README, `EVIDENCE.md` and `docs/WHY_GARUDA.md` link to it. Projects are described by domain until their maintainers have seen their reports.
+
 ### Fixed
 - **A Go type implements another package's interface only when its package names that interface.** Structural satisfaction made every type with a `Validate() error` method an "implementer" of each one-method Validate interface in packages it imports (openmeter: up to 1,236 per interface), and those interfaces ranked as the riskiest code. Re-index Go workspaces.
 - **TypeScript call graphs are complete enough to rank code in a monorepo.** The pure-Go parser now reads declarations a formatter wraps over several lines (imports, generic functions and classes, wrapped arrow parameters), resolves imports of workspace packages by `package.json` name and `exports` and through each app's own `tsconfig.json` paths, follows nested barrel re-exports, and records parameter, return and property types as references. On medusajs/medusa call edges went from 1,157 to 8,602. Re-index TypeScript workspaces.
