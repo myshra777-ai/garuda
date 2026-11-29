@@ -693,6 +693,12 @@ function emptyTalonVerdict() {
     return { workspace: WORKSPACE || "default", outcome: "NOT CHECKED", checked: false, touched_files: [], touched_symbols: [], touched_packages: [], blast_radius_affected: 0, by_severity: {}, net_new_violations_count: 0, baseline_violations_count: 0, adr_contradictions_count: 0, violations: [], self_repair_instructions: [], merkle_block_height: null, duration_ms: null, matrix_results: [] };
 }
 
+// Colours for package communities in the architecture and docs graphs.
+var communityPalette = [
+    "#191B19", "#4D5E10", "#2E5A44", "#7C5816", "#525866", "#7A2E2E",
+    "#3D5A6C", "#5E4B70", "#6B5E4C", "#3B6E5C", "#854D0E", "#4A4D48"
+];
+
 function getCommunityColor(node) {
     if (!node) return communityPalette[0];
     if (node.status === "CONTRADICTED") return "#991B1B";
