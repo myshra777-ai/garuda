@@ -19,6 +19,9 @@ func TestGeneratedFilters(t *testing.T) {
 			t.Errorf("FromProductionCodeSQL(c) lacks %q: %s", want, hw)
 		}
 	}
+	if !strings.Contains(hw, "c.claim_type <> 'DEFINES'") || !strings.Contains(ProductionCallersCTE(), "claim_type <> 'DEFINES'") {
+		t.Errorf("a type's DEFINES edge to its own method must not count as a caller: %s", hw)
+	}
 	pc := ProductionCodeSQL("e")
 	for _, want := range []string{"e.is_generated", "e.package", "tests?|testdata", "_test\\.go"} {
 		if !strings.Contains(pc, want) {

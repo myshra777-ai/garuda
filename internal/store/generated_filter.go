@@ -35,7 +35,10 @@ func FromProductionCodeSQL(claimAlias string) string {
 	// planner never evaluates the path patterns over every workspace's
 	// entities (a hash anti-join over the whole table took more than 15s on
 	// a database holding a dozen scanned repositories).
-	return ` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
+	// A DEFINES edge runs from a type to its own method: the owner, not a
+	// user, so it never counts as a caller.
+	return ` AND ` + claimAlias + `.claim_type <> 'DEFINES'` +
+		` AND NOT EXISTS (SELECT 1 FROM entities gen WHERE gen.id = ` + claimAlias +
 		`.from_entity_id AND gen.workspace_id = ` + claimAlias + `.workspace_id AND (` +
 		generatedSQL("gen") + ` OR ` + testSQL("gen") + `))`
 }
@@ -64,6 +67,7 @@ func ProductionCallersCTE() string {
 			  FROM claims c
 			  JOIN prod_entities p ON p.id = c.from_entity_id
 			 WHERE c.workspace_id = $1
+			   AND c.claim_type <> 'DEFINES'
 			 GROUP BY c.to_entity_id
 		)`
 }

@@ -5,6 +5,7 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 ## [Unreleased]
 
 ### Fixed
+- **A method's own type no longer counts as one of its callers, and no longer widens its blast radius.** The type-to-method DEFINES edge was counted by rankings, criticality tiers and blast radius, so every method had one extra "caller", and blast radius walked from a method to its type and on to every user of the type: blnk's `RecordTransaction` showed 60 affected entities within 3 hops, most of them reached only through the `Blnk` type.
 - **Repositories with a TypeScript root and a Python backend (or the reverse) are now analysed in both languages.** polarsource/polar has `package.json` at the root and its Python backend in `server/`; only the TypeScript clients were indexed (8,661 entities), so none of the backend's rules could be checked.
 - **Rule checks count each production function once and report the exact number.** A function that both called and referenced the forbidden target was counted twice, and counts stopped at "50 or more".
 - **"Do not use X" now also matches calls made on X**, such as `post_save.connect(...)` for saleor's rule against Django signals.

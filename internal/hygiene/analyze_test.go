@@ -251,3 +251,27 @@ func TestAnalyzeAvoidsKnownFalsePositives(t *testing.T) {
 		t.Error("SortByDate should still get a slices.Sort suggestion")
 	}
 }
+
+// A method whose only incoming edge is its type's DEFINES edge is
+// unreferenced: the owner defining a method is not a use of it.
+func TestAnalyze_DefinesIsNotAUse(t *testing.T) {
+	entities := []analyzer.Entity{
+		{ID: "t", Name: "Worker", Kind: analyzer.KindStruct, File: "w.go", Line: 1},
+		{ID: "m", Name: "flush", Kind: analyzer.KindMethod, File: "w.go", Line: 5},
+		{ID: "c", Name: "Run", Kind: analyzer.KindFunction, File: "main.go", Line: 1, Exported: true},
+	}
+	rels := []analyzer.Relationship{
+		{From: "t", To: "m", Type: string(analyzer.RelDefines)},
+		{From: "c", To: "t", Type: string(analyzer.RelReferences)},
+	}
+	report := Analyze(entities, rels)
+	found := false
+	for _, f := range report.Findings {
+		if f.Name == "flush" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("flush is only defined, never used, and should be listed: %+v", report.Findings)
+	}
+}
