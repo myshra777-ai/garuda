@@ -5,6 +5,9 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 ## [Unreleased]
 
 ### Fixed
+- **Repositories with a TypeScript root and a Python backend (or the reverse) are now analysed in both languages.** polarsource/polar has `package.json` at the root and its Python backend in `server/`; only the TypeScript clients were indexed (8,661 entities), so none of the backend's rules could be checked.
+- **Rule checks count each production function once and report the exact number.** A function that both called and referenced the forbidden target was counted twice, and counts stopped at "50 or more".
+- **"Do not use X" now also matches calls made on X**, such as `post_save.connect(...)` for saleor's rule against Django signals.
 - **Type declarations that name a type now count as uses of it.** A struct field (`Account.Main *Balance`) or an interface method (`Get(id) (*Balance, error)`) that names a workspace type was not recorded, so type hubs were under-counted. On blnkfinance/blnk, `model.Balance` is used by 72 functions and 7 type declarations; Garuda counted the functions only.
 - **`mocks/` folders are no longer production code.** Generated mocks (blnk's `database/mocks/repo_mocks.go`) were counted as users of the types they mock: 16 of the 88 "callers" Garuda reported for blnk's `model.Balance` were mock methods.
 - **Dashboard document ingestion invented a verified rule** for any document it found no rules in: a claim "`<workspace>` MUST CALLS `<document title>`" marked SUPPORTED. Such documents are now stored with no claims.

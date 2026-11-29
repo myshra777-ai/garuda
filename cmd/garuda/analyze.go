@@ -215,6 +215,16 @@ func handleAnalyze(path string) {
 		language = "typescript"
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
+		// A TypeScript monorepo can keep its backend in Python (server/).
+		if analyzer.IsPythonProject(absPath) {
+			if pyResult, err := analyzer.AnalyzePythonWorkspace(ctx, absPath); err == nil && len(pyResult.Entities) > 0 {
+				fmt.Printf("🐍 Also analysed Python code: %d entities, %d relationships\n", len(pyResult.Entities), len(pyResult.Relationships))
+				if len(pyResult.Entities) > len(tsResult.Entities) {
+					language = "python"
+				}
+				result = analyzer.MergeResults(result, pyResult)
+			}
+		}
 
 	case analyzer.IsPythonProject(absPath):
 		fmt.Printf("🐍 Analyzing Python project %s...\n", absPath)
@@ -231,6 +241,13 @@ func handleAnalyze(path string) {
 		language = "python"
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
+		// A Python project can ship its frontend in the same repository.
+		if analyzer.IsTypeScriptProject(absPath) {
+			if tsResult, err := analyzer.AnalyzeTypeScriptWorkspace(ctx, absPath); err == nil && len(tsResult.Entities) > 0 {
+				fmt.Printf("🟦 Also analysed TypeScript code: %d entities, %d relationships\n", len(tsResult.Entities), len(tsResult.Relationships))
+				result = analyzer.MergeResults(result, tsResult)
+			}
+		}
 
 	case analyzer.IsJavaProject(absPath):
 		fmt.Printf("☕ Analyzing Java project %s...\n", absPath)

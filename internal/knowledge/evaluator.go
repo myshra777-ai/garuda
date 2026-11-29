@@ -321,6 +321,18 @@ const testPathFilter = `
 	AND COALESCE(ef.file_path, '') !~* '/(testutils?|testhelpers?|testing|testsupport|test-utils?|__mocks__|mocks?|integration-tests?|e2e|examples?)/'
 `
 
+// anyCodeTargetSQL matches the entity a "no code may call X" rule names
+// ($3 the name, $4 the qualifier before the last dot, or ”). An
+// unqualified X also matches calls made on X (`post_save.connect(...)` is a
+// use of Django's post_save signal, which saleor's AGENTS.md forbids): the
+// library-call stub for X.connect has package X.
+const anyCodeTargetSQL = `(
+		(et.name = $3
+		 AND ($4 = '' OR et.package = $4 OR et.package ILIKE '%/' || $4
+		      OR COALESCE(et.package_path, '') ILIKE '%' || $4
+		      OR COALESCE(et.receiver_type, '') ILIKE '%' || $4))
+		OR ($4 = '' AND et.kind = 'external' AND et.package = $3))`
+
 // evaluateAnyCodeRule checks a rule that applies to all production code, such
 // as "Do not call `slog.Default()`" (subject "*", MUST_NOT CALLS slog.Default).
 //
@@ -346,10 +358,7 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 	_ = e.pool.QueryRow(ctx, `
 		SELECT COUNT(*)::int FROM entities et
 		WHERE et.tenant_id = $1 AND et.workspace_id = $2
-		  AND et.name = $3
-		  AND ($4 = '' OR et.package = $4 OR et.package ILIKE '%/' || $4
-		       OR COALESCE(et.package_path, '') ILIKE '%' || $4
-		       OR COALESCE(et.receiver_type, '') ILIKE '%' || $4)
+		  AND `+anyCodeTargetSQL+`
 	`, tenantID, workspaceID, name, qualifier).Scan(&targets)
 	if targets == 0 {
 		// A qualified library function (context.TODO) with no stub, while
@@ -369,10 +378,9 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		return StatusUnverified, fmt.Sprintf("NOT_IN_CALL_GRAPH: '%s' is not in the indexed call graph (built-ins and calls through interfaces or variables may not be recorded), so this rule could not be checked", c.Object), nil
 	}
 
-	rows, err := e.pool.Query(ctx, `
-		SELECT ef.id, ef.name, COALESCE(ef.package, ''),
-		       COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''),
-		       COALESCE(NULLIF(cl.line_start, 0), ef.line_start, 0)
+	// Each production function is counted once, however many calls or
+	// references to the target it makes.
+	usersFrom := `
 		FROM claims cl
 		JOIN entities ef ON ef.id = cl.from_entity_id
 		JOIN entities et ON et.id = cl.to_entity_id
@@ -380,13 +388,22 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		  AND cl.claim_type IN ('CALLS', 'IMPORTS', 'REFERENCES')
 		  AND ef.kind != 'external'
 		  AND NOT COALESCE(ef.is_generated, false)
-		  AND et.name = $3
-		  AND ($4 = '' OR et.package = $4 OR et.package ILIKE '%/' || $4
-		       OR COALESCE(et.package_path, '') ILIKE '%' || $4
-		       OR COALESCE(et.receiver_type, '') ILIKE '%' || $4)
-	`+testPathFilter+`
-		ORDER BY ef.file_path, ef.line_start
-		LIMIT 50
+		  AND ` + anyCodeTargetSQL + testPathFilter
+	var count int
+	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier).Scan(&count); err != nil {
+		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
+	}
+	if count == 0 {
+		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
+	}
+
+	rows, err := e.pool.Query(ctx, `
+		SELECT DISTINCT ON (ef.file_path, ef.line_start, ef.id) ef.id, ef.name,
+		       COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''),
+		       COALESCE(NULLIF(cl.line_start, 0), ef.line_start, 0)
+		`+usersFrom+`
+		ORDER BY ef.file_path, ef.line_start, ef.id, cl.line_start
+		LIMIT 3
 	`, tenantID, workspaceID, name, qualifier)
 	if err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
@@ -395,32 +412,21 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 
 	var first *uuid.UUID
 	var examples []string
-	count := 0
 	for rows.Next() {
 		var id uuid.UUID
-		var fn, pkg, file string
+		var fn, file string
 		var line int
-		if rows.Scan(&id, &fn, &pkg, &file, &line) != nil {
+		if rows.Scan(&id, &fn, &file, &line) != nil {
 			continue
 		}
-		count++
 		if first == nil {
 			idCopy := id
 			first = &idCopy
 		}
-		if len(examples) < 3 {
-			examples = append(examples, fmt.Sprintf("%s (%s:%d)", fn, repoRelativePath(file), line))
-		}
+		examples = append(examples, fmt.Sprintf("%s (%s:%d)", fn, repoRelativePath(file), line))
 	}
-	if count == 0 {
-		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
-	}
-	more := ""
-	if count == 50 {
-		more = " or more"
-	}
-	return StatusContradicted, fmt.Sprintf("ARCHITECTURE CONTRADICTION: %d%s production function(s) call '%s', for example %s",
-		count, more, c.Object, strings.Join(examples, "; ")), first
+	return StatusContradicted, fmt.Sprintf("ARCHITECTURE CONTRADICTION: %d production function(s) call '%s', for example %s",
+		count, c.Object, strings.Join(examples, "; ")), first
 }
 
 // repoRelativePath trims the indexer's clone location (".../.garuda/repos/<owner>-<repo>/")
