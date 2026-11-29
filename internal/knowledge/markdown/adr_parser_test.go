@@ -462,3 +462,33 @@ func TestParseADR_ProhibitionStopsAtClauseBreak(t *testing.T) {
 		t.Errorf("real prohibitions missing: %v", got)
 	}
 }
+
+// A backticked name followed by "field", "column" or the like is data, not a
+// function. saleor's AGENTS.md says "Don't use the `id` DB field in Django
+// models"; Garuda read it as "no code may call id" and matched
+// `id.isdigit()` in a resolver.
+func TestParseADR_DataNameIsNotACallRule(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "AGENTS.md")
+	body := "# Code style\n\n" +
+		"Don't use the `id` DB field in Django models, instead use `pk` when referencing the object ID.\n\n" +
+		"Never read the `legacy_mode` flag directly.\n\n" +
+		"Do not call `os.Exit` in library code.\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, uuid.New(), "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range claims {
+		got[c.Object] = true
+	}
+	if got["id"] || got["pk"] || got["legacy_mode"] {
+		t.Errorf("a data name became a call rule: %v", got)
+	}
+	if !got["os.Exit"] {
+		t.Errorf("the call rule was lost: %v", got)
+	}
+}

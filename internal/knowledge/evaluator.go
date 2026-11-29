@@ -6,6 +6,9 @@ package knowledge
 import (
 	"context"
 	"fmt"
+	"path"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -69,7 +72,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	`, tenantID, workspaceID)
 
 	rows, err := e.pool.Query(ctx, `
-		SELECT id, subject, modality, predicate, object 
+		SELECT id, subject, modality, predicate, object, COALESCE(document_path, '')
 		FROM document_claims 
 		WHERE tenant_id = $1 AND workspace_id = $2
 		ORDER BY line_start ASC, subject ASC
@@ -83,7 +86,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	for rows.Next() {
 		var c ClaimIR
 		var mod, pred string
-		if err := rows.Scan(&c.ID, &c.Subject, &mod, &pred, &c.Object); err != nil {
+		if err := rows.Scan(&c.ID, &c.Subject, &mod, &pred, &c.Object, &c.DocumentPath); err != nil {
 			continue
 		}
 		c.Modality, c.Predicate = Modality(mod), Predicate(pred)
@@ -321,6 +324,34 @@ const testPathFilter = `
 	AND COALESCE(ef.file_path, '') !~* '/(testutils?|testhelpers?|testing|testsupport|test-utils?|__mocks__|mocks?|integration-tests?|e2e|examples?)/'
 `
 
+// ruleScopeDir is the directory a rule applies to: an instruction file in a
+// subdirectory (polar's clients/AGENTS.md) governs the code under it, not the
+// whole repository. Its "Never call watch()" is about react-hook-form, and
+// matched a Redis pipeline.watch() in the Python server. Files in docs, ADR
+// and agent-config folders (.agents/skills/..., docs/adr/...) describe the
+// whole repository.
+func ruleScopeDir(docPath string) string {
+	p := strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(docPath)), "./")
+	if p == "" || filepath.IsAbs(p) || strings.Contains(p, "..") {
+		return ""
+	}
+	dir := path.Dir(p)
+	if dir == "." || dir == "/" {
+		return ""
+	}
+	for _, seg := range strings.Split(dir, "/") {
+		low := strings.ToLower(seg)
+		if strings.HasPrefix(seg, ".") {
+			return ""
+		}
+		switch low {
+		case "docs", "doc", "documentation", "adr", "adrs", "decisions", "architecture", "rfcs", "rfc", "design":
+			return ""
+		}
+	}
+	return dir
+}
+
 // anyCodeTargetSQL matches the entity a "no code may call X" rule names
 // ($3 the name, $4 the qualifier before the last dot, or ”). An
 // unqualified X also matches calls made on X (`post_save.connect(...)` is a
@@ -388,12 +419,29 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		  AND cl.claim_type IN ('CALLS', 'IMPORTS', 'REFERENCES')
 		  AND ef.kind != 'external'
 		  AND NOT COALESCE(ef.is_generated, false)
-		  AND ` + anyCodeTargetSQL + testPathFilter
+		  AND ` + anyCodeTargetSQL + testPathFilter + `
+		  AND ($5 = '' OR ef.file_path ~ ('(^|/repos/[^/]+/)' || $5 || '/'))`
+	scope := ruleScopeDir(c.DocumentPath)
+	scopeRe := regexp.QuoteMeta(scope)
+	if scope != "" {
+		var inScope int
+		_ = e.pool.QueryRow(ctx, `
+			SELECT COUNT(*)::int FROM entities ef
+			WHERE ef.tenant_id = $1 AND ef.workspace_id = $2 AND ef.kind != 'external'
+			  AND ef.file_path ~ ('(^|/repos/[^/]+/)' || $3 || '/')
+		`, tenantID, workspaceID, scopeRe).Scan(&inScope)
+		if inScope == 0 {
+			return StatusUnverified, fmt.Sprintf("OUT_OF_SCOPE: the rule comes from %s and applies to %s/, which has no indexed code", c.DocumentPath, scope), nil
+		}
+	}
 	var count int
-	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier).Scan(&count); err != nil {
+	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe).Scan(&count); err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
 	}
 	if count == 0 {
+		if scope != "" {
+			return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code under %s/ calls '%s'", scope, c.Object), nil
+		}
 		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
 	}
 
@@ -404,7 +452,7 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		`+usersFrom+`
 		ORDER BY ef.file_path, ef.line_start, ef.id, cl.line_start
 		LIMIT 3
-	`, tenantID, workspaceID, name, qualifier)
+	`, tenantID, workspaceID, name, qualifier, scopeRe)
 	if err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
 	}

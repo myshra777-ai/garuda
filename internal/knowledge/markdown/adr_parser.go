@@ -503,6 +503,10 @@ var (
 	clauseBreakRegex = regexp.MustCompile(`(?i)\s[-–—]\s|;|\b(?:instead|use|prefer)\b`)
 	// conditionalTailRegex marks a prohibition that applies only in some
 	// situation ("... before X", "... unless Y", "... when Z").
+	// dataNounRegex follows a name that is data, not a function: "Don't use
+	// the `id` DB field" (saleor AGENTS.md) forbids a model field, which a
+	// call-graph rule would match against every `id.isdigit()`.
+	dataNounRegex        = regexp.MustCompile(`(?i)^\s*(?:(?:db|database|model|query|url|env(?:ironment)?|config(?:uration)?|form|request|response)\s+)?(?:field|fields|column|columns|attribute|attributes|property|properties|prop|props|parameter|parameters|param|params|argument|arguments|arg|args|variable|variables|key|keys|flag|flags|option|options|setting|settings|value|values|header|headers|table|tables)\b`)
 	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
 	fileExtensions       = map[string]bool{"yaml": true, "yml": true, "json": true, "md": true, "lock": true, "toml": true, "go": true, "py": true, "ts": true, "tsx": true, "js": true, "mod": true, "sum": true, "txt": true, "sh": true, "proto": true, "sql": true, "env": true, "cfg": true, "ini": true}
 	agentFileNames       = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
@@ -662,6 +666,9 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 	lastEnd := 0
 	for _, sym := range codeIdentifiers(sentence) {
 		if sym.pos >= loc[1] && sym.end <= clauseEnd {
+			if dataNounRegex.MatchString(sentence[sym.end:]) {
+				continue
+			}
 			objs = append(objs, sym.name)
 			lastEnd = sym.end
 		}
