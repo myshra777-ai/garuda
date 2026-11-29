@@ -433,3 +433,32 @@ func TestParseADR_PlainRulesStayShort(t *testing.T) {
 		t.Errorf("short plain rule dropped; kept %v", kept)
 	}
 }
+
+// What to use instead is not prohibited. trigger.dev's task skill says
+// "Never use `node-fetch` - Use the built-in `fetch` function"; Garuda read
+// it as "no code may call fetch".
+func TestParseADR_ProhibitionStopsAtClauseBreak(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "SKILL.md")
+	body := "# Tasks\n\n" +
+		"1. **Never use `node-fetch`** - Use the built-in `fetch` function\n" +
+		"2. Never use `@trigger.dev/sdk/v3` or deprecated `client.defineJob` pattern\n" +
+		"3. Do not call `oldClient`; prefer `newClient`.\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, uuid.New(), "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range claims {
+		got[c.Object] = true
+	}
+	if got["fetch"] || got["newClient"] {
+		t.Errorf("the recommended replacement became a prohibition: %v", got)
+	}
+	if !got["client.defineJob"] || !got["oldClient"] {
+		t.Errorf("real prohibitions missing: %v", got)
+	}
+}

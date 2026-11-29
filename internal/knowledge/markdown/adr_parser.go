@@ -498,6 +498,9 @@ var (
 	// prohibitionRegex is a sentence that forbids something without naming
 	// who: "Do not call", "Never use", "Avoid importing", "don't fall back to".
 	prohibitionRegex = regexp.MustCompile(`(?i)^(?:[a-z]+:\s*)?(?:do not|don't|never|avoid|must not)\s+(call(?:ing)?|us(?:e|ing)|introduc(?:e|ing)|invok(?:e|ing)|import(?:ing)?|fall(?:ing)? back to|rely(?:ing)? on|depend(?:ing)? on)\b`)
+	// clauseBreakRegex ends the part of a sentence a prohibition covers:
+	// a dash, a semicolon, or a turn to what to do instead.
+	clauseBreakRegex = regexp.MustCompile(`(?i)\s[-–—]\s|;|\b(?:instead|use|prefer)\b`)
 	// conditionalTailRegex marks a prohibition that applies only in some
 	// situation ("... before X", "... unless Y", "... when Z").
 	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
@@ -648,10 +651,17 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 	if strings.HasPrefix(strings.ToLower(sentence[loc[2]:loc[3]]), "import") {
 		pred = knowledge.PredicateImports
 	}
+	// The prohibition ends at the first clause break: in "Never use
+	// `node-fetch` - Use the built-in `fetch` function" the second name is
+	// what to use instead (trigger.dev .claude/skills/trigger-dev-tasks).
+	clauseEnd := len(sentence)
+	if m := clauseBreakRegex.FindStringIndex(sentence[loc[1]:]); m != nil {
+		clauseEnd = loc[1] + m[0]
+	}
 	var objs []string
 	lastEnd := 0
 	for _, sym := range codeIdentifiers(sentence) {
-		if sym.pos >= loc[1] {
+		if sym.pos >= loc[1] && sym.end <= clauseEnd {
 			objs = append(objs, sym.name)
 			lastEnd = sym.end
 		}
