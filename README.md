@@ -31,6 +31,24 @@
 
 ---
 
+## Proven on 12.8 million lines
+
+We ran Garuda on **11 production open-source codebases** in Go, Python and TypeScript, with no configuration, on one **8 GB Intel i3 laptop**:
+
+| | |
+| :--- | :--- |
+| Code mapped | **12.8 million lines**, 351,242 functions and types, 939,301 links |
+| Time | **11 minutes 32 seconds** for all 11 (peak memory about 1.8 GB) |
+| Team rules read and checked | **290 documents** (AGENTS.md, CLAUDE.md, ADRs, agent skills) |
+| Written rules found broken | e.g. "Never call `session.commit()`": **61 functions** that do, each with file and line |
+| Context saved for AI agents | **36× to 278× less** to read before editing a heavily used function |
+| Same work by hand | about **6,400 engineer-hours**, 37 weeks for a team of five |
+| Accuracy | 36 of 42 re-counted figures exact, the rest within 1% or explained |
+
+Read the case study: [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md). Want the same report on your code? [contact@getgaruda.in](mailto:contact@getgaruda.in)
+
+---
+
 ## Why it exists
 
 AI writes code faster than anyone can check it.
@@ -148,6 +166,7 @@ Early teams join Garuda Teams free as design partners: [become a design partner]
 ## Learn more
 
 - [`QUICKSTART.md`](QUICKSTART.md): the full walkthrough
+- [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md): 11 open-source codebases audited on one laptop
 - [`docs/WHY_GARUDA.md`](docs/WHY_GARUDA.md): the business case in two minutes, for engineering leaders
 - [`docs/EDITIONS.md`](docs/EDITIONS.md): the free engine, Garuda Teams and Enterprise, side by side
 - [`docs/TALON.md`](docs/TALON.md): how the before-and-after check works
