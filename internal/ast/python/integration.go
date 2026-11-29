@@ -560,6 +560,31 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 			return "", 0, ""
 		}
 
+		// libraryCall names a dotted call that resolves to nothing in the
+		// repository: a call on a variable or into a library
+		// (`session.commit()`, `json.dumps()`). It is recorded by name so a
+		// rule such as "Never call session.commit()" can be checked; the
+		// name is what the rule itself states, and the edge is marked
+		// inferred. A call through a module alias names the module.
+		libraryCall := func(rawCallee string) string {
+			if strings.Contains(rawCallee, "()") || strings.Count(rawCallee, ".") != 1 {
+				return ""
+			}
+			dot := strings.IndexByte(rawCallee, '.')
+			prefix, member := rawCallee[:dot], rawCallee[dot+1:]
+			switch prefix {
+			case "self", "cls", "super", "":
+				return ""
+			}
+			if member == "" {
+				return ""
+			}
+			if targetMod, ok := importedModules[prefix]; ok {
+				return targetMod + "." + member
+			}
+			return rawCallee
+		}
+
 		for _, fn := range m.Functions {
 			fromID := qualifiedIDs[moduleName+"."+fn.Name]
 			seenCalls := make(map[string]bool)
@@ -577,6 +602,18 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 						Confidence:       conf,
 						ResolutionStatus: "RESOLVED",
 						ResolutionMethod: method,
+						FilePath:         filePath,
+						Line:             callLine,
+					})
+				} else if lib := libraryCall(callee); targetID == "" && lib != "" && !seenCalls[lib] {
+					seenCalls[lib] = true
+					result.Relationships = append(result.Relationships, RelationRecord{
+						FromID:           fromID,
+						ToID:             lib,
+						ClaimType:        "CALLS",
+						Confidence:       0.6,
+						ResolutionStatus: "INFERRED",
+						ResolutionMethod: "HEURISTIC",
 						FilePath:         filePath,
 						Line:             callLine,
 					})
@@ -604,6 +641,18 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 							Confidence:       conf,
 							ResolutionStatus: "RESOLVED",
 							ResolutionMethod: method,
+							FilePath:         filePath,
+							Line:             callLine,
+						})
+					} else if lib := libraryCall(callee); targetID == "" && lib != "" && !seenCalls[lib] {
+						seenCalls[lib] = true
+						result.Relationships = append(result.Relationships, RelationRecord{
+							FromID:           fromID,
+							ToID:             lib,
+							ClaimType:        "CALLS",
+							Confidence:       0.6,
+							ResolutionStatus: "INFERRED",
+							ResolutionMethod: "HEURISTIC",
 							FilePath:         filePath,
 							Line:             callLine,
 						})
