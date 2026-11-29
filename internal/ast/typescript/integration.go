@@ -304,6 +304,18 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			reEdges = append(reEdges, reExportEdge{module: m.Module, target: targetMod, exp: reExp})
 		}
 	}
+	// A fixed order: when two barrels offer the same name, the first one
+	// wins, and map iteration used to decide which was first.
+	sort.SliceStable(reEdges, func(i, j int) bool {
+		a, b := reEdges[i], reEdges[j]
+		if a.module != b.module {
+			return a.module < b.module
+		}
+		if a.target != b.target {
+			return a.target < b.target
+		}
+		return a.exp.Line < b.exp.Line
+	})
 	for pass := 0; pass < 8; pass++ {
 		changed := false
 		for _, e := range reEdges {
