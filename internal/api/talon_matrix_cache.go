@@ -4,65 +4,46 @@
 package api
 
 import (
-	"context"
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/myshra777-ai/garuda/internal/talon"
 )
 
-// The Talon hub shows a build-matrix verdict (the repository analysed for
-// four platform targets). Running that analysis inside the page request
-// re-analysed the whole repository four times on every load: 3 s for a
-// 1,500-symbol repository, more than 40 s while another repository was
-// being indexed, and gigabytes of memory on large ones. The matrix is now
-// computed once per repository commit, in the background, one repository
-// at a time; the page shows it once it is ready.
-
-type matrixEntry struct {
-	done    bool
-	results []talon.MatrixTargetVerdict
-}
+// The Talon hub shows a build-matrix verdict: the repository analysed for
+// four platform targets. Running that inside the page request re-analysed
+// the whole repository four times on every load (3 s on a 1,500-symbol
+// repository, 40 s+ under load, gigabytes of memory on large ones), and
+// starting it in the background on every first view still queued four full
+// analyses per repository on a laptop. The matrix now runs only when someone
+// asks for it (the hub's build-matrix check); its result is kept per
+// repository commit and shown on later page loads.
 
 var (
 	matrixMu    sync.Mutex
-	matrixCache = map[string]*matrixEntry{}
-	matrixSlot  = make(chan struct{}, 1)
+	matrixCache = map[string][]talon.MatrixTargetVerdict{}
 )
 
-// cachedMatrixVerification returns the build-matrix verdicts for the
-// repository at root if they have been computed for its current commit, and
-// otherwise starts computing them and returns ready=false.
-func cachedMatrixVerification(root, workspaceName string) (results []talon.MatrixTargetVerdict, ready bool) {
-	key := root + "@" + headCommit(root)
+func matrixKey(root string) string { return root + "@" + headCommit(root) }
+
+// cachedMatrixVerification returns the build-matrix verdicts last computed
+// for the repository's current commit, if any.
+func cachedMatrixVerification(root string) ([]talon.MatrixTargetVerdict, bool) {
 	matrixMu.Lock()
-	entry, ok := matrixCache[key]
-	if !ok {
-		entry = &matrixEntry{}
-		matrixCache[key] = entry
+	defer matrixMu.Unlock()
+	res, ok := matrixCache[matrixKey(root)]
+	return res, ok
+}
+
+// storeMatrixVerification keeps verdicts computed on request.
+func storeMatrixVerification(root string, res []talon.MatrixTargetVerdict) {
+	if len(res) == 0 {
+		return
 	}
-	done := entry.done
-	results = entry.results
-	matrixMu.Unlock()
-	if done {
-		return results, true
-	}
-	if !ok {
-		go func() {
-			matrixSlot <- struct{}{}
-			defer func() { <-matrixSlot }()
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-			defer cancel()
-			res, _ := talon.RunMatrixVerification(ctx, root, workspaceName, nil)
-			matrixMu.Lock()
-			entry.results = res
-			entry.done = true
-			matrixMu.Unlock()
-		}()
-	}
-	return nil, false
+	matrixMu.Lock()
+	defer matrixMu.Unlock()
+	matrixCache[matrixKey(root)] = res
 }
 
 // headCommit returns the repository's HEAD commit, or "" when it cannot be

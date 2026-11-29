@@ -1220,9 +1220,9 @@ func (s *Server) buildTalonHubResponse(ctx context.Context, pgStore *store.Postg
 
 	latestVerdict := latestSavedVerdict(ctx, pgStore, workspaceID, workspaceName)
 	if len(latestVerdict.MatrixResults) == 0 && workspaceRoot != "" {
-		// Computed once per commit in the background; until then the page
-		// shows no matrix rather than re-analysing the repository per load.
-		latestVerdict.MatrixResults, _ = cachedMatrixVerification(workspaceRoot, workspaceName)
+		// Only what an explicit build-matrix check computed for this commit;
+		// a page load never re-analyses the repository.
+		latestVerdict.MatrixResults, _ = cachedMatrixVerification(workspaceRoot)
 	}
 	if latestVerdict.BuildContext == nil && workspaceRoot != "" {
 		// Always the workspace's own folder: the compiled contract's build
@@ -1472,6 +1472,7 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 
 	case "matrix_check":
 		matrixRows, _ := talon.RunMatrixVerification(ctx, workspaceRoot, workspaceName, nil)
+		storeMatrixVerification(workspaceRoot, matrixRows)
 		hub := s.buildTalonHubResponse(ctx, pgStore, tenantID, workspaceID, workspaceName)
 		if hub.LatestVerdict != nil && len(matrixRows) > 0 {
 			hub.LatestVerdict.MatrixResults = matrixRows
