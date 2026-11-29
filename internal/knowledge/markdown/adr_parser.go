@@ -228,13 +228,24 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 
 		// Plain-English rule, ADR normative sections only.
 		if len(symbols) == 0 && normative && !agentFile && !strings.Contains(sentence, "`") {
-			if subj, pred, obj := extractNaturalLanguageClaim(sentence, modality); subj != "" && obj != "" {
+			// A plain-English rule names its parts in a few words; a longer
+			// subject or object is a whole clause the split cut through
+			// ("Reserve 422 for request-payload validation" MUST NOT
+			// re-raise ...), not something a rule can be checked against.
+			if subj, pred, obj := extractNaturalLanguageClaim(sentence, modality); subj != "" && obj != "" &&
+				len(strings.Fields(subj)) <= maxPlainSubjectWords && len(strings.Fields(obj)) <= maxPlainObjectWords {
 				add(subj, modality, pred, obj, knowledge.ProvenanceInferred, 0.75, sentence)
 			}
 		}
 	}
 	return out
 }
+
+// Longest subject and object kept for a plain-English rule.
+const (
+	maxPlainSubjectWords = 4
+	maxPlainObjectWords  = 6
+)
 
 // newClaim builds a ClaimIR with consistent defaults.
 func newClaim(

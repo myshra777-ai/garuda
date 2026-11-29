@@ -398,3 +398,38 @@ func TestParseADR_ModalMustSitBetweenNames(t *testing.T) {
 		t.Errorf("real rule missing; got %+v", claims)
 	}
 }
+
+// Plain-English rules whose subject or object is a whole clause are not
+// kept. Seen in polarsource/polar ADRs: "Reserve 422 for request-payload
+// validation" MUST_NOT "re-raise" ..., and an object of 40 words.
+func TestParseADR_PlainRulesStayShort(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "0002-errors.md")
+	body := "# ADR-0002: Errors\n\n## Decision\n\n" +
+		"Reserve 422 for request-payload validation and never re-raise a business error as a validation error.\n\n" +
+		"KMS cannot rotate it — automatic rotation covers only symmetric encryption keys whose material AWS generates, and asymmetric keys are excluded.\n\n" +
+		"Output schemas must not include default values.\n"
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := ParseADR(p, uuid.New(), "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, c := range claims {
+		kept = append(kept, c.Subject+" | "+c.Object)
+		if len(c.Subject) > 40 || len(c.Object) > 60 {
+			t.Errorf("clause kept as a rule: %q %s %q", c.Subject, c.Predicate, c.Object)
+		}
+	}
+	found := false
+	for _, c := range claims {
+		if c.Subject == "Output schemas" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("short plain rule dropped; kept %v", kept)
+	}
+}
