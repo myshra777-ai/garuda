@@ -41,7 +41,7 @@ To prevent benchmark fixtures or synthetic demos from being conflated with live 
 
 | Area | Current evidence (v1.9.9) |
 |---|---|
-| Open-source audit (v1.9.13) | 11 production codebases, 12.8M lines, 351,242 symbols and 939,301 links indexed in 11 min 32 s on an 8 GB i3 laptop; 290 team documents read; 36 of 42 re-counted figures exact ([case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md)) |
+| Open-source audit (v1.9.13) | 11 production codebases, 12.8M lines, 351,242 symbols and 938,926 links indexed in 11 min 32 s on an 8 GB i3 laptop; 486 team documents read, 31 rules extracted, 4 broken; 36 of 42 re-counted figures exact ([case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md)) |
 | Ground-Truth Compiler & AST Benchmark Suite | `24/24` strict benchmarks passed (`make benchmark-strict`, including `TestDoubleRunDeterminism` and `024-go-work` at `1.0` confidence) |
 | Reference MCP & Talon Active Verifier | `25/25` self-hosted dynamic checks & `63/63` multi-repo checks passed (`scripts/mcp_verify.py`) |
 | MCP Tools, Prompts & Resources | **54 tools** exposed + `garuda.architectural_contract` prompt + `garuda://workspace/contract` resources + first-call active contract injection |

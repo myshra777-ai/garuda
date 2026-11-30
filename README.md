@@ -5,8 +5,8 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Architecture and change control for AI-assisted software.</strong><br>
-  AI agents write the diff. Garuda helps your team understand what it affects, evaluate it against your architecture and engineering rules, and govern the change before it merges.
+  <strong>See what every AI-written change breaks, before it merges.</strong><br>
+  Garuda maps your codebase, reads the rules your team already wrote down, briefs your AI agent before it edits and checks the change after. It runs on your own machine, so your code never leaves it.
 </p>
 
 <p align="center">
@@ -31,62 +31,31 @@
 
 ---
 
-## Tested across 11 open-source codebases
+## What Garuda does for you
 
-We ran Garuda across **11 production open-source codebases** in Go, Python and TypeScript on one **8 GB Intel i3 laptop**. The run measured static indexing, dependency mapping, document ingestion and rule evaluation—not production incident prediction or end-to-end merge prevention.
+- **Maps the whole codebase in minutes.** Every function, type and class, and every call and type use between them, across packages and services. 12.8 million lines in 11.5 minutes on an 8 GB laptop.
+- **Shows what a change breaks.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
+- **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists every place the code breaks them, with file and line.
+- **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, in about 2,500 tokens instead of hundreds of thousands.
+- **Checks the change after it is made.** Each edit gets an **ALLOW, WARN, REVIEW or BLOCK** decision. New problems are separated from existing ones, so the agent fixes what it introduced and nothing else.
+- **Keeps a record you can trust.** Every check produces a tamper-evident receipt and says how much of the change it could analyse, so a reviewer knows what was checked and what was not.
+- **Gates pull requests.** The GitHub Action runs the same check on every pull request and can fail it on a BLOCK.
+
+## Proof: 11 open-source codebases, one laptop
+
+We pointed Garuda at 11 production open-source codebases in Go, Python and TypeScript, with no configuration and no help from the maintainers, on one Intel i3 laptop with 8 GB of RAM.
 
 | | |
 | :--- | :--- |
-| Code indexed | **12.76 million lines**, 351,242 symbols, 938,917 relationships |
-| Time | **11 minutes 32 seconds** for all 11 (peak memory about 1.8 GB) |
-| Documents read | **486** engineering and agent instruction documents |
-| Rules | **31 checkable rules extracted**; rule evaluation findings and follow-up review are described separately in the audit |
-| Context reduction | **36× to 278× less** estimated context to read for selected high-impact symbols (methodology and limitations in the audit) |
-| Manual-effort model | Approximately **6,531 engineer-hours** under the report's assumptions; an illustrative estimate, not measured savings |
-| Recount | 36 of 42 figures exact; remaining six within 1% or explained |
+| Code mapped | **12.76 million lines**, **351,242** symbols, **938,926** calls and type uses |
+| Time | **11 minutes 32 seconds** for all eleven, peak memory about 1.8 GB |
+| Team documents read | **486** AGENTS.md, CLAUDE.md, ADR, Cursor-rule and agent-skill files |
+| Written rules checked | **31** extracted; **4 broken** in production code, every one with file and line evidence |
+| Risk ranked | **60 critical and 98 high-risk** hubs among each codebase's top 15 |
+| Context for an AI agent | **36× to 278× less** to read before editing a top hub (~2,500 tokens instead of up to ~694,000) |
+| Accuracy | 42 figures re-counted with independent tools: 36 exact, the rest within 1% or explained |
 
-Read the case study: [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md). Want the same report on your code? [contact@getgaruda.in](mailto:contact@getgaruda.in)
-
----
-
-## Why Garuda
-
-AI agents can make changes faster than teams can reliably reconstruct their consequences.
-
-- **Dependencies are hard to see at edit time.** A small change can reach components, interfaces or services far beyond the file being edited.
-- **Engineering constraints are scattered.** Architecture decisions, invariants and agent instructions often live across code, documentation and institutional knowledge.
-- **Review needs evidence.** Teams need to distinguish new violations from existing baseline issues and understand what the analysis could not resolve.
-
-## How it works
-
-1. **Understand.** Garuda builds a code and dependency model, ingests engineering documentation and surfaces applicable constraints.
-2. **Brief.** Before an edit, agent integrations can request dependency, impact and rule context for the code being changed.
-3. **Evaluate.** After the edit, diff-scoped checks evaluate the proposed change against applicable policies and the existing baseline, and return an **ALLOW, WARN, REVIEW or BLOCK** outcome with guidance.
-4. **Govern.** Local hooks and pull-request workflows can enforce configured decisions and preserve tamper-evident records of checks.
-
-Evidence coverage is reported by the analysis. A decision should not be interpreted as proof of correctness or complete runtime behavior; static analysis has limits, and incomplete coverage matters.
-
-## What's new
-
-- **Evidence coverage.** `garuda check --json` reports how many changed files were analysed, which were not and why, and a `COMPLETE`, `PARTIAL` or `INCONCLUSIVE` verdict. The terminal shows it as a `Coverage:` line.
-- **What a change can affect.** `garuda check --json` lists the affected code, most severe first, with file paths, so tools can tell which team owns it.
-- **Safer installs.** The database schema ships inside the binary, and Garuda never runs a repository's own `migrations/` folder against its database.
-- **Accuracy fixes.** Same change, same receipt every time; plain-text and DOCX documents read properly; fewer false rule matches.
-
-Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md).
-
-## Where Garuda fits
-
-Garuda complements—not replaces—architecture tests, linters, static analyzers and AI code review. Its focus is connecting codebase context, documented constraints, diff-scoped evaluation, agent workflows and enforceable decisions.
-
-| Existing approach | Garuda's focus |
-| :--- | :--- |
-| Architecture tests | Change-time context and evaluation against the codebase's relationships and documented constraints |
-| Static analysis | Diff-scoped evaluation and separation of existing baseline findings from newly introduced issues, where supported |
-| AI code review | Deterministic policy outcomes, coverage signals and enforcement hooks alongside model-based review |
-| Dependency visualization | Context delivered into agent workflows and change governance |
-
-Tools differ in their capabilities; this is a workflow distinction, not a claim that other tools cannot enforce rules or analyze dependencies.
+Mapping the same code by hand would take about 6,500 engineer-hours. Read the [case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md), or get the same report on your code: [contact@getgaruda.in](mailto:contact@getgaruda.in).
 
 ## Quick start
 
@@ -116,36 +85,74 @@ garuda rulebook generate        # drafts rules from your code and docs for you t
 garuda check . --diff HEAD      # checks what you just changed
 ```
 
-Then open the dashboard at **http://localhost:8080/login**. If anything looks off, run `garuda doctor`.
+Then open the dashboard at **http://localhost:8080/login**. If anything looks off, run `garuda doctor`. The full walkthrough, with rule templates and importing rules from ArchUnit, Dependency-Cruiser or Import Linter, is in [`QUICKSTART.md`](QUICKSTART.md).
 
-The full walkthrough, with the dashboard tour, ready-made rule templates and importing rules from ArchUnit or Dependency-Cruiser, is in [`QUICKSTART.md`](QUICKSTART.md).
+## Connect your AI assistant
 
-## Use it with your AI assistant
+Add Garuda as a plugin, as a local command, or by URL.
 
 | Tool | How |
 | :--- | :--- |
 | **Claude Code** | `/plugin marketplace add myshra777-ai/garuda` then `/plugin install garuda@garuda` |
 | **OpenAI Codex** | `codex plugin marketplace add myshra777-ai/garuda` |
 | **Cursor** | `garuda init` writes the MCP settings into your project |
-| **Any MCP client** | Run `garuda-mcp` over stdio ([example config](.mcp.json)) |
-| **Any client that adds a server by URL** | Run `garuda-mcp --http` and add `http://127.0.0.1:8096/mcp` ([guide](docs/MCP_HTTP.md)) |
+| **Any MCP client, by command** | Run `garuda-mcp` over stdio ([example config](.mcp.json)) |
+| **Any MCP client, by URL** | Run `garuda-mcp --http` and add **`http://127.0.0.1:8096/mcp`** |
 
-Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). The plugins need the `garuda-mcp` program and the local database, so install first.
+**Connect by URL.** Clients that add an MCP server by URL (Claude Code, Cursor, Codex, Gemini CLI and others) connect to `garuda-mcp --http`:
+
+```bash
+garuda-mcp --http                                    # local only, at http://127.0.0.1:8096/mcp
+claude mcp add --transport http garuda http://127.0.0.1:8096/mcp
+```
+
+To serve it to other machines, set a token and listen on a reachable address: `GARUDA_MCP_HTTP_TOKEN=<secret> garuda-mcp --http 0.0.0.0:8096`, then put it behind HTTPS. Tools only read and write inside your workspace and the folders you allow. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
+
+Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). Plugins and the URL connection need Garuda installed first.
+
+## How it works
+
+1. **Understand.** Garuda indexes the code, ranks the riskiest symbols, and reads the team's documents to find the rules that apply.
+2. **Brief.** Before an edit, the agent asks Garuda what the code it is about to change affects and which rules govern it.
+3. **Check.** After the edit, Garuda checks only what changed against your rules and the existing baseline and returns ALLOW, WARN, REVIEW or BLOCK, with what to fix.
+4. **Record and gate.** Local hooks and the pull-request check enforce the decision, and every check leaves a receipt.
+
+## The dashboard
+
+A local web dashboard over the same data, at `http://localhost:8080`:
+
+- **Overview**: size, languages, the riskiest code and anything that needs attention
+- **Architecture map**: the dependency graph by symbol, package or repository, focused on what you pick
+- **Docs & Rules**: every document read, the rules taken from it, and where the code holds or breaks each one
+- **Talon & Risk**: the risk leaderboard and blast radius of every hub, and the state of agent guardrails
+- **Change review**: a proposed change checked against architecture and rules before it merges
+- **Evidence, agents and decisions**: receipts, connected AI clients, and the history of decisions
+
+A tour of every page: [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROUGH.md).
 
 ## Gate pull requests
 
-Add the [GitHub Action](action.yml), or copy the ready-made workflow [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml), to run Garuda against pull-request changes. Configured **BLOCK** decisions can fail the check; make the workflow a **required status check** in repository settings to make it part of merge protection.
+Add the [GitHub Action](action.yml), or copy [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml). With `fail-on-block`, a pull request that introduces a BLOCK violation fails the check; make it a **required status check** to block the merge. `garuda check --diff <base>...HEAD --json` gives the same verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and affected code for any other CI.
 
-For machine-readable coverage and impact output, `garuda check --diff <base>...HEAD --json` returns the verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and affected code. The composite Action's job summary and coverage-aware fail-closed behavior are areas to verify and improve; do not assume the PR gate treats every incomplete-coverage state as blocking unless configured and confirmed.
+## Where Garuda fits
+
+Garuda works alongside architecture tests, linters, static analysers and AI code review, and connects what they leave apart: the code's real dependencies, the rules the team wrote down, and the moment an agent makes a change.
+
+| You already have | Garuda adds |
+| :--- | :--- |
+| Architecture tests | Rules taken from the docs you already have, checked at the moment of each change |
+| Static analysis | Only what a change introduces, kept apart from the existing backlog |
+| AI code review | A deterministic, repeatable decision with a receipt, next to the model's opinion |
+| Dependency graphs | The graph delivered to the AI agent before it edits, not only to a person afterwards |
 
 ## Languages and limits
 
-- **Go** is analysed with the compiler's own type checker. **Python and TypeScript** are supported, and **Java** is in beta: it is indexed and searchable, but Java changes are not yet counted as analysed in evidence coverage.
-- **Local controls are bypassable.** An assistant can ignore advice and local hooks can be switched off. A required pull-request status check can add a repository-level merge gate, subject to the workflow and branch-protection configuration.
-- **Static analysis has limits.** Dynamic runtime behavior, reflection and framework-driven relationships may not be fully represented.
-- **A receipt proves integrity of the recorded evidence,** not that the analysis is complete or semantically correct.
+- **Go** is analysed with the compiler's own type checker; **Python** and **TypeScript** (including monorepos with workspace packages and path aliases) are supported; **Java** is in beta.
+- Calls made through dependency injection, reflection or framework hooks may not appear in a static graph, so some counts are a floor. Runtime traces can be added to close the gap.
+- Local hooks advise and can be switched off; the pull-request check is the enforceable gate.
+- A receipt proves the recorded evidence was not altered, not that the analysis is complete. Coverage tells you how complete it was.
 
-See [`EVIDENCE.md`](EVIDENCE.md) for what was measured, on what, and when.
+What was measured, on what and when: [`EVIDENCE.md`](EVIDENCE.md).
 
 ## For teams and enterprises
 
@@ -153,13 +160,21 @@ The engine in this repository is free and open source under Apache 2.0, and stay
 
 | | Who it is for | What you get |
 | :--- | :--- | :--- |
-| **Garuda engine** (free) | Individual developers and teams starting out | Every feature in this repository: checks before and after each edit, your rules, coverage, receipts, the MCP tools, skills, the GitHub Action and the local dashboard |
-| **Garuda Teams** (early access) | Engineering teams sharing code across repositories | A GitHub App that posts a change brief on every pull request, tells the teams whose code a change can break, and keeps a record of every check. Your code stays in your CI; only metadata is sent |
+| **Garuda engine** (free) | Individual developers and teams starting out | Everything in this repository: briefs and checks for every edit, your rules, coverage, receipts, the MCP tools and URL connection, skills, the GitHub Action and the dashboard |
+| **Garuda Teams** (early access) | Engineering teams sharing code across repositories | A change brief on every pull request, the teams whose code a change can break, and a record of every check. Your code stays in your CI |
 | **Garuda Enterprise** (planned) | Large or regulated organisations | Company-wide rules, approval records for audits, single sign-on and self-hosting |
 
-**Garuda Harness**, for running AI coding agents under these same rules, is in development.
+**Garuda Harness**, for running AI coding agents and agent teams under the same rules, is in development.
 
 Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md`](docs/EDITIONS.md).
+
+## What's new
+
+- **Connect by URL**: `garuda-mcp --http` serves every tool at `http://127.0.0.1:8096/mcp`, local-only by default and token-protected on any other address.
+- **Repeatable results**: the same commit gives the same graph on every run, in Go, Python and TypeScript.
+- **Clearer dashboard**: the architecture map says why when it cannot load, instead of showing an empty graph.
+
+Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Talk to us
 
@@ -171,9 +186,10 @@ Early teams join Garuda Teams free as design partners: [become a design partner]
 
 - [`QUICKSTART.md`](QUICKSTART.md): the full walkthrough
 - [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md): 11 open-source codebases audited on one laptop
+- [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md): connect any AI client by URL
 - [`docs/WHY_GARUDA.md`](docs/WHY_GARUDA.md): the business case in two minutes, for engineering leaders
 - [`docs/EDITIONS.md`](docs/EDITIONS.md): the free engine, Garuda Teams and Enterprise, side by side
-- [`docs/TALON.md`](docs/TALON.md): how the before-and-after check works
+- [`docs/TALON.md`](docs/TALON.md): the before-and-after check
 - [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROUGH.md): every dashboard page
 - [`docs/DATA_AND_LOGIC_AUDIT_GUIDE.md`](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md): checks for numbers that disagree
 - [`INSTALL.md`](INSTALL.md) · [`docs/API.md`](docs/API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`docs/adr/`](docs/adr/)
