@@ -1563,7 +1563,18 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 			roots = append(roots, mcpAllowedRoots()...)
 		}
 		safe, ok := confineToAny(roots, rawPath)
-		if !ok && !isIsolatedEmpty {
+		if !ok && isIsolatedEmpty {
+			return map[string]interface{}{
+				"status":             "isolated_empty_workspace",
+				"workspace":          wsName,
+				"workspace_isolated": true,
+				"path":               sanitizeMCPFilePath(rawPath),
+				"files_processed":    0,
+				"claims_extracted":   0,
+				"reason":             fmt.Sprintf("workspace %q has 0 indexed repositories; path %q is outside isolated workspace root", wsName, sanitizeMCPFilePath(rawPath)),
+			}, nil
+		}
+		if !ok {
 			return map[string]interface{}{
 				"status":           "path_not_allowed",
 				"workspace":        wsName,
@@ -1574,23 +1585,8 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 			}, nil
 		}
 		targetPath = safe
-		if !ok {
-			targetPath = filepath.Clean(rawPath)
-		}
 		if filepath.IsAbs(rawPath) {
 			displayPath = sanitizeMCPFilePath(targetPath)
-		}
-		// Reject paths outside the isolated workspace root when running in an isolated empty workspace
-		if isIsolatedEmpty && !ok {
-			return map[string]interface{}{
-				"status":             "isolated_empty_workspace",
-				"workspace":          wsName,
-				"workspace_isolated": true,
-				"path":               sanitizeMCPFilePath(targetPath),
-				"files_processed":    0,
-				"claims_extracted":   0,
-				"reason":             fmt.Sprintf("workspace %q has 0 indexed repositories; path %q is outside isolated workspace root", wsName, sanitizeMCPFilePath(targetPath)),
-			}, nil
 		}
 	}
 

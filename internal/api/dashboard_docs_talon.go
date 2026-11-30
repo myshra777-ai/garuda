@@ -1013,7 +1013,9 @@ func (s *Server) HandleDashboardDocsIngest(w http.ResponseWriter, r *http.Reques
 		// Keep the original file name for agent instruction files: the parser
 		// reads AGENTS.md, CLAUDE.md, .cursorrules, *.mdc etc. as rules
 		// throughout, and recognises them by name.
-		if base := filepath.Base(targetRelPath); markdown.IsAgentInstructionFile(base) {
+		// base is a single file name ("AGENTS.md"); refuse anything else.
+		if base := filepath.Base(targetRelPath); markdown.IsAgentInstructionFile(base) &&
+			filepath.IsLocal(base) && !strings.Contains(base, "..") && !strings.ContainsAny(base, `/\`) {
 			agentDir := filepath.Join(isolatedDir, filepath.Base(slug))
 			_ = os.MkdirAll(agentDir, 0700)
 			absPath = filepath.Join(agentDir, base)
