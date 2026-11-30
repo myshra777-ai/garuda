@@ -7,34 +7,34 @@ This page summarises the results. The projects are described by domain, not name
 <p align="center">
   <img src="../../assets/screenshots/audit-risk-hub.jpg" alt="Garuda's risk leaderboard on one of the audited codebases, with package paths blurred" width="900">
 </p>
-<p align="center"><sub>Garuda's risk leaderboard on the billing platform. Its top symbol has 781 direct callers and reaches 14,723 symbols within three steps. Package paths are blurred.</sub></p>
+<p align="center"><sub>Garuda's risk leaderboard on the billing platform. Its top symbol has 781 direct callers and reaches 7,856 production symbols within three steps. Package paths are blurred.</sub></p>
 
 ## The result in one paragraph
 
-Garuda mapped **12.8 million lines** across 11 codebases in **11 minutes 32 seconds**, linking **351,242 functions and types** by **939,301 calls and type uses**. It read **290 documents** the teams wrote for their engineers and AI agents (AGENTS.md, CLAUDE.md, ADRs, Cursor rules, agent skills) and found written rules broken in production code, with file and line for each. Peak memory was about 1.8 GB. Doing the same mapping by hand would take about **6,400 engineer-hours**, or 37 weeks for a team of five.
+Garuda mapped **12.8 million lines** across 11 codebases in **11 minutes 32 seconds**, linking **351,242 functions and types** by **938,926 calls and type uses**. It read **486 documents** the teams wrote for their engineers and AI agents (AGENTS.md, CLAUDE.md, ADRs, Cursor rules, agent skills) and found written rules broken in production code, with file and line for each. Peak memory was about 1.8 GB. Doing the same mapping by hand would take about **6,500 engineer-hours**, or 37 weeks for a team of five. Figures are from the final run on 30 November 2026, made after an external review of the first edition.
 
 ## What was audited
 
-| Codebase | Language indexed | Source lines | Symbols / links | Docs read | Index time | Top symbol: direct / within 3 steps |
+| Codebase | Language indexed | Source lines | Symbols / links | Docs read | Index time | Top symbol: direct dependents |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Financial ledger A | Go | 0.10M | 1,466 / 6,755 | 0 | 8.3 s | 236 / 336 |
-| Financial ledger B | Go | 0.90M | 33,160 / 109,482 | 17 | 37.6 s | 229 / 600 |
-| Workflow engine | Go | 0.84M | 16,843 / 68,019 | 12 | 26.8 s | 280 / 696 |
-| Billing platform | Go | 1.65M | 89,977 / 325,308 | 11 | 2 min 28 s | 781 / 14,723 |
-| Commerce platform A | Python | 0.86M | 23,365 / 55,355 | 22 | 1 min 22 s | 258 / 310 |
-| Data-loading library | Python | 0.35M | 17,066 / 50,020 | 18 | 38.6 s | 55 / 1,795 |
-| Payments platform | Python + TypeScript | 1.26M | 42,740 / 99,844 | 48 | 2 min 37 s | 473 / 2,232 |
-| Healthcare platform | TypeScript | 0.73M | 13,746 / 29,102 | 4 | 28.3 s | 272 / 569 |
-| Commerce platform B | TypeScript | 1.28M | 26,408 / 41,832 | 60 | 41.3 s | 249 / 380 |
-| BI tool | TypeScript | 3.20M | 51,766 / 100,143 | 60 | 1 min 24 s | 917 / 2,165 |
-| Jobs and AI-agent platform | TypeScript | 1.59M | 34,705 / 53,441 | 38 | 40.6 s | 117 / 192 |
-| **Total** | | **12.76M** | **351,242 / 939,301** | **290** | **11 min 32 s** | |
+| Financial ledger A | Go | 0.10M | 1,466 / 6,755 | 0 | 8.3 s | 236 |
+| Financial ledger B | Go | 0.90M | 33,160 / 109,482 | 17 | 37.6 s | 229 |
+| Workflow engine | Go | 0.84M | 16,843 / 68,019 | 12 | 26.8 s | 280 |
+| Billing platform | Go | 1.65M | 89,977 / 325,308 | 11 | 2 min 28 s | 781 |
+| Commerce platform A | Python | 0.86M | 23,365 / 55,355 | 22 | 1 min 22 s | 258 |
+| Data-loading library | Python | 0.35M | 17,066 / 49,876 | 22 of 24 | 38.6 s | 55 |
+| Payments platform | Python + TypeScript | 1.26M | 42,740 / 99,604 | 50 | 2 min 37 s | 473 |
+| Healthcare platform | TypeScript | 0.73M | 13,746 / 29,102 | 4 | 28.3 s | 272 |
+| Commerce platform B | TypeScript | 1.28M | 26,408 / 41,841 | 188 | 41.3 s | 249 |
+| BI tool | TypeScript | 3.20M | 51,766 / 100,143 | 122 of 129 | 1 min 24 s | 917 |
+| Jobs and AI-agent platform | TypeScript | 1.59M | 34,705 / 53,441 | 38 | 40.6 s | 117 |
+| **Total** | | **12.76M** | **351,242 / 938,926** | **486** | **11 min 32 s** | |
 
 Source lines count every file in the language, tests and generated code included. Among each codebase's 15 highest-ranked symbols, Garuda marked 60 critical and 98 high risk across the audit.
 
 ## Rules the code breaks
 
-Garuda extracted 27 checkable rules from the teams' documents. Four were broken, two held, and 21 were marked not checkable with the reason (most ADRs state design intent such as "the KMS key never sits in the database", which needs a person or runtime evidence). A follow-up review of the rules Garuda surfaced found six more broken.
+Garuda extracted 31 checkable rules from the teams' documents. Four were broken, two held, and 25 were marked not checkable with the reason (most ADRs state design intent such as "the KMS key never sits in the database", which needs a person or runtime evidence). A follow-up review of the rules Garuda surfaced found six more broken.
 
 | Codebase | The team's rule | What Garuda found | Severity |
 | :--- | :--- | :--- | :--- |

@@ -244,6 +244,8 @@ On Windows use `.\bin\garuda.exe doctor`. Then open `http://localhost:8080/login
 
 Use the path `./bin/garuda-mcp` (or an absolute path) if the binary is not on your `PATH`, and use your own `DATABASE_URL` if you set one. Claude Code and Codex users can also install the plugin: see the README for `/plugin marketplace add myshra777-ai/garuda`.
 
+Clients that add a server by URL can use `garuda-mcp --http` instead, at `http://127.0.0.1:8096/mcp`; see [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
+
 ## Update, stop, uninstall
 
 **Update:** run the installer again. It first checks that your checkout has no tracked local changes and no local commits, then updates to `origin/main` and rebuilds. If either check fails it stops with a message and changes nothing.
