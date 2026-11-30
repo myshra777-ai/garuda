@@ -2681,9 +2681,38 @@ function toggleFullscreen() {
     setTimeout(fitGraph, 200);
 }
 
+// showGraphMessage replaces the canvas with a message. Used when the map
+// has no data, could not be fetched, or could not be drawn; each case used
+// to show the same "No architecture data" text, which hid the real error.
+function showGraphMessage(text) {
+    var empty = document.getElementById("graph-empty");
+    if (empty) {
+        empty.textContent = text;
+        empty.style.display = "grid";
+    }
+}
+
+function drawGraph(data) {
+    try {
+        renderGraph(data);
+    } catch (err) {
+        console.error("Architecture map: drawing failed", err);
+        if (state.graphSimulation) {
+            state.graphSimulation.stop();
+            state.graphSimulation = null;
+        }
+        showGraphMessage("The map could not be drawn (" + ((err && err.message) || err) + "). Press Reset or reload the page.");
+    }
+}
+
 async function loadArchitecture(level, focus) {
     state.currentLevel = level || "entity";
     state.currentFocus = focus || "";
+    // Only the latest request may draw: switching views quickly used to let
+    // a slower, older response overwrite the view the user picked last.
+    state.graphRequestSeq = (state.graphRequestSeq || 0) + 1;
+    var reqId = state.graphRequestSeq;
+    var isCurrent = function() { return reqId === state.graphRequestSeq; };
     ["entity", "package", "repo", "full", "docs"].forEach(function(k) {
         var btn = document.getElementById("btn-mode-" + k);
         if (btn) {
@@ -2692,15 +2721,18 @@ async function loadArchitecture(level, focus) {
         }
     });
     updateArchitectureHeader();
+    var emptyEl = document.getElementById("graph-empty");
+    if (emptyEl) emptyEl.textContent = "No architecture data available for this filter.";
 
     if (state.currentLevel === "docs") {
         if (!state.docsGraphData) {
             await loadDocsGraph();
+            if (!isCurrent()) return;
         }
         var dGraph = (state.docsGraphData && state.docsGraphData.graph) || { nodes: [], edges: [] };
         state.graphData = dGraph;
         buildCommunitiesList(dGraph);
-        renderGraph(dGraph);
+        drawGraph(dGraph);
         return;
     }
 
@@ -2708,7 +2740,7 @@ async function loadArchitecture(level, focus) {
     if (state.graphCache[cacheKey]) {
         state.graphData = state.graphCache[cacheKey];
         buildCommunitiesList(state.graphData);
-        renderGraph(state.graphData);
+        drawGraph(state.graphData);
         return;
     }
 
@@ -2718,29 +2750,46 @@ async function loadArchitecture(level, focus) {
         url += "&focus=" + encodeURIComponent(state.currentFocus);
     }
 
+    var emptyGraph = { level: state.currentLevel, focus: state.currentFocus, nodes: [], edges: [], total_nodes: 0 };
+    var data;
     try {
         var res = await fetch(url, { headers: { "Accept": "application/json" } });
-        if (!res.ok) throw new Error("Graph request failed");
-        var data = await res.json();
+        if (!isCurrent()) return;
+        if (!res.ok) {
+            var reason = res.status === 401 ? "Your session has expired. Sign in again to load the map." :
+                "The map could not be loaded (HTTP " + res.status + "). Press Reset to retry.";
+            state.graphData = emptyGraph;
+            buildCommunitiesList(emptyGraph);
+            renderGraph(emptyGraph);
+            showGraphMessage(reason);
+            return;
+        }
+        data = await res.json();
         if ((!data.nodes || data.nodes.length === 0) && state.currentFocus) {
             var fallbackRes = await fetch("/api/v1/graph?workspace=" + encodeURIComponent(WORKSPACE) + "&level=entity");
+            if (!isCurrent()) return;
             if (fallbackRes.ok) {
                 data = await fallbackRes.json();
+                showToast("Nothing in the code graph matches “" + state.currentFocus + "”; showing the whole map");
             }
         }
-        if (!data || !data.nodes) {
-            data = { level: state.currentLevel, focus: state.currentFocus, nodes: [], edges: [], total_nodes: 0 };
-        }
-        state.graphCache[cacheKey] = data;
-        state.graphData = data;
-        buildCommunitiesList(data);
-        renderGraph(data);
     } catch (err) {
-        var emptyGraph = { level: state.currentLevel, focus: state.currentFocus, nodes: [], edges: [], total_nodes: 0 };
+        if (!isCurrent()) return;
+        console.error("Architecture map: request failed", err);
         state.graphData = emptyGraph;
         buildCommunitiesList(emptyGraph);
         renderGraph(emptyGraph);
+        showGraphMessage("The map could not be loaded: the Garuda server did not answer. Check that it is running, then press Reset.");
+        return;
     }
+    if (!isCurrent()) return;
+    if (!data || !data.nodes) {
+        data = emptyGraph;
+    }
+    state.graphCache[cacheKey] = data;
+    state.graphData = data;
+    buildCommunitiesList(data);
+    drawGraph(data);
 }
 
 function updateArchitectureHeader() {
