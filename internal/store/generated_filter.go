@@ -24,6 +24,14 @@ func ProductionCodeSQL(alias string) string {
 	return ` AND NOT ` + generatedSQL(alias) + ` AND NOT ` + testSQL(alias)
 }
 
+// NonTestCodeSQL returns a SQL condition that drops test, fixture, mock and
+// example code for the entities table aliased as alias. The rule evaluator
+// in internal/knowledge keeps a copy for alias "e" (it cannot import this
+// package); a test there checks the two stay equal.
+func NonTestCodeSQL(alias string) string {
+	return ` AND NOT ` + testSQL(alias)
+}
+
 // FromProductionCodeSQL returns a SQL condition that keeps only claims whose
 // source entity is production code (not generated, not a test), for the
 // claims table aliased as claimAlias. Use it when counting a symbol's

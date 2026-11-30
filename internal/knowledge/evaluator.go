@@ -42,7 +42,20 @@ type CodeDriftFinding struct {
 	Path       string `json:"path"`
 }
 
-const prodScopeFilter = `
+// nonTestCodeSQL drops test, fixture, mock and example code for the entities
+// alias e. It must equal store.NonTestCodeSQL("e"), which this package cannot
+// import (store imports knowledge); TestNonTestFilterMatchesStore keeps them
+// in step. A symbol defined only in a test file must never make a repository
+// rule hold or break: lightdash/lightdash had a rule "hold" because its
+// subject matched a function in a *.test.ts file.
+const nonTestCodeSQL = ` AND NOT (COALESCE(e.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|mocks?|fixtures?|integration-tests?|e2e|examples?)/'` +
+	` OR COALESCE(e.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.([cm]?[jt]sx?|py))$'` +
+	` OR COALESCE(e.file_path, '') ~* '(^|/)(test_[^/]*\.py|conftest\.py)$'` +
+	` OR COALESCE(e.package, '') ~* '^tests?(\.|$)')`
+
+// prodScopeFilter keeps rule evaluation on production code: fixtures,
+// benchmarks and test files never satisfy or contradict a repository rule.
+var prodScopeFilter = `
 	AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
 	AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
 	AND COALESCE(e.file_path, '') NOT ILIKE '%active_contradictions%'
@@ -50,7 +63,7 @@ const prodScopeFilter = `
 	AND COALESCE(e.file_path, '') NOT ILIKE '%docs_src%'
 	AND COALESCE(e.file_path, '') NOT ILIKE '%conftest%'
 	AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
-`
+` + nonTestCodeSQL
 
 func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID uuid.UUID) (*HealthStats, []CodeDriftFinding, error) {
 	if e.pool == nil || workspaceID == uuid.Nil {
