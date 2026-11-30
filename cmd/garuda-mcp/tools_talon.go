@@ -231,20 +231,42 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
-	repoDir, _ := args["repo_dir"].(string)
-	if repoDir == "" || repoDir == "." {
-		repoDir = resolveMCPRepoRoot()
+	absRepo, _ := filepath.Abs(resolveMCPRepoRoot())
+	if raw, _ := args["repo_dir"].(string); strings.TrimSpace(raw) != "" && strings.TrimSpace(raw) != "." {
+		safe, ok := confineToAny(mcpAllowedRoots(), raw)
+		if !ok {
+			return nil, fmt.Errorf("repo_dir %q is outside the directories Garuda may read; add its parent to GARUDA_MCP_ALLOWED_ROOTS", sanitizeMCPFilePath(raw))
+		}
+		absRepo = safe
 	}
-	absRepo, _ := filepath.Abs(repoDir)
+	if real, err := filepath.EvalSymlinks(absRepo); err == nil {
+		absRepo = real
+	}
 
 	staged, _ := args["staged"].(bool)
 	diffRev, _ := args["diff"].(string)
+	diffRev = strings.TrimSpace(diffRev)
+	// A revision is passed to git; one starting with "-" would be read as
+	// an option (for example --output=<file>).
+	if strings.HasPrefix(diffRev, "-") {
+		return nil, fmt.Errorf("diff %q is not a git revision", diffRev)
+	}
 	var explicitFiles []string
 	if rawFiles, ok := args["files"].(string); ok && rawFiles != "" {
 		for _, f := range strings.Split(rawFiles, ",") {
-			if trimmed := strings.TrimSpace(f); trimmed != "" {
-				explicitFiles = append(explicitFiles, trimmed)
+			trimmed := strings.TrimSpace(f)
+			if trimmed == "" {
+				continue
 			}
+			safe, ok := confinePath(absRepo, trimmed)
+			if !ok {
+				return nil, fmt.Errorf("file %q is outside the repository", sanitizeMCPFilePath(trimmed))
+			}
+			rel, err := filepath.Rel(absRepo, safe)
+			if err != nil || !filepath.IsLocal(rel) {
+				rel = safe
+			}
+			explicitFiles = append(explicitFiles, rel)
 		}
 	}
 

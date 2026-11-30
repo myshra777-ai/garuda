@@ -31,24 +31,42 @@ func confinePath(root, p string) (string, bool) {
 		return "", false
 	}
 	absRoot = filepath.Clean(absRoot)
-	if real, err := filepath.EvalSymlinks(absRoot); err == nil {
-		absRoot = real
+
+	// Reduce p to a path relative to root and require it to be local (no
+	// "..", not absolute) before anything touches the filesystem.
+	rel := filepath.Clean(p)
+	if filepath.IsAbs(rel) {
+		r, err := filepath.Rel(absRoot, rel)
+		if err != nil {
+			return "", false
+		}
+		rel = r
 	}
-	candidate := p
-	if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join(absRoot, candidate)
-	}
-	candidate = filepath.Clean(candidate)
-	if real, err := filepath.EvalSymlinks(candidate); err == nil {
-		candidate = real
-	} else if realDir, err := filepath.EvalSymlinks(filepath.Dir(candidate)); err == nil {
-		// Not created yet (an output file): check its directory instead.
-		candidate = filepath.Join(realDir, filepath.Base(candidate))
-	}
-	if candidate != absRoot && !strings.HasPrefix(candidate, absRoot+string(filepath.Separator)) {
+	if rel == "." {
+		rel = ""
+	} else if !filepath.IsLocal(rel) {
 		return "", false
 	}
-	return candidate, true
+	candidate := filepath.Join(absRoot, rel)
+
+	// A symlink inside root must not lead outside it.
+	realRoot := absRoot
+	if r, err := filepath.EvalSymlinks(absRoot); err == nil {
+		realRoot = r
+	}
+	resolved := candidate
+	if r, err := filepath.EvalSymlinks(candidate); err == nil {
+		resolved = r
+	} else if r, err := filepath.EvalSymlinks(filepath.Dir(candidate)); err == nil {
+		// Not created yet (an output file): check its directory instead.
+		resolved = filepath.Join(r, filepath.Base(candidate))
+	} else {
+		resolved = filepath.Join(realRoot, rel)
+	}
+	if resolved != realRoot && !strings.HasPrefix(resolved, realRoot+string(filepath.Separator)) {
+		return "", false
+	}
+	return resolved, true
 }
 
 // confineToAny returns p confined to the first root that contains it.
@@ -88,7 +106,7 @@ var safeWorkspaceDirRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 // directory meant for it.
 func safeWorkspaceDirName(ws string) string {
 	ws = strings.TrimSpace(ws)
-	if safeWorkspaceDirRe.MatchString(ws) && !strings.Contains(ws, "..") {
+	if safeWorkspaceDirRe.MatchString(ws) && !strings.Contains(ws, "..") && filepath.IsLocal(ws) {
 		return ws
 	}
 	sum := sha256.Sum256([]byte(ws))
