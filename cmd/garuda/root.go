@@ -24,7 +24,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "v1.9.13"
+var version = "v1.9.14"
 
 var (
 	summaryFlag    bool

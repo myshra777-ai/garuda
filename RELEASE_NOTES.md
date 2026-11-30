@@ -1,31 +1,33 @@
-# Garuda v1.9.13
+# Garuda v1.9.14
 
-**Release date:** 2026-11-28 · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Install guide](INSTALL.md)
+**Release date:** 2026-11-30 · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Install guide](INSTALL.md)
 
-v1.9.13 is a fix release. If you run Garuda inside a repository that has its own `migrations/` folder, upgrade.
+v1.9.14 adds MCP over HTTP and makes evidence coverage part of every decision. Upgrade if you rely on Garuda's decisions to gate AI-written changes.
 
 ## Highlights
 
-- **Garuda no longer runs your repository's migrations.** `garuda check`, `analyze` and `talon` used a `migrations/` folder in the current directory before their own schema. In a repository with such a folder they applied its SQL to Garuda's database and then failed with errors like `relation "workspaces" does not exist`. Garuda now always uses the schema compiled into the binary; `GARUDA_MIGRATIONS_DIR` overrides it explicitly. If you ran Garuda in such a repository before, Garuda's database may contain that repository's tables; Garuda does not use them and they can be dropped.
-- **Migration failures are visible.** `check`, `analyze` and `talon` print a warning when the schema cannot be applied, instead of continuing silently.
-- Everything in [v1.9.12](CHANGELOG.md): evidence coverage, impacted entities in `check --json`, embedded migrations and deterministic impact receipts.
+- **Coverage decides the outcome.** A change Garuda could not analyse (unreadable diff, no graph, a new or unsupported file) is no longer passed as ALLOW. By default it becomes REVIEW; `--coverage-gate strict` blocks a change Garuda could not evaluate at all, and `report` keeps the old behaviour. The same effective outcome is used by `garuda check`, `garuda talon guard` and hooks, the MCP tools and the GitHub Action, which gains `coverage-gate` and `fail-on-review` inputs.
+- **Connect by URL.** `garuda-mcp --http` serves the MCP tools at `http://127.0.0.1:8096/mcp` for clients that add a server by URL (Claude Code, Cursor, Windsurf, VS Code, Codex CLI, Gemini CLI). Local-only by default; a token is required on any other address and behind a tunnel or proxy; optional HTTPS and tenant/workspace pinning. See [docs/MCP_HTTP.md](docs/MCP_HTTP.md).
+- **Safer tool arguments.** File and folder arguments must resolve inside the workspace and the folders you allow, symlinks included; git revisions starting with `-` are refused.
+- **Repeatable TypeScript results.** The same commit gives the same graph on every run.
+- **Clearer dashboard.** The architecture map says why when it cannot load, and switching views quickly no longer draws the wrong graph.
 
 ## Downloads
 
-Attached to this release (`<tag>` is `v1.9.13`):
+Attached to this release (`<tag>` is `v1.9.14`):
 
 | Platform | File |
 | :--- | :--- |
 | Windows x64 / ARM64 | `garuda-<tag>-windows-amd64.zip`, `garuda-<tag>-windows-arm64.zip` |
 | macOS Apple Silicon / Intel | `garuda-<tag>-darwin-arm64.tar.gz`, `garuda-<tag>-darwin-amd64.tar.gz` |
-| Linux x64 / ARM64 (and ChromeOS Linux) | `garuda-<tag>-linux-amd64.tar.gz`, `garuda-<tag>-linux-arm64.tar.gz`, `garuda_1.9.13_amd64.deb`, `garuda_1.9.13_arm64.deb` |
+| Linux x64 / ARM64 (and ChromeOS Linux) | `garuda-<tag>-linux-amd64.tar.gz`, `garuda-<tag>-linux-arm64.tar.gz`, `garuda_1.9.14_amd64.deb`, `garuda_1.9.14_arm64.deb` |
 | Android (Termux, ARM64) | `garuda-<tag>-android-arm64-termux.tar.gz` |
 | FreeBSD x64 | `garuda-<tag>-freebsd-amd64.tar.gz` |
 | Source plus installers | `garuda-<tag>-universal-source.tar.gz`, `install.sh`, `install.ps1`, `setup.sh`, `setup.ps1` |
 | Checksums | `SHA256SUMS.txt` |
 | Package-manager manifests with checksums filled in | `packaging/` (Homebrew, AUR, winget, RPM, Chocolatey; templates, not yet published to those repositories) |
 
-Containers: `ghcr.io/myshra777-ai/garuda:v1.9.13` (API and dashboard) and `ghcr.io/myshra777-ai/garuda-mcp:1.9.13` (MCP server over stdio).
+Containers: `ghcr.io/myshra777-ai/garuda:v1.9.14` (API and dashboard) and `ghcr.io/myshra777-ai/garuda-mcp:1.9.14` (MCP server over stdio).
 
 Binaries are static (`CGO_ENABLED=0`) but **not code-signed or notarized**. Verify them against `SHA256SUMS.txt` (see [INSTALL.md](INSTALL.md#prebuilt-release-archives)). Build provenance is attested with GitHub's artifact attestations: `gh attestation verify <file> --repo myshra777-ai/garuda`.
 
