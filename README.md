@@ -5,8 +5,8 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Know what a change affects before you merge it.</strong><br>
-  Garuda checks every change your AI coding assistant makes against your system and your team's rules, before and after the edit. It runs on your machine and keeps proof of what was checked.
+  <strong>Architecture and change control for AI-assisted software.</strong><br>
+  AI agents write the diff. Garuda helps your team understand what it affects, evaluate it against your architecture and engineering rules, and govern the change before it merges.
 </p>
 
 <p align="center">
@@ -31,39 +31,40 @@
 
 ---
 
-## Proven on 12.8 million lines
+## Tested across 11 open-source codebases
 
-We ran Garuda on **11 production open-source codebases** in Go, Python and TypeScript, with no configuration, on one **8 GB Intel i3 laptop**:
+We ran Garuda across **11 production open-source codebases** in Go, Python and TypeScript on one **8 GB Intel i3 laptop**. The run measured static indexing, dependency mapping, document ingestion and rule evaluation—not production incident prediction or end-to-end merge prevention.
 
 | | |
 | :--- | :--- |
-| Code mapped | **12.8 million lines**, 351,242 functions and types, 939,301 links |
+| Code indexed | **12.76 million lines**, 351,242 symbols, 938,917 relationships |
 | Time | **11 minutes 32 seconds** for all 11 (peak memory about 1.8 GB) |
-| Team rules read and checked | **290 documents** (AGENTS.md, CLAUDE.md, ADRs, agent skills) |
-| Written rules found broken | e.g. "Never call `session.commit()`": **61 functions** that do, each with file and line |
-| Context saved for AI agents | **36× to 278× less** to read before editing a heavily used function |
-| Same work by hand | about **6,400 engineer-hours**, 37 weeks for a team of five |
-| Accuracy | 36 of 42 re-counted figures exact, the rest within 1% or explained |
+| Documents read | **486** engineering and agent instruction documents |
+| Rules | **31 checkable rules extracted**; rule evaluation findings and follow-up review are described separately in the audit |
+| Context reduction | **36× to 278× less** estimated context to read for selected high-impact symbols (methodology and limitations in the audit) |
+| Manual-effort model | Approximately **6,531 engineer-hours** under the report's assumptions; an illustrative estimate, not measured savings |
+| Recount | 36 of 42 figures exact; remaining six within 1% or explained |
 
 Read the case study: [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md). Want the same report on your code? [contact@getgaruda.in](mailto:contact@getgaruda.in)
 
 ---
 
-## Why it exists
+## Why Garuda
 
-AI writes code faster than anyone can check it.
+AI agents can make changes faster than teams can reliably reconstruct their consequences.
 
-- **It can't see what depends on the code.** A three-line change can reach payments, reports and other services.
-- **It doesn't know your rules.** Your team's decisions live in design docs and people's heads.
-- **Nobody can show what was checked.** When something breaks, there is no record of what passed and why.
+- **Dependencies are hard to see at edit time.** A small change can reach components, interfaces or services far beyond the file being edited.
+- **Engineering constraints are scattered.** Architecture decisions, invariants and agent instructions often live across code, documentation and institutional knowledge.
+- **Review needs evidence.** Teams need to distinguish new violations from existing baseline issues and understand what the analysis could not resolve.
 
 ## How it works
 
-1. **Before the edit,** Garuda tells the assistant what depends on the code, how critical it is and which of your rules apply.
-2. **After the edit,** the change gets a verdict: **allow**, **warn**, **review** or **block**, with plain steps to fix what it broke. Problems that were already there are counted separately, so you only answer for what is new.
-3. **At review,** each saved check becomes a tamper-evident receipt, and the pull request check stops a blocked change from merging.
+1. **Understand.** Garuda builds a code and dependency model, ingests engineering documentation and surfaces applicable constraints.
+2. **Brief.** Before an edit, agent integrations can request dependency, impact and rule context for the code being changed.
+3. **Evaluate.** After the edit, diff-scoped checks evaluate the proposed change against applicable policies and the existing baseline, and return an **ALLOW, WARN, REVIEW or BLOCK** outcome with guidance.
+4. **Govern.** Local hooks and pull-request workflows can enforce configured decisions and preserve tamper-evident records of checks.
 
-Every check also says **how much of the change it could see**. A clean result on a partly analysed change is reported as partial, never as safe.
+Evidence coverage is reported by the analysis. A decision should not be interpreted as proof of correctness or complete runtime behavior; static analysis has limits, and incomplete coverage matters.
 
 ## What's new
 
@@ -74,18 +75,18 @@ Every check also says **how much of the change it could see**. A clean result on
 
 Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
-## Why Garuda
+## Where Garuda fits
 
-| | Garuda | AI code review | Blast-radius tools | The assistant checking itself |
-| :--- | :--- | :--- | :--- | :--- |
-| Checks against your team's rules | **Yes**, drafted from your docs and approved by you | Some, through custom instructions | No | Only if it remembers them |
-| Same answer every time | **Yes**, deterministic | No | Yes | No |
-| When it checks | **Before and after every edit**, and on the pull request | At the pull request | When you run it | When it decides to |
-| Says what it could not verify | **Yes**, in every verdict | Rarely | No | Rarely |
-| Proof of what was checked | **Tamper-evident receipts** | Review comments | No | No |
-| Where your code goes | **Nowhere.** It runs on your machine | Usually the vendor's cloud | Usually stays local | The model provider |
+Garuda complements—not replaces—architecture tests, linters, static analyzers and AI code review. Its focus is connecting codebase context, documented constraints, diff-scoped evaluation, agent workflows and enforceable decisions.
 
-General categories; individual tools differ. Garuda works alongside AI code review rather than replacing it.
+| Existing approach | Garuda's focus |
+| :--- | :--- |
+| Architecture tests | Change-time context and evaluation against the codebase's relationships and documented constraints |
+| Static analysis | Diff-scoped evaluation and separation of existing baseline findings from newly introduced issues, where supported |
+| AI code review | Deterministic policy outcomes, coverage signals and enforcement hooks alongside model-based review |
+| Dependency visualization | Context delivered into agent workflows and change governance |
+
+Tools differ in their capabilities; this is a workflow distinction, not a claim that other tools cannot enforce rules or analyze dependencies.
 
 ## Quick start
 
@@ -130,16 +131,18 @@ The full walkthrough, with the dashboard tour, ready-made rule templates and imp
 
 Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). The plugins need the `garuda-mcp` program and the local database, so install first.
 
-## Check every pull request
+## Gate pull requests
 
-Add the [GitHub Action](action.yml), or copy the ready-made workflow [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml). Every pull request gets a verdict, a coverage line and a receipt, and a **BLOCK** fails the check. Make it a **required status check** in your repository settings, or people can still merge past it. For machine-readable output, `garuda check --diff <base>...HEAD --json` returns the verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and the affected code.
+Add the [GitHub Action](action.yml), or copy the ready-made workflow [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml), to run Garuda against pull-request changes. Configured **BLOCK** decisions can fail the check; make the workflow a **required status check** in repository settings to make it part of merge protection.
+
+For machine-readable coverage and impact output, `garuda check --diff <base>...HEAD --json` returns the verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and affected code. The composite Action's job summary and coverage-aware fail-closed behavior are areas to verify and improve; do not assume the PR gate treats every incomplete-coverage state as blocking unless configured and confirmed.
 
 ## Languages and limits
 
 - **Go** is analysed with the compiler's own type checker. **Python and TypeScript** are supported, and **Java** is in beta: it is indexed and searchable, but Java changes are not yet counted as analysed in evidence coverage.
-- **It is not a cage.** An assistant can ignore advice and local hooks can be switched off. The required pull request check is the part that cannot be skipped.
-- **Static analysis has edges.** Dynamic runtime behaviour is outside what it can see.
-- **A receipt proves a record was not changed afterwards,** not that the analysis was complete.
+- **Local controls are bypassable.** An assistant can ignore advice and local hooks can be switched off. A required pull-request status check can add a repository-level merge gate, subject to the workflow and branch-protection configuration.
+- **Static analysis has limits.** Dynamic runtime behavior, reflection and framework-driven relationships may not be fully represented.
+- **A receipt proves integrity of the recorded evidence,** not that the analysis is complete or semantically correct.
 
 See [`EVIDENCE.md`](EVIDENCE.md) for what was measured, on what, and when.
 
