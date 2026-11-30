@@ -404,7 +404,7 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 			FROM document_claims
 			WHERE tenant_id = $1 AND workspace_id = $2
 			ORDER BY document_path ASC, line_start ASC
-			LIMIT 100
+			LIMIT 1000
 		`, tenantID, workspaceID)
 		if err == nil {
 			for rows.Next() {
@@ -506,7 +506,9 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 	}
 
 	// 5b. Documents read from the repository that yielded no checkable rule
-	// still appear, so the page shows everything Garuda read.
+	// still appear, so the page shows everything Garuda read. The cap is far
+	// above the auto-ingest limit (200): at 60 the page listed 61 of medusa's
+	// 188 documents and 65 of lightdash's 122.
 	if pgStore != nil && pgStore.Pool() != nil && !isCanonicalIndexedWorkspace {
 		rows, err := pgStore.Pool().Query(ctx, `
 			SELECT d.title, d.doc_type, d.path
@@ -515,7 +517,7 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 			   AND NOT EXISTS (SELECT 1 FROM document_claims c
 			                    WHERE c.tenant_id = d.tenant_id AND c.workspace_id = d.workspace_id AND c.document_path = d.path)
 			 ORDER BY d.path
-			 LIMIT 60
+			 LIMIT 1000
 		`, tenantID, workspaceID)
 		if err == nil {
 			for rows.Next() {
