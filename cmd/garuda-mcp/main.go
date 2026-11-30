@@ -44,6 +44,8 @@ type MCPServer struct {
 	sessionDBID  uuid.UUID
 	sessionMu    sync.RWMutex
 	oriented     bool
+	// scope pins HTTP sessions to a tenant and workspaces (nil over stdio).
+	scope *mcpScope
 }
 
 func main() {
@@ -131,6 +133,7 @@ func main() {
 	if addr := httpListenFromArgs(os.Args[1:]); addr != "" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
+		httpScope := scopeFromEnv()
 		newSession := func() mcpSession {
 			return &MCPServer{
 				store:               dbStore,
@@ -141,6 +144,7 @@ func main() {
 				sessionID:           uuid.New().String(),
 				startedAt:           time.Now().UTC(),
 				instanceHash:        server.instanceHash,
+				scope:               httpScope,
 			}
 		}
 		if err := serveMCPHTTP(ctx, addr, newSession); err != nil {
@@ -1612,6 +1616,9 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 	args, _ := req.Params["arguments"].(map[string]interface{})
 	if args == nil {
 		args = map[string]interface{}{}
+	}
+	if err := s.scope.apply(args); err != nil {
+		return s.errorResponse(req.ID, -32602, err.Error())
 	}
 
 	agentID, _ := args["agent_id"].(string)

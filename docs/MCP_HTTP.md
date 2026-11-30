@@ -31,11 +31,14 @@ Keep that terminal open. It uses the same database and workspace as the rest of 
 | `--http [addr]` or `GARUDA_MCP_HTTP_ADDR` | Address to listen on (default `127.0.0.1:8096`) |
 | `GARUDA_MCP_HTTP_TOKEN` | Bearer token clients must send as `Authorization: Bearer <token>`. Required to listen on any address other than localhost, or to be reached through a tunnel or proxy |
 | `GARUDA_MCP_HTTP_TLS_CERT`, `GARUDA_MCP_HTTP_TLS_KEY` | Certificate and key files to serve HTTPS directly |
-| `GARUDA_MCP_HTTP_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides localhost |
+| `GARUDA_MCP_HTTP_TENANT_ID`, `GARUDA_MCP_HTTP_WORKSPACES` | Pin the server to one tenant and a comma-separated list of workspaces; tool calls naming any other are refused |
+| `GARUDA_MCP_HTTP_ALLOWED_ORIGINS` | Origins allowed past the origin check besides localhost. Browser-based clients are not supported yet (no CORS preflight) |
 | `GARUDA_MCP_ALLOWED_ROOTS` | Extra directories tools may read, beyond the workspace, the repository Garuda runs from and `~/.garuda/repos` (separated by `:`, or `;` on Windows) |
 | `GARUDA_MCP_READ_ONLY=true` | Reject tools that change state |
 
 Without a token, Garuda only answers requests addressed to `localhost` or `127.0.0.1`, even if a tunnel forwards other traffic to it.
+
+**Who a token trusts.** The token is one credential for the whole server: anyone holding it can use every tool on every workspace the server's database holds. That suits one person or one team on a self-hosted install. To limit a server to one tenant and its workspaces, set `GARUDA_MCP_HTTP_TENANT_ID` and `GARUDA_MCP_HTTP_WORKSPACES`; do not share one server and token between separate customers or trust domains.
 
 ## 2. Add it to your client
 

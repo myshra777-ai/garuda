@@ -56,7 +56,7 @@ VERSION_TARGETS = [
     ("skills/violation-repair/SKILL.md", [rf'version:\s*"({SEMVER})"'], 1),
     ("Dockerfile", [rf"ARG VERSION=v({SEMVER})"], 1),
     ("Dockerfile.mcp", [rf"ARG VERSION=v({SEMVER})"], 1),
-    ("action.yml", [rf"Data-Logic Gate \(\\`v({SEMVER})\\`\)"], 1),
+    # action.yml reads its version from version.txt at run time.
     ("internal/api/openapi.yaml", [rf'(?:version|example): "?v?({SEMVER})"?'], 3),
     ("internal/api/system_handlers.go", [rf'"version":\s+"v({SEMVER})"'], 1),
     ("internal/telemetry/collector.go", [rf'Version:\s+"({SEMVER})"'], 1),

@@ -5,8 +5,8 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>See what every AI-written change breaks, before it merges.</strong><br>
-  Garuda maps your codebase, reads the rules your team already wrote down, briefs your AI agent before it edits and checks the change after. It runs on your own machine, so your code never leaves it.
+  <strong>Understand the impact of AI-written changes before they merge.</strong><br>
+  Garuda maps your codebase and the rules your team already wrote down, briefs your AI agent before it edits, then checks the resulting change for what it affects, the violations it introduces and anything it could not analyse. It runs on your own machine, so your code never leaves it.
 </p>
 
 <p align="center">
@@ -38,7 +38,8 @@
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists every place the code breaks them, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, in about 2,500 tokens instead of hundreds of thousands.
 - **Checks the change after it is made.** Each edit gets an **ALLOW, WARN, REVIEW or BLOCK** decision. New problems are separated from existing ones, so the agent fixes what it introduced and nothing else.
-- **Keeps a record you can trust.** Every check produces a tamper-evident receipt and says how much of the change it could analyse, so a reviewer knows what was checked and what was not.
+- **Never passes what it could not see.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
+- **Keeps a record you can trust.** Every check produces a tamper-evident receipt, so a reviewer knows what was checked, by which build, and what was not.
 - **Gates pull requests.** The GitHub Action runs the same check on every pull request and can fail it on a BLOCK.
 
 ## Proof: 11 open-source codebases, one laptop
@@ -52,7 +53,7 @@ We pointed Garuda at 11 production open-source codebases in Go, Python and TypeS
 | Team documents read | **486** AGENTS.md, CLAUDE.md, ADR, Cursor-rule and agent-skill files |
 | Written rules checked | **31** extracted; **4 broken** in production code, every one with file and line evidence |
 | Risk ranked | **60 critical and 98 high-risk** hubs among each codebase's top 15 |
-| Context for an AI agent | **36× to 278× less** to read before editing a top hub (~2,500 tokens instead of up to ~694,000) |
+| Context for an AI agent | An estimated **36× to 278× less** source to read before editing a top hub (~2,500 tokens instead of up to ~694,000), measured as file size, not as live agent token use |
 | Accuracy | 42 figures re-counted with independent tools: 36 exact, the rest within 1% or explained |
 
 Mapping the same code by hand would take about 6,500 engineer-hours. Read the [case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md), or get the same report on your code: [contact@getgaruda.in](mailto:contact@getgaruda.in).
@@ -114,7 +115,7 @@ Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-gov
 
 1. **Understand.** Garuda indexes the code, ranks the riskiest symbols, and reads the team's documents to find the rules that apply.
 2. **Brief.** Before an edit, the agent asks Garuda what the code it is about to change affects and which rules govern it.
-3. **Check.** After the edit, Garuda checks only what changed against your rules and the existing baseline and returns ALLOW, WARN, REVIEW or BLOCK, with what to fix.
+3. **Check.** After the edit, Garuda checks only what changed against your rules and the existing baseline and returns ALLOW, WARN, REVIEW or BLOCK, with what to fix. Anything it could not analyse lowers the decision instead of passing silently.
 4. **Record and gate.** Local hooks and the pull-request check enforce the decision, and every check leaves a receipt.
 
 ## The dashboard
@@ -132,7 +133,7 @@ A tour of every page: [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROU
 
 ## Gate pull requests
 
-Add the [GitHub Action](action.yml), or copy [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml). With `fail-on-block`, a pull request that introduces a BLOCK violation fails the check; make it a **required status check** to block the merge. `garuda check --diff <base>...HEAD --json` gives the same verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and affected code for any other CI.
+Add the [GitHub Action](action.yml), or copy [`.github/workflows/garuda-gate.yml`](.github/workflows/garuda-gate.yml). With `fail-on-block` (on by default), a pull request that introduces a BLOCK violation fails the check; add `fail-on-review: true` to also stop changes that need review, and `coverage-gate: strict` to block a change Garuda could not evaluate. Make it a **required status check** to block the merge. `garuda check --diff <base>...HEAD --json` gives the same verdict, [evidence coverage](docs/CLI_DECISION_GUIDE.md#evidence-coverage-diff-mode) and affected code for any other CI.
 
 ## Where Garuda fits
 
@@ -170,6 +171,7 @@ Early teams join Garuda Teams free as design partners: [become a design partner]
 
 ## What's new
 
+- **Coverage decides**: a change Garuda could not fully analyse is no longer passed as ALLOW, in the CLI, hooks, MCP and the GitHub Action alike (`--coverage-gate standard|strict|report`).
 - **Connect by URL**: `garuda-mcp --http` serves every tool at `http://127.0.0.1:8096/mcp`, local-only by default and token-protected on any other address.
 - **Repeatable results**: the same commit gives the same graph on every run, in Go, Python and TypeScript.
 - **Clearer dashboard**: the architecture map says why when it cannot load, instead of showing an empty graph.

@@ -19,6 +19,10 @@ func TestConfinePath(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
 		t.Fatal(err)
 	}
+	// A symlink to an outside directory, nested below a real directory.
+	if err := os.Symlink(outside, filepath.Join(root, "docs", "out")); err != nil {
+		t.Fatal(err)
+	}
 	realRoot, _ := filepath.EvalSymlinks(root)
 	for _, c := range []struct {
 		in string
@@ -32,9 +36,12 @@ func TestConfinePath(t *testing.T) {
 		{"docs/../../x", false},
 		{"/etc/passwd", false},
 		{outside, false},
-		{"escape", false},         // symlink pointing outside
-		{"escape/file.md", false}, // through the symlink
+		{"escape", false},                           // symlink pointing outside
+		{"escape/file.md", false},                   // through the symlink
+		{"escape/new-directory/rulebook.md", false}, // through the symlink, into a directory not created yet
+		{"docs/new-dir/deeper/file.md", true},       // several missing levels inside the root
 		{"", false},
+		{"docs/out/new/x.md", false},
 		{"docs/a..b.md", false}, // over-strict by design: any ".." is refused
 	} {
 		got, ok := confinePath(root, c.in)

@@ -29,6 +29,8 @@ var (
 	checkWorkspaceFlag     string
 	checkSaveFlag          bool
 	checkFailOnBlockFlag   bool
+	checkFailOnReviewFlag  bool
+	checkCoverageGateFlag  string
 	checkJSONFlag          bool
 	checkDiffFlag          string
 	checkStagedFlag        bool
@@ -75,6 +77,10 @@ type ChangeControlDecision struct {
 	// how much of the change was analyzed, so an ALLOW on a partly analyzed
 	// change is not read as "safe".
 	EvidenceCoverage *talon.EvidenceCoverage `json:"evidence_coverage,omitempty"`
+	// PolicyOutcome is the decision from policies alone; GovernanceOutcome
+	// is the effective decision after the coverage gate.
+	PolicyOutcome string              `json:"policy_outcome,omitempty"`
+	CoverageGate  *talon.CoverageGate `json:"coverage_gate,omitempty"`
 	// ImpactedEntities lists what the change can affect, most severe first,
 	// with repository-relative file paths (capped; see the truncated flag).
 	ImpactedEntities          []impact.ImpactedSummary `json:"impacted_entities,omitempty"`
@@ -468,6 +474,14 @@ var checkCmd = &cobra.Command{
 				covIn.PolicyDecisions = append(covIn.PolicyDecisions, string(ev.Decision))
 			}
 			decision.EvidenceCoverage = talon.ComputeEvidenceCoverage(*covIn)
+			decision.PolicyOutcome = decision.GovernanceOutcome
+			effective, gate := talon.ApplyCoverageGate(decision.GovernanceOutcome, decision.EvidenceCoverage, talon.CoverageGateMode(checkCoverageGateFlag))
+			decision.CoverageGate = gate
+			if gate.Raised {
+				decision.GovernanceOutcome = effective
+				decision.SelfRepairInstructions = append(decision.SelfRepairInstructions,
+					"Coverage: "+gate.Reason+". Re-index (`garuda analyze . --incremental --save`) and check again, or ask a person to review the change.")
+			}
 		}
 
 		// Keep diff-mode decisions so the dashboard can show coverage and the
@@ -535,6 +549,9 @@ var checkCmd = &cobra.Command{
 			}
 			fmt.Println("───")
 			fmt.Printf("  GOVERNANCE OUTCOME: %s\n", decision.GovernanceOutcome)
+			if decision.CoverageGate != nil && decision.CoverageGate.Raised {
+				fmt.Printf("  Raised from:        %s (%s)\n", decision.CoverageGate.PolicyOutcome, decision.CoverageGate.Reason)
+			}
 			if decision.BlockedBy != nil {
 				fmt.Printf("  Blocked By:         %s (%s)\n", *decision.BlockedBy, decision.BlockedByPolicy)
 			}
@@ -550,6 +567,9 @@ var checkCmd = &cobra.Command{
 		emitCheckIntegrations(decision)
 
 		if checkFailOnBlockFlag && decision.GovernanceOutcome == string(policy.DecisionBlock) {
+			os.Exit(2)
+		}
+		if checkFailOnReviewFlag && (decision.GovernanceOutcome == string(policy.DecisionBlock) || decision.GovernanceOutcome == string(policy.DecisionReview)) {
 			os.Exit(2)
 		}
 		return nil
@@ -592,6 +612,8 @@ func init() {
 	checkCmd.Flags().StringVar(&checkWorkspaceFlag, "project", "", "Alias for --workspace")
 	checkCmd.Flags().BoolVarP(&checkSaveFlag, "save", "s", true, "Persist evaluations and seal RFC 6962 Merkle receipt")
 	checkCmd.Flags().BoolVar(&checkFailOnBlockFlag, "fail-on-block", false, "Exit with code 2 when outcome is BLOCK")
+	checkCmd.Flags().BoolVar(&checkFailOnReviewFlag, "fail-on-review", false, "Exit with code 2 when outcome is REVIEW or BLOCK")
+	checkCmd.Flags().StringVar(&checkCoverageGateFlag, "coverage-gate", "", "How evidence coverage affects the outcome: standard (default), strict or report (or set GARUDA_COVERAGE_GATE)")
 	checkCmd.Flags().BoolVar(&checkJSONFlag, "json", false, "Emit structured JSON decision card")
 	checkCmd.Flags().StringVar(&checkNotifySlackFlag, "notify-slack", "", "Slack incoming webhook URL for violation alerts (or set GARUDA_SLACK_WEBHOOK)")
 	checkCmd.Flags().StringVar(&checkNotifyTeamsFlag, "notify-teams", "", "Microsoft Teams webhook URL for violation alerts (or set GARUDA_TEAMS_WEBHOOK)")
