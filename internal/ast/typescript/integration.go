@@ -821,7 +821,8 @@ func resolveTSImportTarget(rootPath, currentDir, importPath string, moduleByPath
 		if tsCfg.CompilerOptions.BaseURL != "" {
 			baseDir = filepath.Join(rootPath, tsCfg.CompilerOptions.BaseURL)
 		}
-		for pattern, targets := range tsCfg.CompilerOptions.Paths {
+		for _, pattern := range SortedPathPatterns(tsCfg.CompilerOptions.Paths) {
+			targets := tsCfg.CompilerOptions.Paths[pattern]
 			if strings.Contains(pattern, "*") {
 				prefix := strings.TrimSuffix(pattern, "*")
 				if strings.HasPrefix(importPath, prefix) {
