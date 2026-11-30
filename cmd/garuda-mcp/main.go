@@ -50,11 +50,16 @@ type MCPServer struct {
 
 func main() {
 	memlimit.Apply()
+	if len(os.Args) > 1 && (os.Args[1] == "keys" || os.Args[1] == "oauth-client") {
+		os.Exit(runCredentialCommand(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	for _, arg := range os.Args[1:] {
 		switch arg {
 		case "--help", "-h", "help":
 			fmt.Println(version.MCPHelpBanner())
 			fmt.Println("Usage: garuda-mcp [--http [addr]] [--version | --help]")
+			fmt.Println("       garuda-mcp keys create --workspace <name> [--days N] [--name label]")
+			fmt.Println("       garuda-mcp oauth-client create --redirect-uri <url> [--name label] [--public]")
 			fmt.Println("  (no flag)        MCP over stdio, for clients that launch a local command")
 			fmt.Println("  --http [addr]    MCP over HTTP at http://addr/mcp, for clients that add a server by URL")
 			fmt.Println("                   (default 127.0.0.1:8096, or GARUDA_MCP_HTTP_ADDR)")
@@ -134,7 +139,14 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		httpScope := scopeFromEnv()
-		newSession := func() mcpSession {
+		newSession := func(id *mcpIdentity) mcpSession {
+			sc := httpScope
+			if s := id.scope(); s != nil {
+				if s.tenantID == "" && httpScope != nil {
+					s.tenantID = httpScope.tenantID
+				}
+				sc = s
+			}
 			return &MCPServer{
 				store:               dbStore,
 				lineageEngine:       lineageEngine,
@@ -144,7 +156,7 @@ func main() {
 				sessionID:           uuid.New().String(),
 				startedAt:           time.Now().UTC(),
 				instanceHash:        server.instanceHash,
-				scope:               httpScope,
+				scope:               sc,
 			}
 		}
 		if err := serveMCPHTTP(ctx, addr, newSession); err != nil {

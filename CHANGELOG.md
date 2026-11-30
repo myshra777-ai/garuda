@@ -4,6 +4,11 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Added
+- **Web apps can connect with OAuth.** With an admin token set, `garuda-mcp --http` runs an OAuth 2.1 sign-in as the MCP authorization specification describes: protected-resource and authorization-server metadata, dynamic client registration, the authorization-code grant with PKCE (S256), and refresh tokens. The person approving a connection enters the server's admin token on a consent page and picks the one workspace the app may use. `garuda-mcp oauth-client create` makes a client ID and secret for apps that need one (the Gemini app's fields). Covered by tests of the full flow; not yet tried against each app.
+- **Workspace keys.** `garuda-mcp keys create --workspace <name> [--days N]` issues a key limited to one workspace, for Devin, CI or teammates, instead of sharing the admin token. A session is bound to the credential that opened it.
+- Keys, OAuth clients, codes and tokens are signed with a server secret (`GARUDA_MCP_HTTP_SECRET`, or `~/.garuda/mcp-http-secret`, created on first use); no database table is needed, and replacing the secret revokes them all.
+
 ## [v1.9.14] - 2026-11-30 — MCP over HTTP; evidence coverage decides the outcome
 
 ### Added

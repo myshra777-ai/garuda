@@ -10,12 +10,12 @@ Where the client runs decides what URL works.
 | :--- | :--- | :--- | :--- |
 | Claude Code, Cursor, Windsurf, VS Code, Codex CLI, Gemini CLI | Your computer | `http://127.0.0.1:8096/mcp` | **Yes** |
 | Claude Desktop | Your computer | A local command (stdio) | **Yes**, with the stdio config below |
-| Devin | Devin's cloud | A public HTTPS URL and a token | **Yes**, through a tunnel (below) |
-| claude.ai, ChatGPT, the Gemini app | The provider's cloud | A public HTTPS URL and OAuth sign-in | **Not yet**: Garuda does not offer OAuth sign-in yet |
+| Devin | Devin's cloud | A public HTTPS URL and a token or workspace key | **Yes**, through a tunnel (section 3) |
+| claude.ai, ChatGPT, the Gemini app | The provider's cloud | A public HTTPS URL and OAuth sign-in | **Yes**, through a tunnel and Garuda's OAuth sign-in (section 4); new, and covered by automated tests of the full flow but not yet tried against each app |
 
 Web apps such as the Gemini app, claude.ai and ChatGPT connect from their own servers, not from your browser. They cannot reach `127.0.0.1` on your laptop (that address means "this machine" to them), so a local URL always fails there with "could not be reached". `https://127.0.0.1:8096` fails everywhere unless you have set up a certificate (below), because the server speaks plain HTTP by default.
 
-The **Client ID** and **Client secret** fields in those web apps are for servers that sign users in with OAuth: the server's operator registers the app and issues them. Garuda does not have an OAuth sign-in yet, so there is nothing to put there. Use one of the clients marked "Yes" above, or Garuda Teams when its hosted connection is available.
+The **Client ID** and **Client secret** fields some web apps show are for OAuth: most apps register themselves automatically and you leave them empty; if an app requires them, `garuda-mcp oauth-client create` makes a pair (section 4).
 
 ## 1. Start the server
 
@@ -32,13 +32,23 @@ Keep that terminal open. It uses the same database and workspace as the rest of 
 | `GARUDA_MCP_HTTP_TOKEN` | Bearer token clients must send as `Authorization: Bearer <token>`. Required to listen on any address other than localhost, or to be reached through a tunnel or proxy |
 | `GARUDA_MCP_HTTP_TLS_CERT`, `GARUDA_MCP_HTTP_TLS_KEY` | Certificate and key files to serve HTTPS directly |
 | `GARUDA_MCP_HTTP_TENANT_ID`, `GARUDA_MCP_HTTP_WORKSPACES` | Pin the server to one tenant and a comma-separated list of workspaces; tool calls naming any other are refused |
+| `GARUDA_MCP_PUBLIC_URL` | The server's public address (for example `https://garuda.example.com`), used in OAuth metadata. Optional: by default it is taken from the request |
+| `GARUDA_MCP_HTTP_SECRET` | Secret that signs workspace keys and OAuth tokens (at least 32 characters). By default Garuda creates one in `~/.garuda/mcp-http-secret` |
 | `GARUDA_MCP_HTTP_ALLOWED_ORIGINS` | Origins allowed past the origin check besides localhost. Browser-based clients are not supported yet (no CORS preflight) |
 | `GARUDA_MCP_ALLOWED_ROOTS` | Extra directories tools may read, beyond the workspace, the repository Garuda runs from and `~/.garuda/repos` (separated by `:`, or `;` on Windows) |
 | `GARUDA_MCP_READ_ONLY=true` | Reject tools that change state |
 
 Without a token, Garuda only answers requests addressed to `localhost` or `127.0.0.1`, even if a tunnel forwards other traffic to it.
 
-**Who a token trusts.** The token is one credential for the whole server: anyone holding it can use every tool on every workspace the server's database holds. That suits one person or one team on a self-hosted install. To limit a server to one tenant and its workspaces, set `GARUDA_MCP_HTTP_TENANT_ID` and `GARUDA_MCP_HTTP_WORKSPACES`; do not share one server and token between separate customers or trust domains.
+**Three kinds of credential.**
+
+| Credential | Made with | Gives access to |
+| :--- | :--- | :--- |
+| Admin token | `GARUDA_MCP_HTTP_TOKEN` | Every tool on every workspace the server holds. Keep it to yourself |
+| Workspace key | `garuda-mcp keys create --workspace <name> [--days 90]` | One workspace; expires after the days you choose |
+| OAuth access token | A web app's sign-in (section 4) | One workspace, chosen on the consent page; renews itself |
+
+Give people and apps workspace keys or OAuth, not the admin token. To pin the whole server to one tenant and its workspaces, also set `GARUDA_MCP_HTTP_TENANT_ID` and `GARUDA_MCP_HTTP_WORKSPACES`. Keys and OAuth tokens are signed with the server secret: deleting `~/.garuda/mcp-http-secret` (or changing `GARUDA_MCP_HTTP_SECRET`) and restarting revokes all of them at once.
 
 ## 2. Add it to your client
 
@@ -146,7 +156,7 @@ cloudflared tunnel --url http://127.0.0.1:8096      # in a second terminal
 
 The URL to add is `https://<random-name>.trycloudflare.com/mcp`.
 
-**Devin**: Customize → MCPs → New MCP. Transport **HTTP**, the URL above, authentication **Authorization header** with the value `Bearer <your token>`. Click **Test tools**.
+**Devin**: Customize → MCPs → New MCP. Transport **HTTP**, the URL above, authentication **Authorization header** with the value `Bearer <key>`, where `<key>` comes from `garuda-mcp keys create --workspace <name>`. Click **Test tools**.
 
 A quick tunnel's address changes each time you restart it; a named Cloudflare tunnel or your own domain keeps it fixed. To serve HTTPS yourself on a server instead, listen on a reachable address with a token and a certificate:
 
@@ -158,13 +168,36 @@ garuda-mcp --http 0.0.0.0:8096
 
 or put Garuda behind a reverse proxy such as Caddy or nginx that handles HTTPS.
 
+## 4. Connect a web app (claude.ai, ChatGPT, the Gemini app)
+
+Web apps sign in with OAuth. Garuda runs its own OAuth sign-in when an admin token is set, so the setup is the tunnel from section 3 plus a one-time approval in your browser.
+
+1. Start Garuda with a token and a tunnel, as in section 3. If you know the public address, also set `GARUDA_MCP_PUBLIC_URL=https://<random-name>.trycloudflare.com`.
+2. In the app, add a custom connector (claude.ai: Settings → Connectors → Add custom connector; ChatGPT: Settings → Connectors, in developer mode; the Gemini app: Developer mode → Connect to an MCP server) with the URL `https://<random-name>.trycloudflare.com/mcp`. Leave Client ID and Client secret empty.
+3. The app opens Garuda's **Connect to Garuda** page. Enter the workspace the app may use and the server's admin token, then **Allow**. The admin token only proves you run the server; the app never sees it.
+4. The app receives a token for that one workspace. It lasts an hour and renews itself for 30 days.
+
+**If the app requires a Client ID and secret** (it says registration is not supported, or will not continue with the fields empty): copy the app's redirect URI (the Gemini app has a **Copy redirect URI** button), then run
+
+```bash
+garuda-mcp oauth-client create --name "Gemini" --redirect-uri "<the redirect URI you copied>"
+# Client ID:     gm1....
+# Client secret: 3f9c...
+```
+
+and paste both values into the app.
+
+What Garuda implements: protected-resource metadata at `/.well-known/oauth-protected-resource`, authorization-server metadata at `/.well-known/oauth-authorization-server`, dynamic client registration at `/oauth/register`, and the authorization-code grant with PKCE (S256) and refresh tokens at `/oauth/authorize` and `/oauth/token`, as the MCP authorization specification (2025-06-18) describes. Redirect URIs must be https, or http on localhost for desktop clients.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 | :--- | :--- |
 | "The MCP server could not be reached" in a web app | Web apps connect from the cloud and cannot reach `127.0.0.1`; see the table at the top |
 | Connection refused | `garuda-mcp --http` is not running, or is listening on another port |
-| 401 Unauthorized | A token is set and the client did not send `Authorization: Bearer <token>`, or sent a different one |
+| 401 Unauthorized | A token is set and the client did not send `Authorization: Bearer <token>`, or sent a different one; or a workspace key or OAuth token expired or was signed with a different secret |
+| A web app shows a sign-in error | Check the tunnel is running and the URL ends in `/mcp`; set `GARUDA_MCP_PUBLIC_URL` to the tunnel address; if it requires a Client ID, use `garuda-mcp oauth-client create` |
+| "That workspace is not available" on the consent page | The workspace is outside `GARUDA_MCP_HTTP_WORKSPACES` |
 | 403 "only answers requests addressed to localhost" | The request came through a tunnel or proxy and no token is set; set `GARUDA_MCP_HTTP_TOKEN` |
 | 404 session not found | The session idled out (30 minutes) or the server restarted; the client reconnects on its own, or reconnect it |
 | `path_not_allowed` from a tool | The path is outside the workspace and allowed folders; add its parent to `GARUDA_MCP_ALLOWED_ROOTS` |

@@ -37,7 +37,7 @@ const testToken = "test-token-0123456789abcdef"
 
 func newTestTransport() (*mcpHTTPTransport, *[]*fakeSession) {
 	var made []*fakeSession
-	t := newMCPHTTPTransport(testToken, []string{"https://claude.ai"}, func() mcpSession {
+	t := newMCPHTTPTransport(testToken, []string{"https://claude.ai"}, func(*mcpIdentity) mcpSession {
 		f := &fakeSession{}
 		made = append(made, f)
 		return f
@@ -180,7 +180,7 @@ func TestHTTPTransportExpiresIdleSessions(t *testing.T) {
 // Without a token, a request that reached the loopback listener through a
 // tunnel (public Host header) is refused; with a token it is served.
 func TestHTTPTransportHostCheck(t *testing.T) {
-	open := newMCPHTTPTransport("", nil, func() mcpSession { return &fakeSession{} })
+	open := newMCPHTTPTransport("", nil, func(*mcpIdentity) mcpSession { return &fakeSession{} })
 	for host, want := range map[string]int{
 		"127.0.0.1:8096":         http.StatusOK,
 		"localhost:8096":         http.StatusOK,

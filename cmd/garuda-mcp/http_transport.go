@@ -50,20 +50,23 @@ type httpSession struct {
 	mu       sync.Mutex // one request at a time, as over stdio
 	handler  mcpSession
 	lastUsed time.Time
+	owner    string // the credential that opened it (mcpIdentity.sessionKey)
 }
 
 // mcpHTTPTransport serves MCP over HTTP.
 type mcpHTTPTransport struct {
 	token          string
 	allowedOrigins map[string]bool
-	newSession     func() mcpSession
+	newSession     func(*mcpIdentity) mcpSession
 	now            func() time.Time
+	auth           *mcpAuth  // workspace keys and OAuth; nil disables both
+	envScope       *mcpScope // GARUDA_MCP_HTTP_TENANT_ID / _WORKSPACES
 
 	mu       sync.Mutex
 	sessions map[string]*httpSession
 }
 
-func newMCPHTTPTransport(token string, allowedOrigins []string, newSession func() mcpSession) *mcpHTTPTransport {
+func newMCPHTTPTransport(token string, allowedOrigins []string, newSession func(*mcpIdentity) mcpSession) *mcpHTTPTransport {
 	t := &mcpHTTPTransport{
 		token:          token,
 		allowedOrigins: map[string]bool{},
@@ -82,6 +85,7 @@ func newMCPHTTPTransport(token string, allowedOrigins []string, newSession func(
 func (t *mcpHTTPTransport) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/mcp", t.serveMCP)
+	t.oauthRoutes(mux)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"status":"ok"}`)
@@ -98,23 +102,24 @@ func (t *mcpHTTPTransport) serveMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
-	if !t.authorized(r.Header.Get("Authorization")) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="garuda-mcp"`)
+	ident, ok := t.authenticate(r.Header.Get("Authorization"))
+	if !ok {
+		w.Header().Set("WWW-Authenticate", t.wwwAuthenticate(r))
 		http.Error(w, "missing or invalid bearer token", http.StatusUnauthorized)
 		return
 	}
 	switch r.Method {
 	case http.MethodPost:
-		t.handlePost(w, r)
+		t.handlePost(w, r, ident)
 	case http.MethodDelete:
-		t.handleDelete(w, r)
+		t.handleDelete(w, r, ident)
 	default:
 		w.Header().Set("Allow", "POST, DELETE")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
 
-func (t *mcpHTTPTransport) handlePost(w http.ResponseWriter, r *http.Request) {
+func (t *mcpHTTPTransport) handlePost(w http.ResponseWriter, r *http.Request, ident *mcpIdentity) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpHTTPMaxBody))
 	if err != nil {
 		writeRPCError(w, http.StatusRequestEntityTooLarge, nil, -32600, "request body too large")
@@ -132,7 +137,7 @@ func (t *mcpHTTPTransport) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Method == "initialize" {
-		id, sess, err := t.createSession()
+		id, sess, err := t.createSession(ident)
 		if err != nil {
 			writeRPCError(w, http.StatusServiceUnavailable, req.ID, -32000, err.Error())
 			return
@@ -154,6 +159,10 @@ func (t *mcpHTTPTransport) handlePost(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusNotFound, req.ID, -32001, "session not found or expired")
 		return
 	}
+	if sess.owner != ident.sessionKey() {
+		writeRPCError(w, http.StatusForbidden, req.ID, -32002, "this session was opened with a different credential")
+		return
+	}
 
 	// Notifications and responses carry no id and get no JSON-RPC reply.
 	if req.ID == nil {
@@ -163,11 +172,15 @@ func (t *mcpHTTPTransport) handlePost(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t.run(sess, req))
 }
 
-func (t *mcpHTTPTransport) handleDelete(w http.ResponseWriter, r *http.Request) {
+func (t *mcpHTTPTransport) handleDelete(w http.ResponseWriter, r *http.Request, ident *mcpIdentity) {
 	sid := r.Header.Get(mcpSessionHeader)
 	t.mu.Lock()
 	sess := t.sessions[sid]
-	delete(t.sessions, sid)
+	if sess != nil && sess.owner == ident.sessionKey() {
+		delete(t.sessions, sid)
+	} else {
+		sess = nil
+	}
 	t.mu.Unlock()
 	if sess == nil {
 		http.Error(w, "session not found", http.StatusNotFound)
@@ -184,7 +197,7 @@ func (t *mcpHTTPTransport) run(sess *httpSession, req MCPRequest) MCPResponse {
 	return sess.handler.handleRequest(req)
 }
 
-func (t *mcpHTTPTransport) createSession() (string, *httpSession, error) {
+func (t *mcpHTTPTransport) createSession(ident *mcpIdentity) (string, *httpSession, error) {
 	t.expireIdle()
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -196,7 +209,7 @@ func (t *mcpHTTPTransport) createSession() (string, *httpSession, error) {
 		return "", nil, fmt.Errorf("session id: %w", err)
 	}
 	id := hex.EncodeToString(buf)
-	sess := &httpSession{handler: t.newSession(), lastUsed: t.now()}
+	sess := &httpSession{handler: t.newSession(ident), lastUsed: t.now(), owner: ident.sessionKey()}
 	t.sessions[id] = sess
 	return id, sess, nil
 }
@@ -240,16 +253,35 @@ func (t *mcpHTTPTransport) closeAll(reason string) {
 	}
 }
 
-func (t *mcpHTTPTransport) authorized(header string) bool {
-	if t.token == "" {
-		return true // only allowed on a loopback address; see checkHTTPListen
-	}
+// authenticate resolves the Authorization header to an identity: the admin
+// token (full access), a workspace API key or an OAuth access token (one
+// workspace). Without an admin token the server is local-only and anyone
+// on this machine has full access; keys and tokens still narrow it.
+func (t *mcpHTTPTransport) authenticate(header string) (*mcpIdentity, bool) {
 	const prefix = "Bearer "
-	if len(header) <= len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
-		return false
+	got := ""
+	if len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) {
+		got = strings.TrimSpace(header[len(prefix):])
 	}
-	got := strings.TrimSpace(header[len(prefix):])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(t.token)) == 1
+	if got != "" && t.token != "" && t.checkAdminToken(got) {
+		return &mcpIdentity{Kind: "admin"}, true
+	}
+	if got != "" {
+		if id, ok := t.auth.identityFor(got); ok {
+			if t.envScope != nil && t.envScope.apply(map[string]interface{}{"workspace": id.Workspace, "tenant_id": id.TenantID}) != nil {
+				return nil, false
+			}
+			return id, true
+		}
+	}
+	if t.token == "" && got == "" {
+		return &mcpIdentity{Kind: "local"}, true // loopback only; see hostAllowed
+	}
+	return nil, false
+}
+
+func (t *mcpHTTPTransport) checkAdminToken(got string) bool {
+	return t.token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(t.token)) == 1
 }
 
 // hostAllowed: without a token the server only answers requests addressed
@@ -342,7 +374,7 @@ func httpListenFromArgs(args []string) string {
 }
 
 // serveMCPHTTP runs the HTTP transport until ctx is cancelled.
-func serveMCPHTTP(ctx context.Context, addr string, newSession func() mcpSession) error {
+func serveMCPHTTP(ctx context.Context, addr string, newSession func(*mcpIdentity) mcpSession) error {
 	token := strings.TrimSpace(os.Getenv("GARUDA_MCP_HTTP_TOKEN"))
 	if err := checkHTTPListen(addr, token); err != nil {
 		return err
@@ -352,6 +384,12 @@ func serveMCPHTTP(ctx context.Context, addr string, newSession func() mcpSession
 		origins = strings.Split(v, ",")
 	}
 	t := newMCPHTTPTransport(token, origins, newSession)
+	t.envScope = scopeFromEnv()
+	secret, err := loadMCPSecret()
+	if err != nil {
+		return fmt.Errorf("MCP credential secret: %w", err)
+	}
+	t.auth = newMCPAuth(secret)
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           t.routes(),
