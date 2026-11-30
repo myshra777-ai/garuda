@@ -5,7 +5,7 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 ## [Unreleased]
 
 ### Added
-- **Add Garuda to an AI client by URL.** `garuda-mcp --http` serves the MCP tools over HTTP (streamable HTTP, protocol 2025-06-18) at `http://127.0.0.1:8096/mcp`, for clients that add a server by URL rather than by launching a command. Local-only by default; listening on any other address requires a bearer token (`GARUDA_MCP_HTTP_TOKEN`). Each session keeps its own state, idle sessions close after 30 minutes, and browser origins other than localhost are refused unless listed. See [docs/MCP_HTTP.md](docs/MCP_HTTP.md).
+- **Add Garuda to an AI client by URL.** `garuda-mcp --http` serves the MCP tools over HTTP (streamable HTTP, protocol 2025-06-18) at `http://127.0.0.1:8096/mcp`, for clients that add a server by URL rather than by launching a command. Local-only by default; listening on any other address requires a bearer token (`GARUDA_MCP_HTTP_TOKEN`). Each session keeps its own state, idle sessions close after 30 minutes, and browser origins other than localhost are refused unless listed. Without a token it only answers requests addressed to localhost, so a tunnel or proxy in front of it needs a token too; `GARUDA_MCP_HTTP_TLS_CERT` and `GARUDA_MCP_HTTP_TLS_KEY` serve HTTPS directly. [docs/MCP_HTTP.md](docs/MCP_HTTP.md) explains which clients connect today (Claude Code, Cursor, Windsurf, VS Code, Codex CLI, Gemini CLI; Devin through a tunnel) and why web apps such as claude.ai, ChatGPT and the Gemini app cannot yet: they connect from the cloud and need OAuth sign-in.
 
 ### Changed
 - Internal planning documents (pricing draft, internal architecture report, launch-channel notes) moved out of the public repository.

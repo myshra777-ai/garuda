@@ -99,14 +99,14 @@ Add Garuda as a plugin, as a local command, or by URL.
 | **Any MCP client, by command** | Run `garuda-mcp` over stdio ([example config](.mcp.json)) |
 | **Any MCP client, by URL** | Run `garuda-mcp --http` and add **`http://127.0.0.1:8096/mcp`** |
 
-**Connect by URL.** Clients that add an MCP server by URL (Claude Code, Cursor, Codex, Gemini CLI and others) connect to `garuda-mcp --http`:
+**Connect by URL.** Clients that add an MCP server by URL connect to `garuda-mcp --http`:
 
 ```bash
 garuda-mcp --http                                    # local only, at http://127.0.0.1:8096/mcp
 claude mcp add --transport http garuda http://127.0.0.1:8096/mcp
 ```
 
-To serve it to other machines, set a token and listen on a reachable address: `GARUDA_MCP_HTTP_TOKEN=<secret> garuda-mcp --http 0.0.0.0:8096`, then put it behind HTTPS. Tools only read and write inside your workspace and the folders you allow. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
+This works for clients that run on your computer: Claude Code, Cursor, Windsurf, VS Code, Codex CLI and Gemini CLI. Cloud services such as Devin need a public HTTPS address and a token, which a tunnel provides. Web apps (claude.ai, ChatGPT, the Gemini app) also need OAuth sign-in, which Garuda does not offer yet. Tools only read and write inside your workspace and the folders you allow. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
 
 Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). Plugins and the URL connection need Garuda installed first.
 

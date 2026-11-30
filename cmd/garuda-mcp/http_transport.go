@@ -90,6 +90,10 @@ func (t *mcpHTTPTransport) routes() *http.ServeMux {
 }
 
 func (t *mcpHTTPTransport) serveMCP(w http.ResponseWriter, r *http.Request) {
+	if !t.hostAllowed(r.Host) {
+		http.Error(w, "this server has no token, so it only answers requests addressed to localhost; set GARUDA_MCP_HTTP_TOKEN to serve it through a tunnel or proxy", http.StatusForbidden)
+		return
+	}
 	if !t.originAllowed(r.Header.Get("Origin")) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
@@ -248,6 +252,22 @@ func (t *mcpHTTPTransport) authorized(header string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(t.token)) == 1
 }
 
+// hostAllowed: without a token the server only answers requests addressed
+// to localhost. A tunnel or reverse proxy forwards public traffic to the
+// loopback address, so the listen address alone does not show that the
+// server is exposed; the Host header does. This also blocks DNS rebinding.
+func (t *mcpHTTPTransport) hostAllowed(hostHeader string) bool {
+	if t.token != "" {
+		return true
+	}
+	host := hostHeader
+	if h, _, err := net.SplitHostPort(hostHeader); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	return host == "" || isLoopbackHost(host)
+}
+
 // originAllowed blocks DNS-rebinding: a browser page may only call the
 // server from localhost or from an origin listed in
 // GARUDA_MCP_HTTP_ALLOWED_ORIGINS. Clients that send no Origin (desktop
@@ -340,9 +360,24 @@ func serveMCPHTTP(ctx context.Context, addr string, newSession func() mcpSession
 		WriteTimeout:      5 * time.Minute, // long tool calls (repository analysis)
 		IdleTimeout:       2 * time.Minute,
 	}
+	certFile := strings.TrimSpace(os.Getenv("GARUDA_MCP_HTTP_TLS_CERT"))
+	keyFile := strings.TrimSpace(os.Getenv("GARUDA_MCP_HTTP_TLS_KEY"))
+	if (certFile == "") != (keyFile == "") {
+		return errors.New("set both GARUDA_MCP_HTTP_TLS_CERT and GARUDA_MCP_HTTP_TLS_KEY, or neither")
+	}
+	scheme := "http"
+	if certFile != "" {
+		scheme = "https"
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	fmt.Fprintf(os.Stderr, "garuda-mcp: serving MCP over HTTP at http://%s/mcp\n", addr)
+	go func() {
+		if certFile != "" {
+			errc <- srv.ListenAndServeTLS(certFile, keyFile)
+			return
+		}
+		errc <- srv.ListenAndServe()
+	}()
+	fmt.Fprintf(os.Stderr, "garuda-mcp: serving MCP over %s at %s://%s/mcp\n", strings.ToUpper(scheme), scheme, addr)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
