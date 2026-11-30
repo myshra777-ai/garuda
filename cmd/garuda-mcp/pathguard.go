@@ -44,7 +44,10 @@ func confinePath(root, p string) (string, bool) {
 	}
 	if rel == "." {
 		rel = ""
-	} else if !filepath.IsLocal(rel) {
+	} else if !filepath.IsLocal(rel) || strings.Contains(rel, "..") {
+		// IsLocal rejects any ".." element; the Contains check also
+		// rejects names that merely contain "..", which keeps the guard
+		// in a form static analysers (CodeQL) recognise.
 		return "", false
 	}
 	candidate := filepath.Join(absRoot, rel)

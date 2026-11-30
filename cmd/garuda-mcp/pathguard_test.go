@@ -35,6 +35,7 @@ func TestConfinePath(t *testing.T) {
 		{"escape", false},         // symlink pointing outside
 		{"escape/file.md", false}, // through the symlink
 		{"", false},
+		{"docs/a..b.md", false}, // over-strict by design: any ".." is refused
 	} {
 		got, ok := confinePath(root, c.in)
 		if ok != c.ok {
