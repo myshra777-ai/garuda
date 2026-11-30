@@ -55,6 +55,10 @@ func post(t *testing.T, h http.Handler, body, session string, hdr map[string]str
 		req.Header.Set(mcpSessionHeader, session)
 	}
 	for k, v := range hdr {
+		if k == "Host" {
+			req.Host = v
+			continue
+		}
 		if v == "" {
 			req.Header.Del(k)
 		} else {
@@ -170,6 +174,33 @@ func TestHTTPTransportExpiresIdleSessions(t *testing.T) {
 	}
 	if (*made)[0].closed != "idle_timeout" {
 		t.Fatalf("idle session closed with %q", (*made)[0].closed)
+	}
+}
+
+// Without a token, a request that reached the loopback listener through a
+// tunnel (public Host header) is refused; with a token it is served.
+func TestHTTPTransportHostCheck(t *testing.T) {
+	open := newMCPHTTPTransport("", nil, func() mcpSession { return &fakeSession{} })
+	for host, want := range map[string]int{
+		"127.0.0.1:8096":         http.StatusOK,
+		"localhost:8096":         http.StatusOK,
+		"[::1]:8096":             http.StatusOK,
+		"abc.trycloudflare.com":  http.StatusForbidden,
+		"garuda.example.com:443": http.StatusForbidden,
+		"attacker.example:8096":  http.StatusForbidden,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+		req.Host = host
+		rec := httptest.NewRecorder()
+		open.routes().ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("no token, Host %s: status %d, want %d", host, rec.Code, want)
+		}
+	}
+	tr, _ := newTestTransport()
+	rec := post(t, tr.routes(), `{"jsonrpc":"2.0","id":1,"method":"initialize"}`, "", map[string]string{"Host": "abc.trycloudflare.com"})
+	if rec.Code != http.StatusOK {
+		t.Errorf("with token, public Host: status %d, want 200", rec.Code)
 	}
 }
 
