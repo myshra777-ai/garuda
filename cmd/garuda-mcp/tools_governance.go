@@ -25,7 +25,10 @@ var defaultTenantID = tenant.CanonicalID
 func resolveMCPPolicyDir(explicit string) string {
 	candidates := []string{}
 	if strings.TrimSpace(explicit) != "" {
-		candidates = append(candidates, strings.TrimSpace(explicit))
+		// A client-supplied policy directory must lie inside an allowed root.
+		if safe, ok := confineToAny(mcpAllowedRoots(), explicit); ok {
+			candidates = append(candidates, safe)
+		}
 	}
 	if envDir := strings.TrimSpace(os.Getenv("GARUDA_POLICY_DIR")); envDir != "" {
 		candidates = append(candidates, envDir)

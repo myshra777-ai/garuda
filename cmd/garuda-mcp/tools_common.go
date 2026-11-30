@@ -165,16 +165,19 @@ func ExtractSourceSnippet(filePath string, lineStart int) string {
 	if clean == "" || lineStart <= 0 {
 		return ""
 	}
-	repoRoot := resolveMCPRepoRoot()
-	candidates := []string{
-		filepath.Join(repoRoot, clean),
-		filePath,
-	}
+	// Read only inside the roots Garuda may read, whatever the path says.
+	roots := mcpAllowedRoots()
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates,
-			filepath.Join(home, "garuda", clean),
-			filepath.Join(home, "garuda-validation", clean),
-		)
+		roots = append(roots, filepath.Join(home, "garuda"), filepath.Join(home, "garuda-validation"))
+	}
+	var candidates []string
+	for _, root := range roots {
+		if safe, ok := confinePath(root, clean); ok {
+			candidates = append(candidates, safe)
+		}
+	}
+	if safe, ok := confineToAny(roots, filePath); ok {
+		candidates = append(candidates, safe)
 	}
 	for _, cand := range candidates {
 		f, err := os.Open(cand)

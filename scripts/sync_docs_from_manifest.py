@@ -67,7 +67,6 @@ VERSION_TARGETS = [
     ("packaging/aur/PKGBUILD", [rf"pkgver=({SEMVER})"], 1),
     ("packaging/rpm/garuda.spec", [rf"Version:\s+({SEMVER})", rf"Garuda v({SEMVER}) "], 2),
     ("packaging/choco/garuda.nuspec", [rf"<version>({SEMVER})</version>", rf"Garuda v({SEMVER}) ", rf"garuda-v({SEMVER})-"], 3),
-    ("docs/GITHUB_MARKETPLACE_STRATEGY.md", [rf"myshra777-ai/garuda@v({SEMVER})", rf"garuda:({SEMVER})", rf"garuda-v({SEMVER})-"], 3),
     ("packaging/winget/garuda.yaml", [rf"PackageVersion:\s+({SEMVER})", rf"garuda-v({SEMVER})-", rf"download/v({SEMVER})/"], 3),
 ]
 
@@ -76,7 +75,7 @@ VERSION_TARGETS = [
 LIVING_DOCS = [
     "README.md", "INSTALL.md", "QUICKSTART.md", "PLAYBOOK.md", "SECURITY.md",
     "CONTRIBUTING.md", "docs/API.md", "docs/WALKTHROUGH.md", "docs/POSITIONING.md",
-    "docs/EDITIONS.md", "docs/PRICING_PLAN.md",
+    "docs/EDITIONS.md",
 ]
 
 # (path, regex with one capture group holding an integer, manifest key path, label)
@@ -293,8 +292,6 @@ def run(root, check_only):
     for rel in tracked:
         if rel in skip_files or rel.startswith(skip_prefixes) or not (rel.endswith(text_ext) or rel.endswith("PKGBUILD")):
             continue
-        if rel == "docs/INTERNAL_MASTER_ARCHITECTURE_REPORT.md":
-            continue  # contains a dated release-history table
         try:
             body = read(root, rel)
         except (OSError, UnicodeDecodeError):

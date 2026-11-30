@@ -128,6 +128,7 @@ The full walkthrough, with the dashboard tour, ready-made rule templates and imp
 | **OpenAI Codex** | `codex plugin marketplace add myshra777-ai/garuda` |
 | **Cursor** | `garuda init` writes the MCP settings into your project |
 | **Any MCP client** | Run `garuda-mcp` over stdio ([example config](.mcp.json)) |
+| **Any client that adds a server by URL** | Run `garuda-mcp --http` and add `http://127.0.0.1:8096/mcp` ([guide](docs/MCP_HTTP.md)) |
 
 Your assistant gets **54 tools** (41 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). The plugins need the `garuda-mcp` program and the local database, so install first.
 
@@ -158,7 +159,7 @@ The engine in this repository is free and open source under Apache 2.0, and stay
 
 **Garuda Harness**, for running AI coding agents under these same rules, is in development.
 
-Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md`](docs/EDITIONS.md) and [`docs/PRICING_PLAN.md`](docs/PRICING_PLAN.md).
+Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md`](docs/EDITIONS.md).
 
 ## Talk to us
 

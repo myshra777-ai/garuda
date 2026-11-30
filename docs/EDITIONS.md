@@ -44,4 +44,4 @@ Garuda Harness is for teams that want AI coding agents to do work under the same
 
 - **Will the free engine lose features?** No. Local checks, policies, the analyser, agent integrations and local evidence verification stay free. An expired or missing subscription never switches off local checks or deletes local evidence.
 - **Where are the paid editions developed?** In a separate, private repository that uses released versions of this engine. The engine stays open.
-- **What does it cost?** Prices are not set yet; they are being decided with early customers. See [`PRICING_PLAN.md`](PRICING_PLAN.md).
+- **What does it cost?** Prices are not set yet; they are being decided with early customers.
