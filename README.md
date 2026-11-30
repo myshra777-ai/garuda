@@ -159,7 +159,7 @@ The engine in this repository is free and open source under Apache 2.0, and stay
 
 **Garuda Harness**, for running AI coding agents under these same rules, is in development.
 
-Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md`](docs/EDITIONS.md) and [`docs/PRICING_PLAN.md`](docs/PRICING_PLAN.md).
+Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md`](docs/EDITIONS.md).
 
 ## Talk to us
 

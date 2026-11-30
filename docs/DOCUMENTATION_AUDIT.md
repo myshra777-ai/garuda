@@ -49,7 +49,7 @@ The GAP-20 token result belongs to a separate task-specific grounding benchmark.
 - [Specifications](SPECS.md): architecture, contracts, schema and limitations.
 - [Evidence](../EVIDENCE.md): current validation summary and scope.
 - [Operational playbook](../PLAYBOOK.md): deployment and CI runbook.
-- [Listing guide](LISTING_GUIDE.md) and [launch channels](GITHUB_MARKETPLACE_STRATEGY.md): releases, container images, the MCP Registry, plugin marketplaces and the Marketplace Action.
+- [Listing guide](LISTING_GUIDE.md): the MCP Registry, plugin marketplaces and directories.
 - [Contributing](../CONTRIBUTING.md) and [Security policy](../SECURITY.md).
 - [Source metadata](source/product.yaml), [capability metadata](source/capabilities.yaml), [roadmap metadata](source/roadmap.yaml): structured inputs for generated drafts.
 

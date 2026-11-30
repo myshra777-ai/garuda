@@ -8,6 +8,7 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 - **Add Garuda to an AI client by URL.** `garuda-mcp --http` serves the MCP tools over HTTP (streamable HTTP, protocol 2025-06-18) at `http://127.0.0.1:8096/mcp`, for clients that add a server by URL rather than by launching a command. Local-only by default; listening on any other address requires a bearer token (`GARUDA_MCP_HTTP_TOKEN`). Each session keeps its own state, idle sessions close after 30 minutes, and browser origins other than localhost are refused unless listed. See [docs/MCP_HTTP.md](docs/MCP_HTTP.md).
 
 ### Changed
+- Internal planning documents (pricing draft, internal architecture report, launch-channel notes) moved out of the public repository.
 - The public roadmap (`docs/source/roadmap.yaml`) reflects what is done and adds the next three phases: connecting by URL, change history, and reports and briefs. A duplicated `schema_version` key made the YAML invalid, so `garuda self-describe` always fell back to an old built-in roadmap.
 
 ### Fixed
