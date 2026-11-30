@@ -32,6 +32,12 @@ func NonTestCodeSQL(alias string) string {
 	return ` AND NOT ` + testSQL(alias)
 }
 
+// TestCodeSQL returns the condition NonTestCodeSQL negates: true for an
+// entity declared in test, fixture, mock or example code.
+func TestCodeSQL(alias string) string {
+	return testSQL(alias)
+}
+
 // FromProductionCodeSQL returns a SQL condition that keeps only claims whose
 // source entity is production code (not generated, not a test), for the
 // claims table aliased as claimAlias. Use it when counting a symbol's

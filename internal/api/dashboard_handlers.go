@@ -264,6 +264,9 @@ type EntityRecord struct {
 	File     string
 	Exported bool
 	Repo     string
+	// Test is set where the loader asked for it: the entity is declared in
+	// test, fixture, mock or example code.
+	Test bool
 }
 
 // -----------------------------------------------------------------------------

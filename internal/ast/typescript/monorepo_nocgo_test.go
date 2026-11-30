@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -184,6 +185,87 @@ export async function handle(
 		}
 		if !got[id[target]+"|"+kind] {
 			t.Errorf("no %s edge from handle to %s", kind, target)
+		}
+	}
+}
+
+// An import that two wildcard exports could serve resolves to the more
+// specific one, and analysing the same tree twice gives the same edges.
+func TestWildcardExportsResolveDeterministically(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"packages/core/package.json": `{"name": "@acme/core",
+			"exports": {"./loaders/*": "./dist/loaders/*.js", "./*": "./dist/modules/*.js"}}`,
+		"packages/core/src/loaders/boot.ts":         "export function boot() {}\n",
+		"packages/core/src/modules/loaders/boot.ts": "export function boot() {}\n",
+		"apps/server/src/start.ts": `import { boot } from "@acme/core/loaders/boot"
+
+export function start() {
+  boot()
+}
+`,
+	})
+	edges := func() map[string]bool {
+		res, err := AnalyzeDirectory(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := map[string]string{}
+		for _, e := range res.Entities {
+			name[e.ID] = e.Package + "." + e.Name
+		}
+		out := map[string]bool{}
+		for _, r := range res.Relationships {
+			out[name[r.FromID]+" "+r.ClaimType+" "+name[r.ToID]] = true
+		}
+		return out
+	}
+	first := edges()
+	if !first["apps.server.src.start.start CALLS packages.core.src.loaders.boot.boot"] {
+		t.Fatalf("start() should call the ./loaders/* target; edges: %v", first)
+	}
+	for i := 0; i < 20; i++ {
+		if got := edges(); !reflect.DeepEqual(got, first) {
+			t.Fatalf("run %d differs from the first run:\n got %v\nwant %v", i, got, first)
+		}
+	}
+}
+
+// A file and a folder index that share a module name (data-table.tsx next
+// to data-table/index.ts) keep their own symbols on every run: the calls
+// made inside data-table.tsx stay with its DataTable.
+func TestSharedModuleNameIsDeterministic(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"src/components/data-table.tsx": `export function parseState(raw: string) {
+  return raw
+}
+
+export function DataTable() {
+  return parseState("x")
+}
+`,
+		"src/components/data-table/index.ts":       "export * from \"./data-table\"\n",
+		"src/components/data-table/data-table.tsx": "export function DataTable() {\n  return null\n}\n",
+	})
+	want := "src.components.data-table.DataTable CALLS src.components.data-table.parseState"
+	for i := 0; i < 20; i++ {
+		res, err := AnalyzeDirectory(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := map[string]string{}
+		for _, e := range res.Entities {
+			pkg[e.ID] = e.Package + "." + e.Name
+		}
+		found := false
+		for _, r := range res.Relationships {
+			if pkg[r.FromID]+" "+r.ClaimType+" "+pkg[r.ToID] == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("run %d: missing %q", i, want)
 		}
 	}
 }
