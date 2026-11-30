@@ -43,7 +43,7 @@ Many users ask how these three verification commands differ. Here is the exact d
 
 ### 2.2 `garuda docs ingest` vs. `garuda rulebook generate`
 
-- **Use `garuda docs ingest ./docs/adr` when you ALREADY have written documents** (Markdown ADRs, design specs, `.txt`, `.rst`, `.docx`; export PDFs to one of these first) and want Garuda to extract `MUST` / `MUST_NOT` rules and link them to code symbols.
+- **Use `garuda docs ingest ./docs/adr` when you ALREADY have written documents** (Markdown ADRs, design specs, `.txt`, `.rst`, `.docx`, `.pdf`) and want Garuda to extract `MUST` / `MUST_NOT` rules and link them to code symbols.
 - **Use `garuda rulebook generate` when your repo is UNORGANIZED or undocumented** and you want Garuda to automatically reverse-engineer your codebase's layer boundaries, surface criticality tiers (`HIGH_SEVERE` / `MEDIUM` / `LOW`), competing team formula weights (`0.0–1.0`), and financial invariants into `.garuda/DRAFT_BASE_RULEBOOK.md` so a human can review and approve it in one click (`garuda rulebook approve`).
 
 ---

@@ -825,4 +825,4 @@ The SQL schema is embedded in every binary. `Migrate` always applies the embedde
 
 ### 28.4 Determinism and document ingestion
 
-The impact report's `evidence_root` is computed over sorted findings without the random report ID, so the same change always produces the same root. `garuda docs ingest` reads `.md`, `.markdown`, `.txt`, `.rst` and `.docx` (headings, lists and text from `word/document.xml`), and refuses `.pdf` with a clear message.
+The impact report's `evidence_root` is computed over sorted findings without the random report ID, so the same change always produces the same root. `garuda docs ingest` reads `.md`, `.markdown`, `.txt`, `.rst` `.docx` (headings, lists and text from `word/document.xml`) and `.pdf` (text in page order, with a standard-library extractor; scanned and encrypted PDFs are refused with a clear message).

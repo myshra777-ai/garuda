@@ -27,6 +27,8 @@ var (
 	talonFilesFlag         string
 	talonHookFlag          bool
 	talonFailOnBlockFlag   bool
+	talonFailOnReviewFlag  bool
+	talonCoverageGateFlag  string
 	talonJSONFlag          bool
 	talonMaxRetriesFlag    int
 	talonAutoIndexFlag     bool
@@ -345,6 +347,7 @@ var talonGuardCmd = &cobra.Command{
 			HookMode:      talonHookFlag,
 			BuildTarget:   targetSpec,
 			Matrix:        talonMatrixFlag,
+			CoverageGate:  talonCoverageGateFlag,
 		})
 		if err != nil {
 			return err
@@ -401,12 +404,18 @@ var talonGuardCmd = &cobra.Command{
 				}
 			}
 			fmt.Printf("  OUTCOME:     %s\n", verdict.Outcome)
+			if verdict.CoverageGate != nil && verdict.CoverageGate.Raised {
+				fmt.Printf("  Raised from: %s (%s)\n", verdict.CoverageGate.PolicyOutcome, verdict.CoverageGate.Reason)
+			}
 			if verdict.SelfRepairPrompt != "" {
 				fmt.Println("\n" + verdict.SelfRepairPrompt)
 			}
 		}
 
 		if (talonFailOnBlockFlag || talonHookFlag) && verdict.Outcome == string(policy.DecisionBlock) {
+			os.Exit(2)
+		}
+		if talonFailOnReviewFlag && (verdict.Outcome == string(policy.DecisionBlock) || verdict.Outcome == string(policy.DecisionReview)) {
 			os.Exit(2)
 		}
 		return nil
@@ -500,6 +509,8 @@ func init() {
 	talonGuardCmd.Flags().StringVar(&talonDirtyTreeHashFlag, "dirty-tree-hash", "", "Dirty working tree files hash")
 	talonGuardCmd.Flags().BoolVar(&talonHookFlag, "hook", false, "Run in IDE/Claude hook mode (exits 2 with self-repair prompt on BLOCK)")
 	talonGuardCmd.Flags().BoolVar(&talonFailOnBlockFlag, "fail-on-block", false, "Exit with code 2 when outcome is BLOCK")
+	talonGuardCmd.Flags().BoolVar(&talonFailOnReviewFlag, "fail-on-review", false, "Exit with code 2 when outcome is REVIEW or BLOCK")
+	talonGuardCmd.Flags().StringVar(&talonCoverageGateFlag, "coverage-gate", "", "How evidence coverage affects the outcome: standard (default), strict or report (or set GARUDA_COVERAGE_GATE)")
 	talonGuardCmd.Flags().BoolVar(&talonAutoIndexFlag, "auto-index", true, "Incrementally re-index dirty files before evaluating")
 
 	talonRunCmd.Flags().IntVar(&talonMaxRetriesFlag, "max-retries", 3, "Maximum self-repair attempts before aborting")

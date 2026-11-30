@@ -57,15 +57,28 @@ func confinePath(root, p string) (string, bool) {
 	if r, err := filepath.EvalSymlinks(absRoot); err == nil {
 		realRoot = r
 	}
-	resolved := candidate
-	if r, err := filepath.EvalSymlinks(candidate); err == nil {
-		resolved = r
-	} else if r, err := filepath.EvalSymlinks(filepath.Dir(candidate)); err == nil {
-		// Not created yet (an output file): check its directory instead.
-		resolved = filepath.Join(r, filepath.Base(candidate))
-	} else {
-		resolved = filepath.Join(realRoot, rel)
+	// Resolve the nearest part of the path that exists, then append the
+	// parts that do not exist yet (they cannot be symlinks). Checking only
+	// the target and its parent missed escape/new-dir/file.md, where
+	// "escape" links outside the root and "new-dir" is created later.
+	existing := candidate
+	var missing []string
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return "", false
+		}
+		missing = append([]string{filepath.Base(existing)}, missing...)
+		existing = parent
 	}
+	realExisting, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return "", false
+	}
+	resolved := filepath.Join(append([]string{realExisting}, missing...)...)
 	if resolved != realRoot && !strings.HasPrefix(resolved, realRoot+string(filepath.Separator)) {
 		return "", false
 	}

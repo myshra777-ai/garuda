@@ -44,15 +44,22 @@ type MCPServer struct {
 	sessionDBID  uuid.UUID
 	sessionMu    sync.RWMutex
 	oriented     bool
+	// scope pins HTTP sessions to a tenant and workspaces (nil over stdio).
+	scope *mcpScope
 }
 
 func main() {
 	memlimit.Apply()
+	if len(os.Args) > 1 && (os.Args[1] == "keys" || os.Args[1] == "oauth-client") {
+		os.Exit(runCredentialCommand(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	for _, arg := range os.Args[1:] {
 		switch arg {
 		case "--help", "-h", "help":
 			fmt.Println(version.MCPHelpBanner())
 			fmt.Println("Usage: garuda-mcp [--http [addr]] [--version | --help]")
+			fmt.Println("       garuda-mcp keys create --workspace <name> [--days N] [--name label]")
+			fmt.Println("       garuda-mcp oauth-client create --redirect-uri <url> [--name label] [--public]")
 			fmt.Println("  (no flag)        MCP over stdio, for clients that launch a local command")
 			fmt.Println("  --http [addr]    MCP over HTTP at http://addr/mcp, for clients that add a server by URL")
 			fmt.Println("                   (default 127.0.0.1:8096, or GARUDA_MCP_HTTP_ADDR)")
@@ -131,7 +138,15 @@ func main() {
 	if addr := httpListenFromArgs(os.Args[1:]); addr != "" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		newSession := func() mcpSession {
+		httpScope := scopeFromEnv()
+		newSession := func(id *mcpIdentity) mcpSession {
+			sc := httpScope
+			if s := id.scope(); s != nil {
+				if s.tenantID == "" && httpScope != nil {
+					s.tenantID = httpScope.tenantID
+				}
+				sc = s
+			}
 			return &MCPServer{
 				store:               dbStore,
 				lineageEngine:       lineageEngine,
@@ -141,6 +156,7 @@ func main() {
 				sessionID:           uuid.New().String(),
 				startedAt:           time.Now().UTC(),
 				instanceHash:        server.instanceHash,
+				scope:               sc,
 			}
 		}
 		if err := serveMCPHTTP(ctx, addr, newSession); err != nil {
@@ -1236,7 +1252,7 @@ var allTools = []map[string]interface{}{
 	},
 	{
 		"name":        "garuda.docs_ingest",
-		"description": "Ingest Markdown ADRs or design specifications into document_claims and correlate them against workspace AST symbols.",
+		"description": "Ingest ADRs, design specs and agent instruction files (Markdown, PDF, DOCX, TXT, RST) from a file or folder into document_claims and correlate them against workspace AST symbols.",
 		"inputSchema": map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -1247,6 +1263,10 @@ var allTools = []map[string]interface{}{
 				"path": map[string]interface{}{
 					"type":        "string",
 					"description": "File or directory path to ingest (default docs/adr)",
+				},
+				"recursive": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Also ingest documents in subfolders (up to 500 files; skips hidden folders, node_modules and vendor)",
 				},
 			},
 		},
@@ -1612,6 +1632,9 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 	args, _ := req.Params["arguments"].(map[string]interface{})
 	if args == nil {
 		args = map[string]interface{}{}
+	}
+	if err := s.scope.apply(args); err != nil {
+		return s.errorResponse(req.ID, -32602, err.Error())
 	}
 
 	agentID, _ := args["agent_id"].(string)

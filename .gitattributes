@@ -26,3 +26,6 @@ test/benchmark/results/** export-ignore
 install_garuda_*.sh export-ignore
 install_garuda_*.bash export-ignore
 update_garuda_*.sh export-ignore
+
+# Test PDFs are binary fixtures; never normalise their bytes
+*.pdf     binary

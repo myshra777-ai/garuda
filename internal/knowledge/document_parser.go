@@ -6,7 +6,6 @@ package knowledge
 import (
 	"archive/zip"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,11 +17,6 @@ import (
 // malformed or hostile file cannot exhaust memory.
 const maxDocxXMLBytes = 32 << 20
 
-// ErrPDFNotSupported is returned for PDF files. Extracting text from a PDF
-// reliably needs a real PDF parser; feeding raw PDF bytes to the claim
-// parser only produced noise, so PDFs are refused with a clear message.
-var ErrPDFNotSupported = errors.New("PDF text extraction is not supported yet: export the PDF to Markdown, DOCX or plain text and ingest that file")
-
 // NormalizeDocument converts a supported document into Markdown-shaped text
 // that the ADR parser can read.
 //
@@ -31,7 +25,8 @@ var ErrPDFNotSupported = errors.New("PDF text extraction is not supported yet: e
 //   - .docx: paragraphs extracted from word/document.xml; Word headings
 //     become Markdown headings and list items become "- " bullets, so the
 //     parser can find decision sections and bullet rules
-//   - .pdf: refused with ErrPDFNotSupported
+//   - .pdf: text extracted by ExtractPDFText (no OCR; encrypted PDFs are
+//     refused with ErrPDFEncrypted, image-only ones with ErrPDFNoText)
 func NormalizeDocument(filePath string) (string, error) {
 	ext := strings.ToLower(filepath.Ext(filePath))
 	switch ext {
@@ -39,7 +34,11 @@ func NormalizeDocument(filePath string) (string, error) {
 		content, err := os.ReadFile(filePath)
 		return string(content), err
 	case ".pdf":
-		return "", fmt.Errorf("%s: %w", filepath.Base(filePath), ErrPDFNotSupported)
+		text, err := ExtractPDFText(filePath)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", filepath.Base(filePath), err)
+		}
+		return text, nil
 	case ".docx":
 		return parseDocxText(filePath)
 	default:

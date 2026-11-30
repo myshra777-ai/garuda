@@ -62,10 +62,10 @@ func TestNormalizeDocument_TextFormatsPassThrough(t *testing.T) {
 	}
 }
 
-func TestNormalizeDocument_PDFIsRefusedClearly(t *testing.T) {
+func TestNormalizeDocument_PDFWithoutTextIsRefusedClearly(t *testing.T) {
 	_, err := NormalizeDocument(writeFile(t, "spec.pdf", "%PDF-1.7 binary"))
-	if !errors.Is(err, ErrPDFNotSupported) {
-		t.Fatalf("expected ErrPDFNotSupported, got %v", err)
+	if !errors.Is(err, ErrPDFNoText) {
+		t.Fatalf("expected ErrPDFNoText, got %v", err)
 	}
 	if !strings.Contains(err.Error(), "spec.pdf") {
 		t.Fatalf("error should name the file: %v", err)

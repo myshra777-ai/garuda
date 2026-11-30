@@ -35,7 +35,7 @@ func TestGuardVerdictJSONContract(t *testing.T) {
 		"baseline_violations_count", "adr_contradictions_count", "baseline_id", "violations",
 		"baseline_violations", "self_repair_instructions", "self_repair_prompt",
 		"merkle_block_height", "build_context", "environment_drift", "matrix_results",
-		"reproduce_command", "evidence_coverage", "duration_ms",
+		"reproduce_command", "evidence_coverage", "policy_outcome", "coverage_gate", "duration_ms",
 	}
 	if got := jsonKeys(reflect.TypeOf(GuardVerdict{})); !reflect.DeepEqual(got, want) {
 		t.Fatalf("GuardVerdict JSON keys changed:\n got  %v\n want %v", got, want)

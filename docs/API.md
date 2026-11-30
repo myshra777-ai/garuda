@@ -427,7 +427,7 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 garuda check \
 | 33 | `garuda.approve_base_rulebook` | Mutating (`GARUDA_MCP_READ_ONLY` gated) | Propose or approve the synthesized Base Rulebook with an RFC 6962 SHA-256 digest. Requires GARUDA_MCP_APPROVER or CLI co-signing for human approval. |
 | 34 | `garuda.criticality_tiers` | Read-only | List or register 3-Tier Surface Criticality classifications (HIGH_SEVERE freeze, MEDIUM trade-off, LOW UI box alignment). |
 | 35 | `garuda.docs_graph` | Read-only | Retrieve the 4-Tier Document-to-Code & Guardrails Lineage Matrix (Documents -> Normative Rules -> Active Policies -> AST Symbols). |
-| 36 | `garuda.docs_ingest` | Mutating (`GARUDA_MCP_READ_ONLY` gated) | Ingest Markdown ADRs or design specifications into document_claims and correlate them against workspace AST symbols. |
+| 36 | `garuda.docs_ingest` | Mutating (`GARUDA_MCP_READ_ONLY` gated) | Ingest ADRs, design specs and agent instruction files (Markdown, PDF, DOCX, TXT, RST) from a file or folder into document_claims and correlate them against workspace AST symbols. |
 | 37 | `garuda.doctor_diagnose` | Read-only | Run the Garuda System Doctor diagnostic suite across platform, PostgreSQL, Talon contract, and API gateway health. |
 | 38 | `garuda.build_matrix_check` | Read-only | Verify the codebase across the 4-target Cross-Platform Build Matrix (linux/amd64, darwin/arm64, windows/amd64, cgo/purego) and return the deterministic BuildContext receipt. |
 | 39 | `garuda.hygiene_report` | Read-only | Run the static code hygiene analyzer on the workspace graph to report advisory unreferenced candidates, duplicate symbol names, and stdlib alternatives with structured file:line locations. |
