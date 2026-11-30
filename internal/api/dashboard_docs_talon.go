@@ -159,7 +159,7 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 	if pgStore != nil && pgStore.Pool() != nil {
 		rows, err := pgStore.Pool().Query(ctx, `
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
-			       e.is_exported, COALESCE(r.name, $2)
+			       e.is_exported, COALESCE(r.name, $2), `+store.TestCodeSQL("e")+`
 			FROM entities e
 			LEFT JOIN repositories r ON r.id = e.repository_id
 			WHERE e.workspace_id = $1 AND e.kind != 'external'
@@ -169,7 +169,7 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 		if err == nil {
 			for rows.Next() {
 				var e EntityRecord
-				if rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Package, &e.File, &e.Exported, &e.Repo) == nil {
+				if rows.Scan(&e.ID, &e.Name, &e.Kind, &e.Package, &e.File, &e.Exported, &e.Repo, &e.Test) == nil {
 					entities = append(entities, e)
 				}
 			}
@@ -1725,8 +1725,14 @@ func exactRuleSymbols(ctx context.Context, pgStore *store.PostgresStore, workspa
 		if name == "" || name == "*" {
 			continue
 		}
+		// Rules govern production code. The rule checks skip test code, so
+		// the graph does too: on lightdash an unchecked rule about `space`
+		// was drawn as governing five test helpers named space.
 		matched := false
 		for _, e := range entities {
+			if e.Test {
+				continue
+			}
 			if e.Name == name || e.Package+"."+e.Name == name {
 				add(e, "GOVERNED_BY")
 				matched = true
@@ -1737,11 +1743,11 @@ func exactRuleSymbols(ctx context.Context, pgStore *store.PostgresStore, workspa
 		// repository is.
 		if !matched && pgStore != nil && pgStore.Pool() != nil {
 			rows, err := pgStore.Pool().Query(ctx, `
-				SELECT id::text, name, kind, COALESCE(package, ''), COALESCE(file_path, ''), is_exported
-				FROM entities
-				WHERE workspace_id = $1 AND kind != 'external'
-				  AND (name = $2 OR COALESCE(package, '') || '.' || name = $2)
-				ORDER BY is_exported DESC, file_path, line_start
+				SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''), e.is_exported
+				FROM entities e
+				WHERE e.workspace_id = $1 AND e.kind != 'external'
+				  AND (e.name = $2 OR COALESCE(e.package, '') || '.' || e.name = $2)`+store.NonTestCodeSQL("e")+`
+				ORDER BY e.is_exported DESC, e.file_path, e.line_start
 				LIMIT 5`, workspaceID, name)
 			if err == nil {
 				for rows.Next() {

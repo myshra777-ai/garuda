@@ -213,13 +213,10 @@ func (r *tsResolver) resolveInPackage(pkg *wsPackage, sub string) string {
 	if t, ok := pkg.exports[key]; ok {
 		targets = append(targets, t)
 	} else {
-		for pat, t := range pkg.exports {
-			if star := strings.Index(pat, "*"); star >= 0 {
-				prefix, suffix := pat[:star], pat[star+1:]
-				if strings.HasPrefix(key, prefix) && strings.HasSuffix(key, suffix) && len(key) >= len(prefix)+len(suffix) {
-					targets = append(targets, strings.ReplaceAll(t, "*", key[len(prefix):len(key)-len(suffix)]))
-				}
-			}
+		for _, pat := range matchingExportPatterns(pkg.exports, key) {
+			star := strings.Index(pat, "*")
+			prefix, suffix := pat[:star], pat[star+1:]
+			targets = append(targets, strings.ReplaceAll(pkg.exports[pat], "*", key[len(prefix):len(key)-len(suffix)]))
 		}
 	}
 	if sub == "" {
@@ -376,12 +373,50 @@ func pickCondition(raw json.RawMessage) string {
 			}
 		}
 	}
-	for _, v := range m {
-		if t := pickCondition(v); t != "" {
+	// Any other condition, in a fixed order: ranging over the map picked
+	// a different file from run to run.
+	rest := make([]string, 0, len(m))
+	for k := range m {
+		rest = append(rest, k)
+	}
+	sort.Strings(rest)
+	for _, k := range rest {
+		if t := pickCondition(m[k]); t != "" {
 			return t
 		}
 	}
 	return ""
+}
+
+// matchingExportPatterns returns the wildcard "exports" keys that match a
+// subpath, in the order Node.js tries them: the longest text before the
+// "*" first, then the longer key. @medusajs/medusa maps both "./loaders/*"
+// and "./*", and "./loaders/x" matches both; ranging over the map tried
+// them in a random order, so the same import resolved to different files
+// from run to run.
+func matchingExportPatterns(exports map[string]string, key string) []string {
+	var out []string
+	for pat := range exports {
+		star := strings.Index(pat, "*")
+		if star < 0 {
+			continue
+		}
+		prefix, suffix := pat[:star], pat[star+1:]
+		if strings.HasPrefix(key, prefix) && strings.HasSuffix(key, suffix) && len(key) >= len(prefix)+len(suffix) {
+			out = append(out, pat)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		pi, pj := strings.Index(out[i], "*"), strings.Index(out[j], "*")
+		if pi != pj {
+			return pi > pj
+		}
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
 }
 
 // sortPathPatterns orders tsconfig "paths" patterns the way TypeScript

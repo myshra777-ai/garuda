@@ -30,6 +30,19 @@ func TestExactRuleSymbolsLinksOnlyNamedCode(t *testing.T) {
 	}
 }
 
+// A rule does not link to test code: lightdash's unchecked rule about
+// `space` was drawn as governing five test helpers named space.
+func TestExactRuleSymbolsSkipsTestCode(t *testing.T) {
+	ents := []EntityRecord{
+		{ID: "1", Name: "space", Package: "packages.cli.src.handlers.validateSpaceFilter.test", Test: true},
+		{ID: "2", Name: "SpaceService", Package: "packages.backend.src.services.SpaceService"},
+	}
+	got := exactRuleSymbols(context.Background(), nil, uuid.New(), ents, "space", "SpaceService", "UNVERIFIED", "")
+	if len(got) != 1 || got[0].ID != "2" {
+		t.Errorf("want only the production SpaceService, got %v", got)
+	}
+}
+
 func TestRuleExampleRegex(t *testing.T) {
 	m := ruleExampleRegex.FindAllStringSubmatch("37 production function(s) call 'context.Background', for example RegisterRoutes (api/v3/server/server.go:431); main (cmd/balance-worker/main.go:43)", 3)
 	if len(m) != 2 || m[0][1] != "RegisterRoutes" || m[0][2] != "api/v3/server/server.go" || m[1][1] != "main" {

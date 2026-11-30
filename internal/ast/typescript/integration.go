@@ -117,6 +117,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 
 	ctx := context.Background()
 	parsedModules := make(map[string]*Module)
+	var parsedFiles []string // parsedModules' keys in walk (sorted) order
 
 	for _, filePath := range files {
 		src, err := os.ReadFile(filePath)
@@ -129,6 +130,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			continue
 		}
 		parsedModules[filePath] = m
+		parsedFiles = append(parsedFiles, filePath)
 		moduleByPath[filePath] = moduleName
 		result.Stats.Files++
 
@@ -252,11 +254,20 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 
 	// exportsOf indexes qualifiedIDs by module: module → exported suffix
 	// ("Repo", "Repo.fetch") → entity ID.
+	//
+	// Two files can share a module name (data-table.tsx next to
+	// data-table/index.ts). Their exports are merged into one map. This
+	// loop used to range over parsedModules and let the last file replace
+	// the other's map, so which file's symbols the module exposed changed
+	// from run to run (medusa's loyalty plugin gained or lost 9 links).
 	exportsOf := make(map[string]map[string]string, len(moduleIDs))
-	for filePath, m := range parsedModules {
-		_ = filePath
+	for _, filePath := range parsedFiles {
+		m := parsedModules[filePath]
 		prefix := m.Module + "."
-		exp := make(map[string]string)
+		exp := exportsOf[m.Module]
+		if exp == nil {
+			exp = make(map[string]string)
+		}
 		for _, cls := range m.Classes {
 			exp[cls.Name] = qualifiedIDs[prefix+cls.Name]
 			for _, mth := range cls.Methods {
@@ -281,7 +292,8 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		exp            Import
 	}
 	var reEdges []reExportEdge
-	for filePath, m := range parsedModules {
+	for _, filePath := range parsedFiles {
+		m := parsedModules[filePath]
 		for _, reExp := range m.ReExports {
 			targetMod := resolver.resolve(filepath.Dir(filePath), reExp.Source)
 			if targetMod == "" {
@@ -364,7 +376,8 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 	}
 
 	// Pass 2: Extract relationships
-	for filePath, m := range parsedModules {
+	for _, filePath := range parsedFiles {
+		m := parsedModules[filePath]
 		moduleName := m.Module
 		moduleID := moduleIDs[moduleName]
 
