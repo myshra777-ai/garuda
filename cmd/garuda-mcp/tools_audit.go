@@ -173,7 +173,7 @@ func (s *MCPServer) resolveWorkspaceRoot(ctx context.Context, workspaceID uuid.U
 		_ = s.safePool().QueryRow(ctx, `SELECT COUNT(*)::int FROM repositories WHERE workspace_id = $1`, workspaceID).Scan(&repoCount)
 	}
 	if repoCount == 0 {
-		isoRoot := filepath.Join(os.TempDir(), "garuda-workspaces", wsName)
+		isoRoot := isolatedWorkspaceDir(wsName)
 		_ = os.MkdirAll(isoRoot, 0755)
 		return isoRoot, true
 	}
@@ -184,12 +184,21 @@ func (s *MCPServer) resolveWorkspaceSafeOutputPath(ctx context.Context, workspac
 	wsRoot, isIsolated := s.resolveWorkspaceRoot(ctx, workspaceID, wsName)
 	for _, key := range []string{"output", "output_path", "path", "file"} {
 		if raw, ok := args[key].(string); ok && strings.TrimSpace(raw) != "" {
+			// An output path must stay inside the workspace root or the
+			// temp directory; anything else falls back to the default.
 			cleaned := filepath.Clean(strings.TrimSpace(raw))
-			if strings.HasPrefix(cleaned, "/tmp/") || strings.HasPrefix(cleaned, os.TempDir()) {
-				return cleaned, cleaned
+			if filepath.IsAbs(cleaned) {
+				if safe, ok := confinePath(os.TempDir(), cleaned); ok {
+					return safe, safe
+				}
 			}
-			if !filepath.IsAbs(cleaned) && !strings.HasPrefix(cleaned, "..") {
-				return filepath.Join(wsRoot, cleaned), filepath.ToSlash(cleaned)
+			if safe, ok := confinePath(wsRoot, cleaned); ok {
+				realRoot := wsRoot
+				if r, err := filepath.EvalSymlinks(wsRoot); err == nil {
+					realRoot = r
+				}
+				rel, _ := filepath.Rel(realRoot, safe)
+				return safe, filepath.ToSlash(rel)
 			}
 		}
 	}
@@ -1539,17 +1548,40 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 
 	wsRoot, isIsolatedEmpty := s.resolveWorkspaceRoot(ctx, workspaceID, wsName)
 
-	targetPath, _ := args["path"].(string)
-	targetPath = strings.TrimSpace(targetPath)
-	displayPath := targetPath
-	if targetPath == "" {
+	rawPath, _ := args["path"].(string)
+	rawPath = strings.TrimSpace(rawPath)
+	displayPath := rawPath
+	targetPath := ""
+	if rawPath == "" {
 		targetPath = filepath.Join(wsRoot, "docs", "adr")
 		displayPath = "docs/adr"
-	} else if !filepath.IsAbs(targetPath) {
-		targetPath = filepath.Join(wsRoot, targetPath)
 	} else {
-		// Reject absolute paths outside the isolated workspace root when running in an isolated empty workspace
-		if isIsolatedEmpty && !strings.HasPrefix(filepath.Clean(targetPath), wsRoot) {
+		// The path must lie inside the workspace root (or, outside an
+		// isolated workspace, another allowed root such as ~/.garuda/repos).
+		roots := []string{wsRoot}
+		if !isIsolatedEmpty {
+			roots = append(roots, mcpAllowedRoots()...)
+		}
+		safe, ok := confineToAny(roots, rawPath)
+		if !ok && !isIsolatedEmpty {
+			return map[string]interface{}{
+				"status":           "path_not_allowed",
+				"workspace":        wsName,
+				"path":             sanitizeMCPFilePath(rawPath),
+				"files_processed":  0,
+				"claims_extracted": 0,
+				"reason":           "path is outside the workspace and the directories Garuda may read; add its parent to GARUDA_MCP_ALLOWED_ROOTS, or use `garuda docs ingest` from the CLI",
+			}, nil
+		}
+		targetPath = safe
+		if !ok {
+			targetPath = filepath.Clean(rawPath)
+		}
+		if filepath.IsAbs(rawPath) {
+			displayPath = sanitizeMCPFilePath(targetPath)
+		}
+		// Reject paths outside the isolated workspace root when running in an isolated empty workspace
+		if isIsolatedEmpty && !ok {
 			return map[string]interface{}{
 				"status":             "isolated_empty_workspace",
 				"workspace":          wsName,
@@ -1560,7 +1592,6 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 				"reason":             fmt.Sprintf("workspace %q has 0 indexed repositories; path %q is outside isolated workspace root", wsName, sanitizeMCPFilePath(targetPath)),
 			}, nil
 		}
-		displayPath = sanitizeMCPFilePath(targetPath)
 	}
 
 	if isIsolatedEmpty {
@@ -1663,9 +1694,13 @@ func (s *MCPServer) handleDoctorDiagnose(args map[string]interface{}) (interface
 func (s *MCPServer) handleBuildMatrixCheck(args map[string]interface{}) (interface{}, error) {
 	_, workspaceID, _ := s.resolveTenantAndWorkspace(args)
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
-	repoDir, _ := args["repo_dir"].(string)
-	if repoDir == "" {
-		repoDir = resolveMCPRepoRoot()
+	repoDir := resolveMCPRepoRoot()
+	if raw, _ := args["repo_dir"].(string); strings.TrimSpace(raw) != "" {
+		safe, ok := confineToAny(mcpAllowedRoots(), raw)
+		if !ok {
+			return nil, fmt.Errorf("repo_dir %q is outside the directories Garuda may read; add its parent to GARUDA_MCP_ALLOWED_ROOTS", sanitizeMCPFilePath(raw))
+		}
+		repoDir = safe
 	}
 
 	buildCtx := analyzer.ResolveBuildContext(repoDir, "go", wsName, nil)
@@ -1941,7 +1976,7 @@ func (s *MCPServer) handleResetAuditState(args map[string]interface{}) (interfac
 		}
 	}
 	if !strings.EqualFold(wsName, "default") && wsName != "" {
-		isoDir := filepath.Join(os.TempDir(), "garuda-workspaces", wsName)
+		isoDir := isolatedWorkspaceDir(wsName)
 		if _, err := os.Stat(isoDir); err == nil {
 			_ = os.RemoveAll(isoDir)
 			removedFiles = append(removedFiles, isoDir)

@@ -21,6 +21,7 @@ The endpoint is `http://<host>:8096/mcp`. Garuda refuses to listen on a non-loca
 | `GARUDA_MCP_HTTP_TOKEN` | Bearer token clients must send as `Authorization: Bearer <token>` |
 | `GARUDA_MCP_HTTP_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides localhost |
 | `GARUDA_MCP_READ_ONLY=true` | Reject tools that change state, as over stdio |
+| `GARUDA_MCP_ALLOWED_ROOTS` | Extra directories tools may read, beyond the workspace, the repository Garuda runs from and `~/.garuda/repos` (separated by `:`, or `;` on Windows) |
 
 The server uses the same database and workspace settings as `garuda-mcp` over stdio (`DATABASE_URL`, `GARUDA_WORKSPACE`, `.env`).
 
