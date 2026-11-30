@@ -156,7 +156,7 @@ func resolveWithPaths(baseDir string, paths map[string][]string, importPath stri
 	for p := range paths {
 		patterns = append(patterns, p)
 	}
-	sort.Slice(patterns, func(i, j int) bool { return len(patterns[i]) > len(patterns[j]) })
+	sortPathPatterns(patterns)
 	for _, pattern := range patterns {
 		targets := paths[pattern]
 		if star := strings.Index(pattern, "*"); star >= 0 {
@@ -382,4 +382,29 @@ func pickCondition(raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// sortPathPatterns orders tsconfig "paths" patterns the way TypeScript
+// tries them, longest first, and breaks ties by name so the order never
+// depends on map iteration (equal-length patterns used to be tried in a
+// random order, and an import matching two of them resolved differently
+// from run to run).
+func sortPathPatterns(patterns []string) {
+	sort.Slice(patterns, func(i, j int) bool {
+		if len(patterns[i]) != len(patterns[j]) {
+			return len(patterns[i]) > len(patterns[j])
+		}
+		return patterns[i] < patterns[j]
+	})
+}
+
+// SortedPathPatterns returns the keys of a tsconfig "paths" map in the
+// order TypeScript tries them.
+func SortedPathPatterns(paths map[string][]string) []string {
+	out := make([]string, 0, len(paths))
+	for p := range paths {
+		out = append(out, p)
+	}
+	sortPathPatterns(out)
+	return out
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/myshra777-ai/garuda/internal/ast/typescript"
 )
 
 // TypeScript import resolution — Path A.
@@ -130,7 +131,8 @@ func (idx *tsModuleIndex) resolveImport(fromFile, specifier string) string {
 	// tsconfig paths mapping
 	if idx.tsconfig != nil && idx.tsconfig.CompilerOptions.BaseURL != "" {
 		baseURL := idx.tsconfig.CompilerOptions.BaseURL
-		for pattern, targets := range idx.tsconfig.CompilerOptions.Paths {
+		for _, pattern := range typescript.SortedPathPatterns(idx.tsconfig.CompilerOptions.Paths) {
+			targets := idx.tsconfig.CompilerOptions.Paths[pattern]
 			// Support single-wildcard patterns like "@app/*"
 			if strings.Contains(pattern, "*") {
 				prefix := strings.TrimSuffix(pattern, "*")
