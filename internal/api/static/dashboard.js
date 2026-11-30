@@ -5448,3 +5448,25 @@ function renderDocCoverage(cov) {
     el.textContent = text;
     el.style.display = "";
 }
+
+// downloadWorkspaceReport fetches the workspace report PDF and saves it.
+async function downloadWorkspaceReport() {
+    try {
+        showToast("Preparing the PDF report…");
+        var res = await fetch("/api/v1/dashboard/report.pdf?workspace=" + encodeURIComponent(WORKSPACE));
+        if (!res.ok) {
+            showToast(res.status === 401 ? "Your session has expired. Sign in again." : "Could not create the report (HTTP " + res.status + ")");
+            return;
+        }
+        var blob = await res.blob();
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "garuda-report-" + WORKSPACE + ".pdf";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        showToast("Report downloaded");
+    } catch (err) {
+        showToast("Could not create the report: the Garuda server did not answer");
+    }
+}

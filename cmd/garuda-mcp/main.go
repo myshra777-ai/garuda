@@ -1252,7 +1252,7 @@ var allTools = []map[string]interface{}{
 	},
 	{
 		"name":        "garuda.docs_ingest",
-		"description": "Ingest Markdown ADRs or design specifications into document_claims and correlate them against workspace AST symbols.",
+		"description": "Ingest ADRs, design specs and agent instruction files (Markdown, PDF, DOCX, TXT, RST) from a file or folder into document_claims and correlate them against workspace AST symbols.",
 		"inputSchema": map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -1263,6 +1263,10 @@ var allTools = []map[string]interface{}{
 				"path": map[string]interface{}{
 					"type":        "string",
 					"description": "File or directory path to ingest (default docs/adr)",
+				},
+				"recursive": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Also ingest documents in subfolders (up to 500 files; skips hidden folders, node_modules and vendor)",
 				},
 			},
 		},

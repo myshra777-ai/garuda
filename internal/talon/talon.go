@@ -261,7 +261,8 @@ func RenderContractMarkdown(c *WorkspaceContract) string {
 	b.WriteString("1. **BEFORE editing any file or symbol**: Call MCP tool `garuda.talon_pre_edit` with the target file or symbol name to inspect its callers, layer boundaries, and ADR rules.\n")
 	b.WriteString("2. **WHILE writing code**: Respect all `MUST` / `MUST_NOT` ADR rules and YAML architectural policies listed below.\n")
 	b.WriteString("3. **IMMEDIATELY AFTER editing any file**: Call MCP tool `garuda.talon_verify_edit` to verify 0 net-new policy & ADR violations.\n")
-	b.WriteString("4. **ON `BLOCK` VERDICT**: Follow the `self_repair_instructions` in the verdict immediately and re-run `garuda.talon_verify_edit` until `ALLOW` is returned.\n\n")
+	b.WriteString("4. **ON `BLOCK` VERDICT**: Follow the `self_repair_instructions` in the verdict immediately and re-run `garuda.talon_verify_edit` until `ALLOW` is returned.\n")
+	b.WriteString("5. **NO MCP TOOLS?** Run the same checks from a terminal with JSON output: see `.garuda/CLI_CONTRACT.md`.\n\n")
 
 	b.WriteString("## 2. Active Declarative Policy Guardrails\n\n")
 	if len(c.Policies) == 0 {
@@ -353,6 +354,7 @@ func InstallHooks(
 		return nil, fmt.Errorf("write %s: %w", contractPath, err)
 	}
 	summary.ContractPath = contractPath
+	_ = os.WriteFile(filepath.Join(garudaDir, "CLI_CONTRACT.md"), []byte(RenderCLIContract(workspaceName)), 0644)
 
 	cursorRulesDir := filepath.Join(absRoot, ".cursor", "rules")
 	_ = os.MkdirAll(cursorRulesDir, 0755)

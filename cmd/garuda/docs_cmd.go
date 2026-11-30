@@ -24,9 +24,9 @@ var docsCmd = &cobra.Command{
 	Short: "Document ingestion, intent extraction, and verification commands",
 	Long: `Document ingestion and verification for Garuda's Knowledge Layer.
 
-Supported formats: Markdown (.md, .markdown), DOCX (.docx), plain text (.txt)
-and reStructuredText (.rst). PDF files are found but skipped with a message:
-export them to Markdown, DOCX or text first.
+Supported formats: Markdown (.md, .markdown), DOCX (.docx), PDF (.pdf), plain
+text (.txt) and reStructuredText (.rst). PDF text is read in page order;
+scanned (image-only) and encrypted PDFs are skipped with a message.
 
 Commands:
   ingest <path>   Extract claims from a file or directory
@@ -41,7 +41,7 @@ Commands:
 
 var docsIngestCmd = &cobra.Command{
 	Use:   "ingest [file or directory]",
-	Short: "Extract verifiable claims from documents (Markdown, DOCX, TXT, RST)",
+	Short: "Extract verifiable claims from documents (Markdown, DOCX, PDF, TXT, RST)",
 	Args:  cobra.ExactArgs(1),
 	RunE:  runDocsIngest,
 }

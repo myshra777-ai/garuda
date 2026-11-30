@@ -1606,23 +1606,25 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 
 	extracted := 0
 	filesProcessed := 0
+	skipped := []map[string]string{}
 	if s.store != nil && s.safePool() != nil {
 		claimStore := store.NewClaimStore(s.safePool())
 		info, err := os.Stat(targetPath)
 		if err == nil {
 			var files []string
 			if info.IsDir() {
-				entries, _ := os.ReadDir(targetPath)
-				for _, e := range entries {
-					if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
-						files = append(files, filepath.Join(targetPath, e.Name()))
-					}
-				}
+				recursive, _ := args["recursive"].(bool)
+				files = collectIngestFiles(targetPath, recursive)
 			} else {
 				files = append(files, targetPath)
 			}
 			for _, f := range files {
-				if claims, pErr := markdown.ParseADR(f, tenantID, wsName); pErr == nil && len(claims) > 0 {
+				claims, pErr := parseDocumentClaims(f, tenantID, wsName)
+				if pErr != nil {
+					skipped = append(skipped, map[string]string{"path": sanitizeMCPFilePath(f), "reason": pErr.Error()})
+					continue
+				}
+				if len(claims) > 0 {
 					for i := range claims {
 						claims[i].DocumentPath = sanitizeMCPFilePath(claims[i].DocumentPath)
 					}
@@ -1645,7 +1647,67 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 		"path":               displayPath,
 		"files_processed":    filesProcessed,
 		"claims_extracted":   extracted,
+		"files_skipped":      skipped,
 	}, nil
+}
+
+// ingestExtensions are the document formats docs_ingest reads.
+var ingestExtensions = map[string]bool{".md": true, ".markdown": true, ".txt": true, ".rst": true, ".docx": true, ".pdf": true}
+
+const maxIngestFiles = 500
+
+// collectIngestFiles lists the documents in dir (and, if recursive, its
+// subfolders), confined to dir: symlinks that lead outside are skipped.
+func collectIngestFiles(dir string, recursive bool) []string {
+	var files []string
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || len(files) >= maxIngestFiles {
+			return filepath.SkipDir
+		}
+		if d.IsDir() {
+			if path == dir {
+				return nil
+			}
+			name := d.Name()
+			if !recursive || strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !ingestExtensions[strings.ToLower(filepath.Ext(path))] {
+			return nil
+		}
+		if safe, ok := confinePath(dir, path); ok {
+			files = append(files, safe)
+		}
+		return nil
+	})
+	sort.Strings(files)
+	return files
+}
+
+// parseDocumentClaims reads any supported format: Markdown directly, and
+// PDF, DOCX, TXT and RST through knowledge.NormalizeDocument.
+func parseDocumentClaims(path string, tenantID uuid.UUID, ws string) ([]knowledge.ClaimIR, error) {
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".md" || ext == ".markdown" {
+		return markdown.ParseADR(path, tenantID, ws)
+	}
+	text, err := knowledge.NormalizeDocument(path)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp("", "garuda-ingest-*.md")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(text); err != nil {
+		tmp.Close()
+		return nil, err
+	}
+	tmp.Close()
+	return markdown.ParseADRPublic(tmp.Name(), path, tenantID, ws)
 }
 
 // 10. handleDoctorDiagnose implements `garuda.doctor_diagnose`.

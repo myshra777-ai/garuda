@@ -36,6 +36,7 @@ func TestRouterRegistersBrowserRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/workspaces"},
 		{http.MethodGet, "/api/v1/dashboard/stats"},
 		{http.MethodGet, "/api/v1/dashboard/search"},
+		{http.MethodGet, "/api/v1/dashboard/report.pdf"},
 		{http.MethodGet, "/api/v1/dashboard/policies"},
 		{http.MethodGet, "/api/v1/dashboard/docs-graph"},
 		{http.MethodPost, "/api/v1/dashboard/docs-ingest"},
