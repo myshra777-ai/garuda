@@ -52,8 +52,13 @@ func main() {
 		switch arg {
 		case "--help", "-h", "help":
 			fmt.Println(version.MCPHelpBanner())
-			fmt.Println("Usage: garuda-mcp [--version | --help]")
+			fmt.Println("Usage: garuda-mcp [--http [addr]] [--version | --help]")
+			fmt.Println("  (no flag)        MCP over stdio, for clients that launch a local command")
+			fmt.Println("  --http [addr]    MCP over HTTP at http://addr/mcp, for clients that add a server by URL")
+			fmt.Println("                   (default 127.0.0.1:8096, or GARUDA_MCP_HTTP_ADDR)")
 			fmt.Println("Environment Controls:")
+			fmt.Println("  GARUDA_MCP_HTTP_TOKEN=<secret>  Bearer token for --http; required unless listening on a loopback address")
+			fmt.Println("  GARUDA_MCP_HTTP_ALLOWED_ORIGINS=https://a,https://b  Browser origins allowed besides localhost")
 			fmt.Println("  GARUDA_MCP_READ_ONLY=true       Reject all 13 mutating tools (fail-closed read-only mode)")
 			fmt.Println("  GARUDA_MCP_APPROVER=<email>     Cryptographically attest human stakeholder identity for co-signed decisions")
 			fmt.Println("  GARUDA_TALON_ENFORCE=true       Attach active Talon contract metadata on initial unoriented tool call")
@@ -122,6 +127,28 @@ func main() {
 		"session_id", server.sessionID,
 		"pid", os.Getpid(),
 	)
+
+	if addr := httpListenFromArgs(os.Args[1:]); addr != "" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		newSession := func() mcpSession {
+			return &MCPServer{
+				store:               dbStore,
+				lineageEngine:       lineageEngine,
+				contradictionEngine: contradictionEngine,
+				authService:         authService,
+				jwtConfig:           jwtConfig,
+				sessionID:           uuid.New().String(),
+				startedAt:           time.Now().UTC(),
+				instanceHash:        server.instanceHash,
+			}
+		}
+		if err := serveMCPHTTP(ctx, addr, newSession); err != nil {
+			fmt.Fprintln(os.Stderr, "garuda-mcp:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)

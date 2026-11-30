@@ -4,6 +4,12 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Added
+- **Add Garuda to an AI client by URL.** `garuda-mcp --http` serves the MCP tools over HTTP (streamable HTTP, protocol 2025-06-18) at `http://127.0.0.1:8096/mcp`, for clients that add a server by URL rather than by launching a command. Local-only by default; listening on any other address requires a bearer token (`GARUDA_MCP_HTTP_TOKEN`). Each session keeps its own state, idle sessions close after 30 minutes, and browser origins other than localhost are refused unless listed. See [docs/MCP_HTTP.md](docs/MCP_HTTP.md).
+
+### Changed
+- The public roadmap (`docs/source/roadmap.yaml`) reflects what is done and adds the next three phases: connecting by URL, change history, and reports and briefs. A duplicated `schema_version` key made the YAML invalid, so `garuda self-describe` always fell back to an old built-in roadmap.
+
 ### Fixed
 - **TypeScript indexing of medusajs/medusa is now repeatable.** Re-indexing medusa at the same commit still moved 9 edges between runs (41,841, 41,841, 41,832). Two causes. When two files share a module name (`data-table.tsx` next to `data-table/index.ts`, in medusa's loyalty plugin), one file's exports replaced the other's in random order, and the calls made inside `data-table.tsx` were credited to it or to a different `DataTable` from run to run; the two files' exports are now merged, in file order. And a package subpath that two wildcard `exports` keys match (`@medusajs/medusa` maps both `./loaders/*` and `./*`) now resolves the way Node.js does, longest prefix first, instead of in map order. Ten runs on medusa, and three each on lightdash, trigger.dev and medplum, now give identical graphs. Re-index TypeScript workspaces.
 - **The docs graph no longer links a rule to test code.** The rule checks skip test files, but the Docs & Rules graph still drew lines from lightdash's unchecked rule about `space` to five test helpers named `space`. Rule links now use the same test filter.
