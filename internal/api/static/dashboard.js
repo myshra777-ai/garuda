@@ -389,7 +389,10 @@ var viewToSection = {
     governance: "view-trust",
     agents:     "view-agents",
     audit:      "view-audit",
-    decisions:  "view-decisions"
+    decisions:  "view-decisions",
+    teams:      "view-teams",
+    harness:    "view-harness",
+    plans:      "view-plans"
 };
 
 var surfaceLabels = {
@@ -403,8 +406,42 @@ var surfaceLabels = {
     governance: "07 — Evidence & Ledger",
     agents:     "08 — Agents & Sessions",
     audit:      "09 — Data & Logic Audit Ledger (0.0–1.0 Weights)",
-    decisions:  "ADR — Decision Lineage"
+    decisions:  "ADR — Decision Lineage",
+    teams:      "Garuda Teams",
+    harness:    "Garuda Harness",
+    plans:      "Compare plans"
 };
+
+// Plans data (used by the Teams, Harness and Compare plans views; defined
+// here so it exists before the first showView call).
+var planProducts = {
+    teams: { name: "Garuda Teams", urlField: "teams_url", openLabel: "Open Garuda Teams", subject: "Garuda%20Teams%20access" },
+    harness: { name: "Garuda Harness", urlField: "harness_url", openLabel: "Open Garuda Harness", subject: "Garuda%20Harness%20access" }
+};
+
+var planRows = [
+    { group: "Understand and protect your code" },
+    { label: "Map of every function, type and dependency", free: 1, teams: 1, harness: 1 },
+    { label: "What a change can break, before an agent edits", free: 1, teams: 1, harness: 1 },
+    { label: "Rules drafted from your docs, approved by your team", free: 1, teams: 1, harness: 1 },
+    { label: "A clear verdict on every change, with a record that cannot be altered", free: 1, teams: 1, harness: 1 },
+    { label: "Works with Claude Code, Cursor, Codex, Windsurf and any MCP client", free: 1, teams: 1, harness: 1 },
+    { label: "Workspace report as a PDF", free: 1, teams: 1, harness: 1 },
+    { label: "Gate for your CI pipeline", free: 1, teams: 1, harness: 1 },
+    { group: "For engineering organisations" },
+    { label: "A brief on every pull request, as a GitHub check", teams: 1 },
+    { label: "Teams told when a change can break their code", teams: 1 },
+    { label: "History of every decision: which change broke which rule", teams: 1 },
+    { label: "Onboarding brief for new engineers and agents", teams: 1 },
+    { label: "Decision records drafted from real changes", teams: 1 },
+    { label: "Reports across every repository", teams: 1 },
+    { group: "For teams of AI agents" },
+    { label: "Roles and approvals for each agent", harness: 1 },
+    { label: "Limits and budgets for each agent and project", harness: 1 },
+    { label: "Many agents in parallel, every change checked", harness: 1 },
+    { label: "Set up without code: pick a model, add keys, choose roles", harness: 1 },
+    { label: "One record of every agent's actions", harness: 1 }
+];
 
 var tabs = ["about", "workspace", "search", "graph", "docsgraph", "talon", "review", "governance", "agents", "audit", "decisions"];
 
@@ -899,7 +936,7 @@ function switchSurfaceSubTab(sectionId, paneId, btnEl) {
 }
 
 function showView(view) {
-    var aliases = { home: "about", landing: "about", overview: "workspace", architecture: "graph", trust: "governance", docs: "docsgraph", risk: "talon" };
+    var aliases = { home: "about", landing: "about", overview: "workspace", architecture: "graph", trust: "governance", docs: "docsgraph", risk: "talon", upgrade: "plans", pricing: "plans" };
     view = aliases[view] || view;
 
     if (!viewToSection[view]) return;
@@ -967,6 +1004,10 @@ function showView(view) {
     }
     if (view === "decisions") {
         loadDecisions();
+    }
+    if (view === "teams" || view === "harness" || view === "plans") {
+        renderPlanViews();
+        loadLicense();
     }
 
     try {
@@ -4449,6 +4490,7 @@ function escapeJS(value) {
 async function loadAll() {
     bumpWorkspaceRequestEpoch();
     loadCurrentUserAndTenant();
+    loadLicense();
     await loadStats();
     await loadDocsGraph();
     await loadTalonHub();
@@ -5470,3 +5512,193 @@ async function downloadWorkspaceReport() {
         showToast("Could not create the report: the Garuda server did not answer");
     }
 }
+
+// ── Plans: Garuda Teams, Garuda Harness and the access key ──────────────
+// Teams and Harness are unlocked by an access key issued by Garuda. The
+// server checks the key offline and reports only what it unlocks and when
+// it expires (/api/v1/dashboard/license); the key never comes back.
+
+function licenseUnlocks(product) {
+    var lic = state.license;
+    return !!(lic && lic.state === "active" && (lic.products || []).indexOf(product) !== -1);
+}
+
+function planState(product) {
+    var lic = state.license;
+    if (licenseUnlocks(product)) return "active";
+    if (lic && lic.state === "expired") return "expired";
+    return "locked";
+}
+
+function formatPlanDate(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+}
+
+async function loadLicense() {
+    try {
+        var res = await fetch("/api/v1/dashboard/license", { headers: { "Accept": "application/json" }, cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        state.license = await res.json();
+    } catch (e) {
+        state.license = state.license || { state: "none", products: [] };
+    }
+    renderPlanViews();
+}
+
+function renderPlanViews() {
+    ["teams", "harness"].forEach(function(p) {
+        var st = planState(p);
+        var label = st === "active" ? "Active" : (st === "expired" ? "Expired" : "Locked");
+        var badge = document.getElementById("nav-badge-" + p);
+        if (badge) {
+            badge.setAttribute("data-state", st);
+            badge.innerHTML = '<span class="plan-lock" aria-hidden="true"></span>' + label;
+        }
+        var head = document.getElementById("plans-state-" + p);
+        if (head) {
+            head.setAttribute("data-state", st);
+            head.textContent = st === "active" ? "Unlocked" : label;
+        }
+        var section = document.getElementById("view-" + p);
+        if (section) section.classList.toggle("is-locked", st !== "active");
+        renderPlanAccess(p, st);
+    });
+    renderPlansTable();
+}
+
+function renderPlanAccess(product, st) {
+    var box = document.getElementById(product + "-access");
+    if (!box) return;
+    var info = planProducts[product];
+    var lic = state.license || {};
+    var canChange = lic.can_change !== false;
+    box.setAttribute("data-state", st);
+    var html = "";
+    if (st === "active") {
+        var url = lic[info.urlField] || "";
+        html += '<div class="plan-access-state"><span class="plan-access-dot"></span>Unlocked</div>';
+        html += "<dl>";
+        if (lic.licensee) html += "<dt>Issued to</dt><dd>" + escapeHTML(lic.licensee) + "</dd>";
+        if (lic.seats) html += "<dt>Seats</dt><dd>" + escapeHTML(lic.seats) + "</dd>";
+        html += "<dt>Expires</dt><dd>" + escapeHTML(formatPlanDate(lic.expires_at)) + " (" + escapeHTML(lic.days_left) + (lic.days_left === 1 ? " day" : " days") + " left)</dd>";
+        html += "</dl>";
+        html += '<div class="plan-access-actions">';
+        if (url) {
+            html += '<a class="btn-primary" href="' + escapeHTML(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(info.openLabel) + "</a>";
+        }
+        if (canChange) {
+            html += '<button type="button" class="btn-secondary" onclick="openLicenseModal()">Replace key</button>';
+            html += '<button type="button" class="btn-secondary" onclick="removeLicenseKey()">Remove key</button>';
+        }
+        html += "</div>";
+        if (!url) html += "<p>Your setup details came with your key. Write to contact@getgaruda.in if you need them again.</p>";
+        if (!canChange) html += "<p>This key is set on the server with GARUDA_LICENSE.</p>";
+    } else {
+        var expired = st === "expired";
+        var otherOnly = lic.state === "active" && !licenseUnlocks(product);
+        html += '<div class="plan-access-state"><span class="plan-access-dot"></span>' + (expired ? "Your key has expired" : "Locked") + "</div>";
+        if (expired) {
+            html += "<p>The key issued to " + escapeHTML(lic.licensee || "you") + " expired on " + escapeHTML(formatPlanDate(lic.expires_at)) + ". Ask Garuda for a new one to unlock " + escapeHTML(info.name) + " again.</p>";
+        } else if (otherOnly) {
+            html += "<p>Your current key does not include " + escapeHTML(info.name) + ". Ask Garuda to add it.</p>";
+        } else {
+            html += "<p>" + escapeHTML(info.name) + " is in early access. Access is by invitation, with a key from Garuda.</p>";
+        }
+        html += '<div class="plan-access-actions">';
+        if (canChange) html += '<button type="button" class="btn-primary" onclick="openLicenseModal()">Enter access key</button>';
+        html += '<a class="btn-secondary" href="mailto:contact@getgaruda.in?subject=' + info.subject + '">Request access</a>';
+        html += "</div>";
+        if (!canChange) html += "<p>The key is set on the server with GARUDA_LICENSE; change it there.</p>";
+    }
+    box.innerHTML = html;
+}
+
+function renderPlansTable() {
+    var body = document.getElementById("plans-table-body");
+    if (!body || body.getAttribute("data-rendered") === "1") return;
+    var cell = function(on) {
+        return on ? '<td><span class="plan-yes" aria-hidden="true"></span><span class="sr-only">Included</span></td>'
+                  : '<td><span class="plan-no" aria-hidden="true">—</span><span class="sr-only">Not included</span></td>';
+    };
+    var html = "";
+    planRows.forEach(function(r) {
+        if (r.group) {
+            html += '<tr class="plan-group"><td colspan="4">' + escapeHTML(r.group) + "</td></tr>";
+            return;
+        }
+        html += "<tr><th scope=\"row\" style=\"font-weight:450;\">" + escapeHTML(r.label) + "</th>" + cell(r.free) + cell(r.teams) + cell(r.harness) + "</tr>";
+    });
+    body.innerHTML = html;
+    body.setAttribute("data-rendered", "1");
+}
+
+function openLicenseModal() {
+    var modal = document.getElementById("license-modal");
+    if (!modal) return;
+    var input = document.getElementById("license-key-input");
+    var err = document.getElementById("license-error");
+    if (input) input.value = "";
+    if (err) err.textContent = "";
+    modal.classList.add("open");
+    if (input) setTimeout(function() { input.focus(); }, 30);
+}
+
+function closeLicenseModal() {
+    var modal = document.getElementById("license-modal");
+    if (modal) modal.classList.remove("open");
+}
+
+async function submitLicenseKey() {
+    var input = document.getElementById("license-key-input");
+    var err = document.getElementById("license-error");
+    var btn = document.getElementById("license-submit");
+    var key = input ? input.value.replace(/\s+/g, "") : "";
+    if (!key) {
+        if (err) err.textContent = "Paste your access key first.";
+        return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+    try {
+        var res = await fetch("/api/v1/dashboard/license", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({ key: key })
+        });
+        var payload = await res.json().catch(function() { return {}; });
+        if (!res.ok) throw new Error((payload && payload.error) || ("HTTP " + res.status));
+        state.license = payload;
+        if (input) input.value = "";
+        closeLicenseModal();
+        renderPlanViews();
+        var names = (payload.products || []).map(function(p) { return planProducts[p] ? planProducts[p].name : p; });
+        showToast("Unlocked " + names.join(" and ") + ".");
+    } catch (e) {
+        if (err) err.textContent = String(e.message || e).replace(/^./, function(c) { return c.toUpperCase(); }) + ".";
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Unlock"; }
+    }
+}
+
+async function removeLicenseKey() {
+    if (!window.confirm("Remove the access key from this machine? Garuda Teams and Garuda Harness will be locked until you enter a key again.")) return;
+    try {
+        var res = await fetch("/api/v1/dashboard/license", { method: "DELETE", headers: { "Accept": "application/json" } });
+        var payload = await res.json().catch(function() { return {}; });
+        if (!res.ok) throw new Error((payload && payload.error) || ("HTTP " + res.status));
+        state.license = payload;
+        renderPlanViews();
+        showToast("Access key removed.");
+    } catch (e) {
+        showToast("Could not remove the key: " + (e.message || e));
+    }
+}
+
+document.addEventListener("keydown", function(e) {
+    var modal = document.getElementById("license-modal");
+    if (!modal || !modal.classList.contains("open")) return;
+    if (e.key === "Escape") closeLicenseModal();
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submitLicenseKey();
+});

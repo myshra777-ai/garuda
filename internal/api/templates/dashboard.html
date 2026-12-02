@@ -52,6 +52,12 @@
                 <span class="nav-badge" id="nav-badge-audit">—</span> </button>
             <button class="nav-btn" data-surface="decisions" onclick="showView('decisions')"> <span class="nav-btn-left"><span class="nav-num">§</span><span>Decision Lineage</span></span>
                 <span class="nav-badge" id="nav-badge-decisions">0</span> </button>
+            <div class="nav-group-label">Upgrade</div>
+            <button class="nav-btn" data-surface="teams" onclick="showView('teams')"> <span class="nav-btn-left"><span class="nav-num">T</span><span>Garuda Teams</span></span>
+                <span class="nav-badge plan-badge" id="nav-badge-teams" data-state="locked"><span class="plan-lock" aria-hidden="true"></span>Locked</span> </button>
+            <button class="nav-btn" data-surface="harness" onclick="showView('harness')"> <span class="nav-btn-left"><span class="nav-num">H</span><span>Garuda Harness</span></span>
+                <span class="nav-badge plan-badge" id="nav-badge-harness" data-state="locked"><span class="plan-lock" aria-hidden="true"></span>Locked</span> </button>
+            <button class="nav-btn" data-surface="plans" onclick="showView('plans')"> <span class="nav-btn-left"><span class="nav-num">+</span><span>Compare plans</span></span> </button>
         </nav> <div class="sidebar-footer">
             <div class="trust-mini"> <span class="trust-dot"></span>
                 <span id="sidebar-trust-label">Checking ledger…</span> </div>
@@ -1363,6 +1369,73 @@
                     <div class="list" id="decisions-list"> <div class="list-row"><div class="row-main"><div class="row-title">Loading decisions...</div></div></div></div>
                 </div>
             </section>
+
+            <section id="view-teams" class="surface plan-surface" style="display:none;">
+                <div class="plan-hero">
+                    <div class="plan-hero-text">
+                        <p class="plan-eyebrow">For engineering organisations</p>
+                        <h1 class="plan-title">Garuda Teams</h1>
+                        <p class="plan-lede">Every pull request arrives with a brief: what changed, what it can break and which of your rules it touches. Leads see the history of every decision, and new engineers and agents start with the full picture.</p>
+                    </div>
+                    <div class="plan-access" id="teams-access"></div>
+                </div>
+                <div class="plan-features">
+                    <div class="plan-feature"><h3>A brief on every pull request</h3><p>A GitHub check on each pull request, written before review starts, with the code it can break and who owns it.</p></div>
+                    <div class="plan-feature"><h3>Teams that are affected hear about it</h3><p>When a change can break code another team owns, that team is told on the pull request, even if they were not asked to review.</p></div>
+                    <div class="plan-feature"><h3>The history of every decision</h3><p>Which change broke which rule, when it happened and who approved it, as a timeline for each rule.</p></div>
+                    <div class="plan-feature"><h3>Onboarding for people and agents</h3><p>A brief for every new engineer and coding agent: how the system fits together and what the team has decided.</p></div>
+                    <div class="plan-feature"><h3>Decision records, drafted</h3><p>Garuda proposes architecture decision records from real changes and opens them for your team to approve.</p></div>
+                    <div class="plan-feature"><h3>Reports for leaders and auditors</h3><p>Risk, rule health and coverage across every repository, in reports anyone can read.</p></div>
+                </div>
+                <p class="plan-footnote">Your source code stays in your own CI. Garuda Teams receives only the results. <button type="button" class="plan-link" onclick="showView('plans')">Compare plans</button></p>
+            </section>
+
+            <section id="view-harness" class="surface plan-surface" style="display:none;">
+                <div class="plan-hero">
+                    <div class="plan-hero-text">
+                        <p class="plan-eyebrow">For teams of AI agents</p>
+                        <h1 class="plan-title">Garuda Harness</h1>
+                        <p class="plan-lede">Run many coding agents at once, one writing, one testing, one reviewing, without losing control. Each agent gets a role, a budget and a boundary, and every change it makes goes through Garuda.</p>
+                    </div>
+                    <div class="plan-access" id="harness-access"></div>
+                </div>
+                <div class="plan-features">
+                    <div class="plan-feature"><h3>Roles and approvals</h3><p>Decide which agent may do what, and where a person must sign off before work continues.</p></div>
+                    <div class="plan-feature"><h3>Limits and budgets</h3><p>Cap spend, scope and access for each agent and each project, so nothing runs away.</p></div>
+                    <div class="plan-feature"><h3>Many agents, one standard</h3><p>Agents work in parallel, and each change is checked by Garuda the same way, whoever wrote it.</p></div>
+                    <div class="plan-feature"><h3>Set up without code</h3><p>Choose a model, add your own API keys and pick from ready-made roles in a few clicks.</p></div>
+                    <div class="plan-feature"><h3>Stop or redirect at any time</h3><p>See what each agent is doing now and pause, stop or reassign it.</p></div>
+                    <div class="plan-feature"><h3>One record of everything</h3><p>Every action every agent took, in one place you can review and audit later.</p></div>
+                </div>
+                <p class="plan-footnote">Your model API keys stay on your own machines. <button type="button" class="plan-link" onclick="showView('plans')">Compare plans</button></p>
+            </section>
+
+            <section id="view-plans" class="surface plan-surface" style="display:none;">
+                <div class="plan-hero plan-hero-compact">
+                    <div class="plan-hero-text">
+                        <h1 class="plan-title">Compare plans</h1>
+                        <p class="plan-lede">Everything Garuda does on your machine is free and stays free. Teams and Harness add what an organisation needs once many people and many agents change the same code.</p>
+                    </div>
+                </div>
+                <div class="plan-table-wrap">
+                    <table class="plan-table">
+                        <thead>
+                            <tr>
+                                <th scope="col" class="plan-col-feature"><span class="sr-only">Feature</span></th>
+                                <th scope="col"><div class="plan-col-name">Garuda</div><div class="plan-col-price">Free and open source</div><div class="plan-col-state plan-current">You have this</div></th>
+                                <th scope="col"><div class="plan-col-name">Garuda Teams</div><div class="plan-col-price">Early access, by invitation</div><div class="plan-col-state" id="plans-state-teams">Locked</div></th>
+                                <th scope="col"><div class="plan-col-name">Garuda Harness</div><div class="plan-col-price">In development, by invitation</div><div class="plan-col-state" id="plans-state-harness">Locked</div></th>
+                            </tr>
+                        </thead>
+                        <tbody id="plans-table-body"></tbody>
+                    </table>
+                </div>
+                <div class="plan-cta-row">
+                    <button type="button" class="btn-primary" onclick="openLicenseModal()">Enter access key</button>
+                    <a class="btn-secondary plan-mail" href="mailto:contact@getgaruda.in?subject=Garuda%20Teams%20and%20Harness%20access">Request access</a>
+                    <span class="plan-cta-note">Access is by invitation while Teams and Harness are in early access. Keys are issued by Garuda and expire on a set date.</span>
+                </div>
+            </section>
         </main>
     </section>
 </div> <div id="drawer-overlay" class="drawer-overlay" onclick="closeDrawer()"></div>
@@ -1453,6 +1526,26 @@
         <div id="info-modal-body" style="font-size:12px; color:var(--text);"></div> <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
             <button type="button" class="btn-secondary" onclick="copyInfoModalContent()">📋 Copy Content</button> <button type="button" class="btn-primary" onclick="closeInfoModal()">Close</button>
         </div></div> </div>
+
+<div id="license-modal" class="modal-backdrop" onclick="if(event.target===this) closeLicenseModal()">
+    <div class="modal-card license-card" role="dialog" aria-modal="true" aria-labelledby="license-modal-title">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+            <div>
+                <h2 style="margin:0; font-size:18px; font-weight:650;" id="license-modal-title">Enter your access key</h2>
+                <p class="license-help">Paste the key Garuda sent you. It unlocks Garuda Teams, Garuda Harness or both, until the date it expires.</p>
+            </div>
+            <button class="drawer-close" onclick="closeLicenseModal()" aria-label="Close">×</button>
+        </div>
+        <label for="license-key-input" class="sr-only">Access key</label>
+        <textarea id="license-key-input" class="license-input" rows="4" spellcheck="false" autocomplete="off" placeholder="glk1…"></textarea>
+        <p class="license-error" id="license-error" role="alert"></p>
+        <p class="license-note">The key is checked on this machine. Nothing is sent to Garuda.</p>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            <button type="button" class="btn-secondary" onclick="closeLicenseModal()">Cancel</button>
+            <button type="button" class="btn-primary" id="license-submit" onclick="submitLicenseKey()">Unlock</button>
+        </div>
+    </div>
+</div>
 
 <!-- Modal: Organization Tenant & Team Member Invite Manager (Tenant Owner Only) -->
 <div id="team-invite-modal" class="modal-backdrop" onclick="if(event.target===this) closeTeamInviteModal()">
