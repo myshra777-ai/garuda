@@ -11,5 +11,5 @@ package license
 // Add a new line to rotate keys; remove a line to stop accepting every key
 // signed with it.
 var trustedKeyLines = []string{
-	"2026-12:AbC…=", // the line keygen printed
+	"2026-12:ijFH+nlSDDqcuW4fQ1R/7VHQ60Usx5u65c96ol6zBBs=", // the line keygen printed
 }
