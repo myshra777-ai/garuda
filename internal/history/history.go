@@ -155,15 +155,15 @@ func ScanWindow(ctx context.Context, opts Options) (*WindowReport, error) {
 
 	args := []string{
 		"log",
-		fmt.Sprintf("-n%d", maxCommits),
+		"-n" + strconv.Itoa(maxCommits),
 		"--date=iso-strict",
 		"--name-only",
 		fmt.Sprintf("--format=%s%%H%s%%cI%s%%an%s%%ae%s%%s%s%%b%s", recSep, fieldSep, fieldSep, fieldSep, fieldSep, fieldSep, fieldSep),
 	}
 
-	since := strings.TrimSpace(opts.SinceCommit)
+	since, sinceValid := sanitizeHexSHA(opts.SinceCommit)
 	incremental := false
-	if since != "" && since != headSHA {
+	if sinceValid && since != headSHA {
 		// Verify SinceCommit is a valid commit in this repo before using range syntax.
 		if _, vErr := runGit(ctx, absRepo, "rev-parse", "--verify", since+"^{commit}"); vErr == nil {
 			args = append(args, since+"..HEAD")
@@ -567,4 +567,29 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("%s", msg)
 	}
 	return stdout.String(), nil
+}
+
+// sanitizeHexSHA validates that raw is a 4..40 character hexadecimal git commit SHA
+// and reconstructs it from a constant hex alphabet to prevent git option injection.
+func sanitizeHexSHA(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if len(s) < 4 || len(s) > 40 {
+		return "", false
+	}
+	const hexDigits = "0123456789abcdef"
+	buf := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9':
+			buf[i] = hexDigits[c-'0']
+		case c >= 'a' && c <= 'f':
+			buf[i] = hexDigits[10+(c-'a')]
+		case c >= 'A' && c <= 'F':
+			buf[i] = hexDigits[10+(c-'A')]
+		default:
+			return "", false
+		}
+	}
+	return string(buf), true
 }
