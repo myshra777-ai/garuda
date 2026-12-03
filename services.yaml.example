@@ -1,0 +1,55 @@
+# Garuda Service Catalog (.garuda/services.yaml or services.yaml)
+# Maps repository paths, packages, and entrypoints to logical services,
+# criticality tiers, and owners for reverse AST impact tracing & PR Change Briefs.
+version: "1"
+
+services:
+  - name: garuda-api
+    display_name: "Garuda API & Dashboard"
+    tier: critical
+    owners:
+      - "@platform-api"
+    paths:
+      - "cmd/garuda-api/**"
+      - "internal/api/**"
+    packages:
+      - "internal/api"
+    entrypoints:
+      - "main"
+      - "HandleDashboard"
+
+  - name: garuda-mcp
+    display_name: "Garuda MCP Server"
+    tier: critical
+    owners:
+      - "@agent-infra"
+    paths:
+      - "cmd/garuda-mcp/**"
+    packages:
+      - "cmd/garuda-mcp"
+    entrypoints:
+      - "main"
+
+  - name: garuda-cli
+    display_name: "Garuda CLI & Change-Control Gate"
+    tier: high
+    owners:
+      - "@core-engine"
+    paths:
+      - "cmd/garuda/**"
+      - "internal/impact/**"
+      - "internal/policy/**"
+    packages:
+      - "internal/impact"
+      - "internal/policy"
+
+  - name: garuda-talon
+    display_name: "Garuda Talon Harness"
+    tier: high
+    owners:
+      - "@agent-infra"
+    paths:
+      - "cmd/garuda-talon/**"
+      - "internal/talon/**"
+    packages:
+      - "internal/talon"

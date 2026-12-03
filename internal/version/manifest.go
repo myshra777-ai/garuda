@@ -20,13 +20,13 @@ const (
 	MCPProtocolVersion = "2025-06-18"
 
 	// MCPToolCount is the canonical count of registered tools in bin/garuda-mcp.
-	MCPToolCount = 54
+	MCPToolCount = 57
 
 	// MCPMutatingToolCount is the canonical count of mutating tools gated by GARUDA_MCP_READ_ONLY.
 	MCPMutatingToolCount = 13
 
 	// MCPReadOnlyToolCount is the canonical count of read-only inspection tools.
-	MCPReadOnlyToolCount = 41
+	MCPReadOnlyToolCount = 44
 
 	// DashboardSurfaceCount is the canonical count of working surfaces in /dashboard.
 	DashboardSurfaceCount = 10
@@ -35,7 +35,7 @@ const (
 	DashboardEndpointCount = 20
 
 	// MigrationCount is the canonical count of PostgreSQL migration files in migrations/*.sql.
-	MigrationCount = 96
+	MigrationCount = 97
 
 	// PolicyPredicateCount is the canonical count of graph-native YAML policy predicates.
 	PolicyPredicateCount = 9

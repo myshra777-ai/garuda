@@ -58,6 +58,9 @@ var toolArgWhitelist = map[string][]string{
 	"garuda.test_coverage":               {"tenant_id", "workspace", "symbol", "name", "package", "include_fixtures"},
 	"garuda.audit_export":                {"workspace", "format", "tenant_id"},
 	"garuda.preflight_bundle":            {"workspace", "target", "symbol", "name", "include_fixtures", "tenant_id"},
+	"garuda.change_history":              {"workspace", "repo_dir", "limit", "since_commit", "file", "line", "include_authors", "tenant_id"},
+	"garuda.onboarding_brief":            {"workspace", "agent_id", "tenant_id"},
+	"garuda.draft_adr":                   {"workspace", "number", "title", "context", "decision", "consequences", "rule_subject", "rule_modality", "rule_predicate", "rule_object", "severity", "tenant_id"},
 }
 
 func filterArgs(toolName string, args map[string]interface{}) map[string]interface{} {
