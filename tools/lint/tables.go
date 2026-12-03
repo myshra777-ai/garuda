@@ -41,5 +41,7 @@ var WorkspaceScopedTables = map[string]bool{
 	"workspace_documents":             true,
 	"workspace_members":               true,
 	"workspace_modules":               true,
+	"rule_violation_history":          true,
 	"workspace_doc_coverage":          true,
+	"workspace_history_cursors":       true,
 }

@@ -268,8 +268,24 @@ func AttributeFinding(ctx context.Context, repoDir, filePath string, line int, i
 	}
 	rel = strings.TrimPrefix(rel, "./")
 
-	lineSpec := fmt.Sprintf("%d,%d", line, line)
-	raw, err := runGit(ctx, absRepo, "blame", "--porcelain", "-L", lineSpec, "--", rel)
+	if line < 1 || line > 10000000 {
+		return nil, fmt.Errorf("line number %d out of range", line)
+	}
+	if rel == "" || strings.HasPrefix(rel, "-") || strings.Contains(rel, "..") || strings.ContainsAny(rel, "\x00\r\n") {
+		return nil, fmt.Errorf("invalid relative file path")
+	}
+	lineStr := strconv.Itoa(line)
+	lineSpec := lineStr + "," + lineStr
+	cmd := exec.CommandContext(ctx, "git", "blame", "--porcelain", "-L", lineSpec, "--", rel)
+	cmd.Dir = absRepo
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	raw := stdout.String()
+	if err != nil && stderr.Len() > 0 {
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("git blame %s:%d failed: %w", rel, line, err)
 	}
