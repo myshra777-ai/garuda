@@ -46,7 +46,7 @@ Rows are dated by the release they were recorded on. Only the open-source audit 
 | Open-source audit (v1.9.13, 30 Nov 2026, engine commits `ce24608bd5d9`, with Lightdash and Medusa re-indexed on `5632571fef05` and `58cf2711f790`) | 11 production codebases, 12.8M lines, 351,242 symbols and 938,926 links indexed in 11 min 32 s on an 8 GB i3 laptop; 486 team documents read, 31 rules extracted, 4 broken; 36 of 42 re-counted figures exact ([case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md)) |
 | Ground-Truth Compiler & AST Benchmark Suite | `24/24` strict benchmarks passed (`make benchmark-strict`, including `TestDoubleRunDeterminism` and `024-go-work` at `1.0` confidence) |
 | Reference MCP & Talon Active Verifier | `25/25` self-hosted dynamic checks & `63/63` multi-repo checks passed (`scripts/mcp_verify.py`) |
-| MCP Tools, Prompts & Resources | **54 tools** exposed + `garuda.architectural_contract` prompt + `garuda://workspace/contract` resources + first-call active contract injection |
+| MCP Tools, Prompts & Resources | **58 tools** exposed + `garuda.architectural_contract` prompt + `garuda://workspace/contract` resources + first-call active contract injection |
 | Garuda Talon Active Harness | Unit & integration suite passing (`internal/talon`, `internal/diff`, `internal/policy` net-new vs. baseline diff scoping) |
 | MCP clients tested | Cursor, Claude Desktop, Claude Code (`PostToolUse` hook), Codex CLI, and dependency-free reference verifier |
 | Go-only validation | 14 repositories (4,888 entities, 5,894 relationships, 55 cross-module bridges) |
@@ -266,7 +266,7 @@ These values describe the tested environment: local Linux x86_64 deployment, Pos
 
 ## MCP Server Verification
 
-The current MCP server exposes **54 tools** (plus MCP Prompts and Resources) and has been tested against four clients:
+The current MCP server exposes **58 tools** (plus MCP Prompts and Resources) and has been tested against four clients:
 
 | Client | Verification scope |
 |---|---|
@@ -291,7 +291,7 @@ The verifier checks:
 
 - Initialization and request identifiers.
 - MCP protocol version `2025-06-18`.
-- Tool discovery and 54-tool availability (including `garuda.talon_pre_edit` and `garuda.talon_verify_edit`), plus MCP `prompts/list`, `resources/list`, and automatic first-call Talon contract injection.
+- Tool discovery and 58-tool availability (including `garuda.talon_pre_edit` and `garuda.talon_verify_edit`), plus MCP `prompts/list`, `resources/list`, and automatic first-call Talon contract injection.
 - Entity lookup and graph relationships.
 - Subclass and implementer semantics.
 - Policy-proof failure behavior for unknown evaluations.
@@ -377,7 +377,7 @@ The extension is tested for editor-integrated diagnostics and exploration. Its u
 
 Garuda's current MCP and coordination surface includes:
 
-- 54 MCP tools + MCP Prompts & Resources + Garuda Talon active pre/post-edit enforcement.
+- 58 MCP tools + MCP Prompts & Resources + Garuda Talon active pre/post-edit enforcement.
 - Transactional handoff.
 - Checkpoint creation.
 - Resume and single-consumption behavior.

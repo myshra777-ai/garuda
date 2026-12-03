@@ -1,6 +1,6 @@
 # Garuda System Walkthrough
 
-**A complete visual and technical tour of Garuda's 10-surface Software Intelligence Instrument (`/dashboard` PWA), the `Garuda Talon` active AI execution harness, deterministic `BuildContext` provenance receipts, cross-platform `--matrix` gates, 54 active MCP tools, and IDE integrations.**
+**A complete visual and technical tour of Garuda's 10-surface Software Intelligence Instrument (`/dashboard` PWA), the `Garuda Talon` active AI execution harness, deterministic `BuildContext` provenance receipts, cross-platform `--matrix` gates, 58 active MCP tools, and IDE integrations.**
 
 ---
 
@@ -66,7 +66,7 @@ The operational nerve center for AI agent governance and build-context determini
 
 
 ### Surface 06 — Change Review Workbench & Interactive Policy Sandbox (`/dashboard#workbench` & `/dashboard#policies`)
-A 3-pane pre-merge simulator where engineers select a target symbol and policy bundle on the left, inspect impacted upstream callers and applicable predicates in the center, and generate a live `ALLOW` / `WARN` / `REVIEW` / `BLOCK` receipt on the right—paired with a live YAML Policy Sandbox for testing new rules across all 9 graph predicates.
+A 3-pane pre-merge simulator where engineers select a target symbol and policy bundle on the left, inspect impacted upstream callers and applicable predicates in the center, and generate a live `ALLOW` / `WARN` / `REVIEW` / `BLOCK` receipt on the right—paired with the **`05 · Service & Entrypoint Impact (PR Change Brief)`** card (`GET /api/v1/dashboard/pr-brief`) showing impacted services, tiers, `services.yaml`/`CODEOWNERS` owners, reverse call paths to entrypoints, and 1-click Markdown copy.
 
 
 ### Surface 07 & 08 — Forensic Contradictions Queue & RFC 6962 Cryptographic Audit Ledger (`/dashboard#contradictions` & `/dashboard#ledger`)
@@ -106,7 +106,7 @@ Example terminal output:
 
 ## 4. VS Code & Cursor IDE Extension (`vscode-extension/`)
 
-Alongside the 54-tool MCP server and `.cursor/rules/garuda-talon.mdc` harness, Garuda ships a VS Code / Cursor extension (`vscode-extension/`) that shows inline neighborhood graphs and live contradiction diagnostics next to your code. Its TypeScript source is in `vscode-extension/src/`.
+Alongside the 58-tool MCP server and `.cursor/rules/garuda-talon.mdc` harness, Garuda ships a VS Code / Cursor extension (`vscode-extension/`) that shows inline neighborhood graphs and live contradiction diagnostics next to your code. Its TypeScript source is in `vscode-extension/src/`.
 
 
 ### Surface 09 — Data & Logic Audit Workbench (`/dashboard?tab=audit`)
@@ -118,3 +118,7 @@ Alongside the 54-tool MCP server and `.cursor/rules/garuda-talon.mdc` harness, G
 Surface `09 — Data & Logic Audit` brings together:
 1. **Multi-Team Formula Disambiguation & 0.0–1.0 Weight Allocation**: Switch between **Ops Team (0.70 Weight)**, **Marketing Team (0.70 Weight)**, and **Management Team (0.70 Weight)** to compare competing `Loss Ratio` formulas, inspect caller counts and surface criticality tiers (`LOW`, `MEDIUM`, `HIGH_SEVERE`), and record human decisions (`✓ Take Human Call: Approve` or `🔒 Keep Frozen`).
 2. **Continuous Financial & Business Data Discrepancy Detector (48 Crore vs. 4.8 Crore)**: Displays side-by-side team figures (`48.00 Crore INR` vs `4.80 Crore INR` — `10.00x Mismatch`), the AST & SQL data-lineage root cause trace, and 1-click **`✓ Approve Canonical Crore Fix`**.
+
+### Workspace PDF Reports & Upgrade Pages (`Garuda Teams` / `Garuda Harness`)
+- Click **Download report** in the dashboard (or `GET /api/v1/dashboard/report.pdf`) to export a self-contained PDF workspace audit report covering size, languages, top risk hubs, extracted document rules, and unread documents.
+- Use the sidebar **Upgrade** section (**Garuda Teams**, **Garuda Harness**, **Compare plans**) to review edition capabilities and enter offline Ed25519 access keys (`docs/ACCESS_KEYS.md`).

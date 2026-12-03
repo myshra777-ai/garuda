@@ -155,7 +155,7 @@ roadmap:
 
     P10:
       name: "Connect Anywhere"
-      status: "active"
+      status: "complete"
       focus:
         - "MCP over HTTP: add Garuda to an AI client by URL (garuda-mcp --http)"
         - "Bearer-token access, local-only by default"
@@ -186,6 +186,17 @@ roadmap:
         - "Draft ADRs (markdown and YAML) proposed for human approval, never applied automatically"
       exit_gate:
         - "A new agent session starts with an accurate brief of the repository"
+
+    P13:
+      name: "PR Change Brief & Service Ownership"
+      status: "complete"
+      focus:
+        - "services.yaml service catalog with CODEOWNERS fallback"
+        - "Cycle-safe reverse AST tracer to HTTP, CLI, and service entrypoints"
+        - "PR Change Brief across CLI (garuda pr-brief), MCP (garuda.pr_brief), Dashboard (view-review), and GitHub Actions"
+        - "Idempotent PR comment upsert with optional branded garuda[bot] GitHub App token"
+      exit_gate:
+        - "Every PR shows impacted services, reverse call paths to entrypoints, and owners to notify"
 
   deferred:
     - "Unlimited repositories"

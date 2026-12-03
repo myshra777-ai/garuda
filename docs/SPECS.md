@@ -792,8 +792,8 @@ Garuda adds four PostgreSQL tables supporting human-in-the-loop business logic a
 3. **`financial_audit_reconciliations`**: Records cross-team metric discrepancies (`metric_name`, `team_a_value_raw`, `team_b_value_raw`, `variance_ratio`, `discrepancy_type`, `root_cause_ast_trace`, `audit_status`, `reconciled_by`, `reconciled_at`).
 4. **`synthesized_rulebooks`**: Persists auto-synthesized and human-approved Base Rulebooks (`version_tag`, `status`, `markdown_content`, `rules_json`, `approved_by`, `approved_at`, `merkle_hash`).
 
-### 27.2 Extended 54-Tool MCP Surface (`cmd/garuda-mcp`)
-`bin/garuda-mcp` exposes 54 deterministic tools over stdio JSON-RPC 2.0 (`protocolVersion: "2025-06-18"`), adding 12 tools in `v1.9.9`: `garuda.disambiguate_logic`, `garuda.decide_logic_variant`, `garuda.audit_financial_discrepancy`, `garuda.reconcile_financial_audit`, `garuda.synthesize_rulebook`, `garuda.approve_base_rulebook`, `garuda.criticality_tiers`, `garuda.docs_graph`, `garuda.docs_ingest`, `garuda.doctor_diagnose`, `garuda.build_matrix_check`, and `garuda.hygiene_report`. Every tool is registered in `toolArgWhitelist` and verified by `TestToolArgWhitelistCoversAllTools` and `scripts/mcp_verify.py` (`63/63` checks).
+### 27.2 Extended 58-Tool MCP Surface (`cmd/garuda-mcp`)
+`bin/garuda-mcp` exposes 58 deterministic tools over stdio JSON-RPC 2.0 (`protocolVersion: "2025-06-18"`), adding 12 tools in `v1.9.9`: `garuda.disambiguate_logic`, `garuda.decide_logic_variant`, `garuda.audit_financial_discrepancy`, `garuda.reconcile_financial_audit`, `garuda.synthesize_rulebook`, `garuda.approve_base_rulebook`, `garuda.criticality_tiers`, `garuda.docs_graph`, `garuda.docs_ingest`, `garuda.doctor_diagnose`, `garuda.build_matrix_check`, and `garuda.hygiene_report`. Every tool is registered in `toolArgWhitelist` and verified by `TestToolArgWhitelistCoversAllTools` and `scripts/mcp_verify.py` (`63/63` checks).
 
 ## 28. Evidence coverage, impacted entities and embedded migrations (v1.9.12 to v1.9.13)
 
@@ -890,3 +890,17 @@ Garuda's local engine remains free and open source under Apache 2.0. Paid/early-
 ### 32.2 Phase P12 — Onboarding Briefs & Human-Approved Draft ADRs (`internal/briefing/`, `cmd/garuda/adr_cmd.go`, `cmd/garuda-mcp/tools_p11_p12.go`)
 - **AI agent first-connect onboarding brief (`garuda.onboarding_brief`, `garuda brief --onboarding`)**: Returns a compact structured + Markdown brief covering workspace scale, top components, highest-centrality risky code (`CRITICAL`/`HIGH`/`MEDIUM`), active rules, recent decisions, and the mandatory pre-edit/post-edit workflow checklist.
 - **Human-approved draft ADRs (`garuda.draft_adr`, `garuda adr draft`)**: Proposes a MADR-compatible Markdown ADR (`docs/adr/NNNN-<slug>.md`) and a companion declarative Garuda YAML policy (`policies/adr-NNNN-<slug>.yaml`) with `status: "PROPOSED_AWAITING_HUMAN_APPROVAL"` and `applied_automatically: false`. Drafts are **never** written to disk or activated automatically—a human maintainer must review, approve, and ingest them explicitly.
+
+
+## 29. PR Change Brief, Service Catalog & Reverse AST Entrypoint Tracer (`P0.1`–`P0.4`)
+
+- **Service & Ownership Catalog (`internal/impact/services.go`, `services.yaml`)**: Auto-discovers `services.yaml` or `.garuda/services.yaml` (mapping `id`, `name`, `tier`, `owners`, `paths`, and `entrypoints`) and falls back to `.github/CODEOWNERS` and package boundaries when unmapped.
+- **Reverse AST Service Tracer (`internal/impact/service_trace.go`)**: Performs cycle-safe multi-hop reverse BFS from modified symbols up to HTTP routes, gRPC/CLI handlers, `main` entrypoints, and declared `services.yaml` entrypoints with `IncludeInferred` support.
+- **Unified Surfaces**: Exposed identically via CLI (`garuda pr-brief`, `garuda check --pr-brief <path|->`), MCP (`garuda.pr_brief`, 58th tool), Dashboard API (`GET /api/v1/dashboard/pr-brief` rendered in `view-review`), and GitHub Actions (`action.yml` `services` / `post-pr-comment` inputs and idempotent `<!-- garuda-pr-brief -->` upsert with optional branded `garuda[bot]` GitHub App token).
+
+## 30. MCP over HTTP + OAuth 2.1, Change History (`P11`), Reports & Briefs (`P12`) & Offline Access Keys
+
+- **MCP over Streamable HTTP (`cmd/garuda-mcp/http_transport.go`, `oauth.go`)**: Serves all 58 tools over streamable HTTP (`2025-06-18`) with OAuth 2.1 (PKCE S256, dynamic client registration, refresh tokens), HMAC-signed workspace keys (`garuda-mcp keys create`), tenant/workspace pinning, and nested-symlink path confinement.
+- **Change History (`internal/history/`, `migrations/105_change_history_and_rule_trends.sql`)**: Bounded incremental git history window, `git blame` finding attribution with strict hex SHA & relative path sanitization, written-rule violation trends, and commit-message decisions (author details omitted by default).
+- **Reports & Briefs (`internal/briefing/`, `internal/report/`, `internal/knowledge/pdftext.go`)**: First-connect agent onboarding briefs (`garuda.onboarding_brief`, `GET /api/v1/dashboard/onboarding-brief`), human-approved draft ADRs + YAML policies (`garuda.draft_adr`), stdlib PDF text extraction, and workspace PDF report export (`GET /api/v1/dashboard/report.pdf`).
+- **Offline Ed25519 Access Keys (`internal/license/`, `docs/ACCESS_KEYS.md`)**: Verifies `glk1.` keys locally against embedded Ed25519 public keys with zero network calls (`garuda license status|activate|remove`, `/api/v1/dashboard/license`).
