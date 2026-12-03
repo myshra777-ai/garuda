@@ -135,6 +135,7 @@ func TestAll54RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 		{"garuda.change_history", map[string]interface{}{"workspace": "default", "limit": float64(5)}, "status", map[string]interface{}{"workspace": "default", "repo_dir": "/etc"}, "rejected_field"},
 		{"garuda.onboarding_brief", map[string]interface{}{"workspace": "default"}, "markdown", map[string]interface{}{"tenant_id": "bad-uuid"}, "error"},
 		{"garuda.draft_adr", map[string]interface{}{"workspace": "default", "title": "Isolate Payment Store"}, "policy_yaml", map[string]interface{}{"workspace": "default"}, "error"},
+		{"garuda.pr_brief", map[string]interface{}{"workspace": "default", "symbol": "Engine"}, "markdown", map[string]interface{}{"workspace": "default", "repo_dir": "/etc"}, "rejected_field"},
 	}
 
 	srv := &MCPServer{clientName: "behavioral-test-suite"}

@@ -193,6 +193,7 @@ func (s *Server) RegisterRoutes(r *mux.Router) {
 	sess.HandleFunc("/api/v1/dashboard/checks/latest", s.HandleDashboardLatestCheck).Methods(http.MethodGet)
 	sess.HandleFunc("/api/v1/dashboard/report.pdf", s.HandleDashboardReportPDF).Methods(http.MethodGet)
 	sess.HandleFunc("/api/v1/dashboard/onboarding-brief", s.HandleDashboardOnboardingBrief).Methods(http.MethodGet)
+	sess.HandleFunc("/api/v1/dashboard/pr-brief", s.HandleDashboardPRBrief).Methods(http.MethodGet)
 	sess.HandleFunc("/api/v1/dashboard/license", s.HandleDashboardLicense).Methods(http.MethodGet, http.MethodPost, http.MethodDelete)
 	sess.HandleFunc("/api/v1/dashboard/docs-graph", s.HandleDashboardDocsGraph).Methods(http.MethodGet)
 	sess.HandleFunc("/api/v1/dashboard/docs-ingest", s.HandleDashboardDocsIngest).Methods(http.MethodPost)

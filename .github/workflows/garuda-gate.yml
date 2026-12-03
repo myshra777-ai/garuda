@@ -99,10 +99,20 @@ jobs:
             echo "exit_code=$CHECK_EXIT" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Mint Branded garuda[bot] GitHub App Token (Optional)
+        id: garuda_app_token
+        if: github.event_name == 'pull_request' && hashFiles('garuda-pr-report.md') != '' && secrets.GARUDA_APP_ID != '' && secrets.GARUDA_APP_PRIVATE_KEY != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.GARUDA_APP_ID }}
+          private-key: ${{ secrets.GARUDA_APP_PRIVATE_KEY }}
+
       - name: Post or Update Garuda PR Change Brief Comment
         if: github.event_name == 'pull_request' && hashFiles('garuda-pr-report.md') != ''
         uses: actions/github-script@v9
         with:
+          github-token: ${{ steps.garuda_app_token.outputs.token || github.token }}
           script: |
             const fs = require('fs');
             const marker = '<!-- garuda-pr-brief -->';

@@ -3528,6 +3528,72 @@ function renderLatestCheck() {
     el.innerHTML = html;
 }
 
+
+var latestReviewPRBriefMarkdown = "";
+
+async function loadChangeReviewPRBrief(symbolName) {
+    var bodyEl = document.getElementById("rev-pr-brief-body");
+    var ownersEl = document.getElementById("rev-pr-brief-owners");
+    if (!bodyEl) return;
+    bodyEl.innerHTML = '<div class="row-meta">Tracing reverse AST call paths to service entrypoints…</div>';
+    try {
+        var qs = "workspace=" + encodeURIComponent(WORKSPACE);
+        if (symbolName && symbolName !== WORKSPACE && symbolName !== "default") {
+            qs += "&symbol=" + encodeURIComponent(symbolName);
+        }
+        var res = await fetch("/api/v1/dashboard/pr-brief?" + qs, { headers: { "Accept": "application/json" } });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var data = await res.json();
+        latestReviewPRBriefMarkdown = (data && data.markdown) || "";
+        var brief = (data && data.brief) || {};
+        var svcs = brief.impacted_services || [];
+        var eps = brief.reached_entrypoints || [];
+        var owners = brief.impacted_owners || [];
+        if (ownersEl) {
+            ownersEl.textContent = owners.length > 0 ? ("Owners: " + owners.join(", ")) : "Owners: None mapped";
+        }
+        if (svcs.length === 0 && eps.length === 0) {
+            bodyEl.innerHTML = '<div class="row-meta">No downstream service entrypoints traced for <code>' + escapeHTML(data.target || symbolName || WORKSPACE) + '</code>.</div>';
+            return;
+        }
+        var html = '<div style="overflow-x:auto;"><table class="audit-table"><thead><tr><th>Service</th><th>Tier</th><th>Owners</th><th>Hop</th><th>Entrypoints</th><th>Affected</th></tr></thead><tbody>';
+        svcs.forEach(function(svc) {
+            var ow = (svc.owners && svc.owners.length) ? svc.owners.join(", ") : "unmapped";
+            html += '<tr><td><strong>' + escapeHTML(svc.service_name || svc.service_id) + '</strong></td>' +
+                '<td><span class="badge-pill ' + (svc.tier === "critical" ? "critical" : (svc.tier === "high" ? "warning" : "neutral")) + '">' + escapeHTML(svc.tier || "unclassified") + '</span></td>' +
+                '<td class="mono">' + escapeHTML(ow) + '</td>' +
+                '<td class="mono">' + escapeHTML(String(svc.shallowest_depth || 1)) + '</td>' +
+                '<td class="mono">' + escapeHTML(String(svc.entrypoint_count || 0)) + '</td>' +
+                '<td class="mono">' + escapeHTML(String(svc.affected_count || 0)) + '</td></tr>';
+        });
+        html += '</tbody></table></div>';
+        if (eps.length > 0) {
+            html += '<div style="margin-top:12px;"><div class="detail-section-title">Reverse Call Paths to Reached Entrypoints (' + eps.length + ')</div>';
+            eps.slice(0, 8).forEach(function(ep) {
+                var chain = (ep.call_chain && ep.call_chain.length) ? ep.call_chain.join(" → ") : ep.name;
+                html += '<div class="list-row"><div class="row-main"><div class="row-title"><span class="badge-pill info">' + escapeHTML(ep.service_name || ep.service_id) + '</span> <code>' + escapeHTML(ep.name) + '</code> <span class="row-meta">(' + escapeHTML(ep.file || "") + ')</span></div>' +
+                    '<div class="row-meta mono" style="margin-top:3px;">' + escapeHTML(chain) + '</div></div></div>';
+            });
+            html += '</div>';
+        }
+        bodyEl.innerHTML = html;
+    } catch (err) {
+        bodyEl.innerHTML = '<div class="row-meta">PR brief trace unavailable (' + escapeHTML(err.message || "error") + ').</div>';
+    }
+}
+
+function copyReviewPRBriefMarkdown() {
+    if (!latestReviewPRBriefMarkdown) {
+        showToast("No PR Change Brief loaded yet");
+        return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(latestReviewPRBriefMarkdown).then(function() {
+            showToast("Copied Markdown PR Change Brief to clipboard");
+        });
+    }
+}
+
 function renderChangeReviewWorkbench() {
     var picker = document.getElementById("review-target-picker");
     var evalListEl = document.getElementById("review-evaluations-list");
@@ -3643,6 +3709,7 @@ function selectReviewTarget(val) {
     }
 
     setText("rev-ctx-target", targetName);
+    loadChangeReviewPRBrief(targetName);
     setText("rev-ctx-pkg", pkgName);
     setText("rev-ctx-file", shortenPath(filePath));
     setText("rev-blast-summary", callersCount + " upstream callers · " + currentOutgoingNodes.length + " downstream deps");
