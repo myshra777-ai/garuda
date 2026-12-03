@@ -1490,6 +1490,57 @@ var allTools = []map[string]interface{}{
 		},
 	},
 	{
+		"name":        "garuda.change_history",
+		"description": "Phase P11 Change History: scan a bounded incremental git history window, attribute a file:line finding via git blame, compute written-rule violation trends, and extract decisions from commits and docs. Author identity is omitted by default.",
+		"inputSchema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"workspace":       map[string]interface{}{"type": "string", "description": "Workspace name"},
+				"repo_dir":        map[string]interface{}{"type": "string", "description": "Repository directory inside allowed MCP roots"},
+				"limit":           map[string]interface{}{"type": "integer", "description": "Maximum commits in bounded history window (default 200)"},
+				"since_commit":    map[string]interface{}{"type": "string", "description": "Optional incremental cursor commit SHA"},
+				"file":            map[string]interface{}{"type": "string", "description": "Optional file path for git blame finding attribution"},
+				"line":            map[string]interface{}{"type": "integer", "description": "Optional 1-based line number for git blame finding attribution"},
+				"include_authors": map[string]interface{}{"type": "boolean", "description": "Include commit author name/email (default false)"},
+				"tenant_id":       map[string]interface{}{"type": "string", "description": "Optional tenant UUID"},
+			},
+		},
+	},
+	{
+		"name":        "garuda.onboarding_brief",
+		"description": "Phase P12 Onboarding Brief: return a concise first-connect orientation brief for AI coding agents covering key components, risky code, active rules, and recent architectural decisions.",
+		"inputSchema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"workspace": map[string]interface{}{"type": "string", "description": "Workspace name"},
+				"agent_id":  map[string]interface{}{"type": "string", "description": "Optional agent identifier"},
+				"tenant_id": map[string]interface{}{"type": "string", "description": "Optional tenant UUID"},
+			},
+		},
+	},
+	{
+		"name":        "garuda.draft_adr",
+		"description": "Phase P12 Draft ADR: propose a MADR-compatible Markdown ADR and companion declarative YAML policy for human approval. Never applies or writes files automatically.",
+		"inputSchema": map[string]interface{}{
+			"type":     "object",
+			"required": []string{"title"},
+			"properties": map[string]interface{}{
+				"workspace":      map[string]interface{}{"type": "string", "description": "Workspace name"},
+				"number":         map[string]interface{}{"type": "integer", "description": "ADR sequence number (e.g. 4 for ADR-0004)"},
+				"title":          map[string]interface{}{"type": "string", "description": "Short ADR title"},
+				"context":        map[string]interface{}{"type": "string", "description": "Problem context motivating the decision"},
+				"decision":       map[string]interface{}{"type": "string", "description": "Architectural decision statement"},
+				"consequences":   map[string]interface{}{"type": "string", "description": "Expected trade-offs and consequences"},
+				"rule_subject":   map[string]interface{}{"type": "string", "description": "Rule subject package or symbol"},
+				"rule_modality":  map[string]interface{}{"type": "string", "description": "MUST or MUST_NOT"},
+				"rule_predicate": map[string]interface{}{"type": "string", "description": "CALLS or IMPORTS"},
+				"rule_object":    map[string]interface{}{"type": "string", "description": "Rule target package or symbol"},
+				"severity":       map[string]interface{}{"type": "string", "description": "BLOCK, REVIEW, or WARN"},
+				"tenant_id":      map[string]interface{}{"type": "string", "description": "Optional tenant UUID"},
+			},
+		},
+	},
+	{
 		"name":        "garuda.preflight_bundle",
 		"description": "Single-call token-saving pre-edit bundle combining snapshot freshness, talon_pre_edit briefing, test coverage, and declared ownership for a symbol or file.",
 		"inputSchema": map[string]interface{}{
@@ -1768,6 +1819,12 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 		result, err = s.handleAuditExport(args)
 	case "garuda.preflight_bundle":
 		result, err = s.handlePreflightBundle(args)
+	case "garuda.change_history":
+		result, err = s.handleChangeHistory(args)
+	case "garuda.onboarding_brief":
+		result, err = s.handleOnboardingBrief(args)
+	case "garuda.draft_adr":
+		result, err = s.handleDraftADR(args)
 	default:
 		return s.errorResponse(req.ID, -32601, "Tool not found: "+toolName)
 	}

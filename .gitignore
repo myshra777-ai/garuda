@@ -127,3 +127,7 @@ docs/generated/
 /plugin.json
 .cursor/mcp.json
 scripts/eval_harness/*.json
+
+# Local testing & bug-hunting reports
+paired_codex_*
+evidence/benchmarks/paired_codex_*
