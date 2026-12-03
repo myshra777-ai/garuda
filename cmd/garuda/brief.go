@@ -10,19 +10,26 @@ import (
 	"os"
 	"strings"
 
+	"github.com/myshra777-ai/garuda/internal/briefing"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/spf13/cobra"
 )
 
-var briefJSONFlag bool
+var (
+	briefJSONFlag       bool
+	briefOnboardingFlag bool
+	briefRepoFlag       string
+)
 
 func init() {
 	briefCmd.Flags().BoolVarP(&briefJSONFlag, "json", "j", false, "Output briefing in structured JSON format")
+	briefCmd.Flags().BoolVar(&briefOnboardingFlag, "onboarding", false, "Render a P12 AI agent first-connect onboarding brief (components, blast radius, impacted services/owners, rules, decisions)")
+	briefCmd.Flags().StringVar(&briefRepoFlag, "repo", ".", "Repository path used to load CODEOWNERS and git-history decisions")
 }
 
 var briefCmd = &cobra.Command{
 	Use:   "brief",
-	Short: "Session-start briefing: workspace state, trust anchor, scale, hubs, policies, attention, and what changed",
+	Short: "Session-start briefing: workspace state, trust anchor, scale, hubs, impact, owners, policies, and what changed",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
 
@@ -42,14 +49,26 @@ var briefCmd = &cobra.Command{
 		}
 		workspaceName = resolvedName
 
-		// The CLI brief is a single-shot call: no per-agent watermark
-		// is kept, so the diff section always reports "no prior
-		// briefing". The MCP tool is where the per-agent watermark
-		// matters; the CLI is for a one-time operator view.
 		agentID := "cli-operator"
 		sessionID := "cli-brief"
 
-		briefing, err := st.GetBriefing(ctx, tenantID, workspaceID, workspaceName, agentID, sessionID)
+		if briefOnboardingFlag {
+			ob, err := briefing.LoadWorkspaceOnboardingBrief(
+				ctx, st, tenantID, workspaceID, workspaceName, agentID, true, briefRepoFlag,
+			)
+			if err != nil {
+				return fmt.Errorf("build onboarding brief: %w", err)
+			}
+			if briefJSONFlag {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(ob)
+			}
+			fmt.Print(ob.Markdown)
+			return nil
+		}
+
+		briefingDTO, err := st.GetBriefing(ctx, tenantID, workspaceID, workspaceName, agentID, sessionID)
 		if err != nil {
 			return fmt.Errorf("build briefing: %w", err)
 		}
@@ -57,19 +76,19 @@ var briefCmd = &cobra.Command{
 		if briefJSONFlag {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
-			return enc.Encode(briefing)
+			return enc.Encode(briefingDTO)
 		}
 
-		fmt.Printf("\n🌐 GARUDA BRIEFING: %s\n", briefing.Workspace)
+		fmt.Printf("\n🌐 GARUDA BRIEFING: %s\n", briefingDTO.Workspace)
 		fmt.Println(strings.Repeat("━", 65))
-		fmt.Printf("Session:  %s\n", briefing.SessionID)
-		fmt.Printf("Agent:    %s\n\n", briefing.AgentID)
+		fmt.Printf("Session:  %s\n", briefingDTO.SessionID)
+		fmt.Printf("Agent:    %s\n\n", briefingDTO.AgentID)
 
 		fmt.Println("🔒 Trust")
-		fmt.Printf("   • Status:      %s\n", briefing.Trust.Status)
-		fmt.Printf("   • Block:       #%d\n", briefing.Trust.BlockHeight)
-		if briefing.Trust.MerkleRoot != "" {
-			root := briefing.Trust.MerkleRoot
+		fmt.Printf("   • Status:      %s\n", briefingDTO.Trust.Status)
+		fmt.Printf("   • Block:       #%d\n", briefingDTO.Trust.BlockHeight)
+		if briefingDTO.Trust.MerkleRoot != "" {
+			root := briefingDTO.Trust.MerkleRoot
 			if len(root) > 16 {
 				root = root[:16] + "..."
 			}
@@ -77,14 +96,14 @@ var briefCmd = &cobra.Command{
 		}
 
 		fmt.Println("\n📊 Scale")
-		fmt.Printf("   • Repositories:        %d\n", briefing.Scale.Repositories)
-		fmt.Printf("   • Entities:            %d\n", briefing.Scale.Entities)
-		fmt.Printf("   • Claims:              %d\n", briefing.Scale.Claims)
-		fmt.Printf("   • Cross-repo bridges:  %d\n", briefing.Scale.CrossRepoBridges)
+		fmt.Printf("   • Repositories:        %d\n", briefingDTO.Scale.Repositories)
+		fmt.Printf("   • Entities:            %d\n", briefingDTO.Scale.Entities)
+		fmt.Printf("   • Claims:              %d\n", briefingDTO.Scale.Claims)
+		fmt.Printf("   • Cross-repo bridges:  %d\n", briefingDTO.Scale.CrossRepoBridges)
 
-		if len(briefing.Hubs) > 0 {
+		if len(briefingDTO.Hubs) > 0 {
 			fmt.Println("\n🏛️  Architectural hubs")
-			for _, h := range briefing.Hubs {
+			for _, h := range briefingDTO.Hubs {
 				shortPkg := h.Package
 				if parts := strings.Split(h.Package, "/"); len(parts) > 0 {
 					shortPkg = parts[len(parts)-1]
@@ -94,22 +113,22 @@ var briefCmd = &cobra.Command{
 		}
 
 		fmt.Println("\n🛡️  Policies")
-		fmt.Printf("   • Active: %d\n", briefing.Policies.ActiveCount)
-		for _, t := range briefing.Policies.Titles {
+		fmt.Printf("   • Active: %d\n", briefingDTO.Policies.ActiveCount)
+		for _, t := range briefingDTO.Policies.Titles {
 			fmt.Printf("     - %s\n", t)
 		}
 
 		fmt.Println("\n⚠️  Attention")
-		fmt.Printf("   • Open contradictions:   %d\n", briefing.Attention.OpenContradictions)
-		fmt.Printf("   • Undocumented entities: %d\n", briefing.Attention.UndocumentedExportedEntities)
-		fmt.Printf("   • Drift findings:        %d\n", briefing.Attention.DriftFindings)
+		fmt.Printf("   • Open contradictions:   %d\n", briefingDTO.Attention.OpenContradictions)
+		fmt.Printf("   • Undocumented entities: %d\n", briefingDTO.Attention.UndocumentedExportedEntities)
+		fmt.Printf("   • Drift findings:        %d\n", briefingDTO.Attention.DriftFindings)
 
 		fmt.Println("\n🆕 New since last briefing")
-		if !briefing.NewSince.HasPriorBriefing {
+		if !briefingDTO.NewSince.HasPriorBriefing {
 			fmt.Println("   • No prior briefing on record.")
 		} else {
-			fmt.Printf("   • Claims added:        %d\n", briefing.NewSince.ClaimsAdded)
-			fmt.Printf("   • Verifications since: %d\n", briefing.NewSince.VerificationsSince)
+			fmt.Printf("   • Claims added:        %d\n", briefingDTO.NewSince.ClaimsAdded)
+			fmt.Printf("   • Verifications since: %d\n", briefingDTO.NewSince.VerificationsSince)
 		}
 		fmt.Println(strings.Repeat("━", 65))
 		return nil

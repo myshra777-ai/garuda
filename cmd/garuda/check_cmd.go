@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
+	"github.com/myshra777-ai/garuda/internal/briefing"
 	"github.com/myshra777-ai/garuda/internal/diff"
 	"github.com/myshra777-ai/garuda/internal/impact"
 	"github.com/myshra777-ai/garuda/internal/knowledge"
@@ -44,6 +45,8 @@ var (
 	checkMatrixFlag        bool
 	checkWorktreeDirtyFlag bool
 	checkDirtyTreeHashFlag string
+	checkServicesFlag      string
+	checkPRBriefFlag       string
 )
 
 // ChangeControlDecision represents the unified governance decision across
@@ -83,9 +86,12 @@ type ChangeControlDecision struct {
 	CoverageGate  *talon.CoverageGate `json:"coverage_gate,omitempty"`
 	// ImpactedEntities lists what the change can affect, most severe first,
 	// with repository-relative file paths (capped; see the truncated flag).
-	ImpactedEntities          []impact.ImpactedSummary `json:"impacted_entities,omitempty"`
-	ImpactedEntitiesTruncated bool                     `json:"impacted_entities_truncated,omitempty"`
-	DurationMs                int64                    `json:"duration_ms"`
+	ImpactedEntities          []impact.ImpactedSummary    `json:"impacted_entities,omitempty"`
+	ImpactedEntitiesTruncated bool                        `json:"impacted_entities_truncated,omitempty"`
+	ImpactedServices          []impact.ServiceImpact      `json:"impacted_services,omitempty"`
+	ReachedEntrypoints        []impact.ImpactedEntrypoint `json:"reached_entrypoints,omitempty"`
+	ImpactedOwners            []string                    `json:"impacted_owners,omitempty"`
+	DurationMs                int64                       `json:"duration_ms"`
 }
 
 var checkCmd = &cobra.Command{
@@ -463,6 +469,28 @@ var checkCmd = &cobra.Command{
 			decision.ImpactedEntities = nil
 		}
 
+		// Reverse AST entrypoint & service-impact trace (P0.1: services.yaml + CODEOWNERS)
+		if idxErr == nil && idx != nil && len(blastResults) > 0 {
+			traceTargetIDs := make([]string, 0, len(blastResults))
+			for _, br := range blastResults {
+				if br != nil && br.TargetEntityID != "" {
+					traceTargetIDs = append(traceTargetIDs, br.TargetEntityID)
+				}
+			}
+			if len(traceTargetIDs) > 0 {
+				svcCatalog, catErr := impact.LoadServiceCatalog(absDir, checkServicesFlag)
+				if catErr != nil {
+					fmt.Fprintf(os.Stderr, "warning: could not load services catalog: %v\n", catErr)
+					svcCatalog = &impact.ServiceCatalog{}
+				}
+				co := briefing.LoadCodeowners(absDir)
+				traceRes := impact.TraceServiceImpact(idx, traceTargetIDs, svcCatalog, co.Match, absDir, impact.DefaultServiceTraceConfig())
+				decision.ImpactedServices = traceRes.Services
+				decision.ReachedEntrypoints = traceRes.Entrypoints
+				decision.ImpactedOwners = traceRes.ImpactedOwners
+			}
+		}
+
 		if covIn != nil {
 			covIn.GraphAvailable = diffRes != nil && (idxErr == nil || len(diffRes.TouchedEntities) == 0)
 			covIn.ImpactedEntities = affectedCount
@@ -522,6 +550,17 @@ var checkCmd = &cobra.Command{
 			}
 			fmt.Printf("  Affected:    %d entities (CRITICAL=%d, HIGH=%d)\n",
 				decision.AffectedEntities, sevMap["CRITICAL"], sevMap["HIGH"])
+			if len(decision.ImpactedServices) > 0 {
+				svcNames := make([]string, 0, len(decision.ImpactedServices))
+				for _, svc := range decision.ImpactedServices {
+					svcNames = append(svcNames, fmt.Sprintf("%s [%s]", svc.ServiceName, svc.Tier))
+				}
+				fmt.Printf("  Services:    %d impacted (%s) · %d entrypoint(s)\n",
+					len(decision.ImpactedServices), strings.Join(svcNames, ", "), len(decision.ReachedEntrypoints))
+			}
+			if len(decision.ImpactedOwners) > 0 {
+				fmt.Printf("  Owners:      %s\n", strings.Join(decision.ImpactedOwners, ", "))
+			}
 			for i, line := range decision.EvidenceCoverage.SummaryLines() {
 				if i == 0 {
 					fmt.Printf("  Coverage:    %s\n", line)
@@ -618,6 +657,8 @@ func init() {
 	checkCmd.Flags().StringVar(&checkNotifySlackFlag, "notify-slack", "", "Slack incoming webhook URL for violation alerts (or set GARUDA_SLACK_WEBHOOK)")
 	checkCmd.Flags().StringVar(&checkNotifyTeamsFlag, "notify-teams", "", "Microsoft Teams webhook URL for violation alerts (or set GARUDA_TEAMS_WEBHOOK)")
 	checkCmd.Flags().StringVar(&checkPRCommentFlag, "pr-comment", "", "Write GitHub PR Markdown review report to file")
+	checkCmd.Flags().StringVar(&checkPRBriefFlag, "pr-brief", "", "Write PR Change Brief Markdown (impacted services, entrypoints, owners) to file or - for stdout")
+	checkCmd.Flags().StringVar(&checkServicesFlag, "services", "", "Path to services.yaml (auto-detects .garuda/services.yaml or services.yaml)")
 	checkCmd.Flags().StringVar(&checkSARIFFlag, "sarif", "", "Write GitHub Code Scanning SARIF v2.1.0 report to file")
 	rootCmd.AddCommand(checkCmd)
 }

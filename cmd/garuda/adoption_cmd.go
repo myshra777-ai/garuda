@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/myshra777-ai/garuda/internal/analyzer"
+	"github.com/myshra777-ai/garuda/internal/impact"
 	"github.com/spf13/cobra"
 )
 
@@ -1179,6 +1180,16 @@ var (
 )
 
 func emitCheckIntegrations(decision ChangeControlDecision) {
+	if checkPRBriefFlag != "" {
+		md := buildPRCommentMarkdown(decision)
+		if checkPRBriefFlag == "-" {
+			fmt.Print(md)
+		} else if err := os.WriteFile(checkPRBriefFlag, []byte(md), 0644); err == nil {
+			if !checkJSONFlag {
+				fmt.Printf("  📄 Wrote Garuda PR Change Brief: %s\n", checkPRBriefFlag)
+			}
+		}
+	}
 	if checkPRCommentFlag != "" {
 		md := buildPRCommentMarkdown(decision)
 		if err := os.WriteFile(checkPRCommentFlag, []byte(md), 0644); err == nil {
@@ -1222,43 +1233,42 @@ func emitCheckIntegrations(decision ChangeControlDecision) {
 }
 
 func buildPRCommentMarkdown(d ChangeControlDecision) string {
-	badge := "✅ **ALLOW**"
-	if d.GovernanceOutcome == "BLOCK" {
-		badge = "🚫 **BLOCK (Critical Violation)**"
-	} else if d.GovernanceOutcome == "REVIEW" || d.GovernanceOutcome == "WARN" {
-		badge = "⚠️ **" + d.GovernanceOutcome + "**"
+	var covVerdict string
+	var covGaps []string
+	if d.EvidenceCoverage != nil {
+		covVerdict = string(d.EvidenceCoverage.Verdict)
+		covGaps = d.EvidenceCoverage.Gaps
 	}
-	merkleStr := "Genesis"
-	if d.MerkleBlockHeight != nil {
-		merkleStr = fmt.Sprintf("RFC 6962 Block `#%d`", *d.MerkleBlockHeight)
+	diffScope := d.TargetSymbol
+	if d.DiffMode != "" {
+		diffScope = d.DiffMode
 	}
-	var b strings.Builder
-	b.WriteString("## 🦅 Garuda Architectural & Financial Governance Gate\n\n")
-	b.WriteString("| Metric | Value |\n|---|---|\n")
-	b.WriteString(fmt.Sprintf("| **Governance Outcome** | %s |\n", badge))
-	b.WriteString(fmt.Sprintf("| **Workspace / Target** | `%s` (`%s`) |\n", d.Workspace, d.TargetSymbol))
-	b.WriteString(fmt.Sprintf("| **Blast Radius** | `%d` affected entities (`CRITICAL=%d`, `HIGH=%d`) |\n", d.AffectedEntities, d.BySeverity["CRITICAL"], d.BySeverity["HIGH"]))
-	b.WriteString(fmt.Sprintf("| **Policies Evaluated** | `%d` policies in `%dms` (`Net-New=%d`, `Baseline=%d`) |\n", d.PoliciesEvaluated, d.DurationMs, d.NetNewViolations, d.BaselineViolations))
-	b.WriteString(fmt.Sprintf("| **Merkle Provenance** | %s |\n\n", merkleStr))
-
-	if len(d.Violations) > 0 {
-		b.WriteString("### ❌ Detected Policy & Architecture Violations\n\n")
-		for _, v := range d.Violations {
-			b.WriteString(fmt.Sprintf("- `%s`\n", v))
-		}
-		b.WriteString("\n")
+	trace := &impact.ServiceTraceResult{
+		TotalAffectedEntities:   d.AffectedEntities,
+		TotalAffectedServices:   len(d.ImpactedServices),
+		TotalReachedEntrypoints: len(d.ReachedEntrypoints),
+		ImpactedOwners:          d.ImpactedOwners,
+		Services:                d.ImpactedServices,
+		Entrypoints:             d.ReachedEntrypoints,
 	}
-	if len(d.SelfRepairInstructions) > 0 {
-		b.WriteString("### 🔧 Deterministic Self-Repair Instructions\n\n")
-		for _, r := range d.SelfRepairInstructions {
-			b.WriteString(fmt.Sprintf("- %s\n", r))
-		}
-		b.WriteString("\n")
-	}
-	if d.ReproduceCommand != "" {
-		b.WriteString(fmt.Sprintf("**Reproduce Locally:**\n```bash\n%s\n```\n", d.ReproduceCommand))
-	}
-	return b.String()
+	brief := impact.BuildPRChangeBrief(impact.PRChangeBriefInput{
+		Workspace:         d.Workspace,
+		DiffScope:         diffScope,
+		Outcome:           d.GovernanceOutcome,
+		PolicyOutcome:     d.PolicyOutcome,
+		CoverageVerdict:   covVerdict,
+		CoverageGaps:      covGaps,
+		TouchedFiles:      d.TouchedFiles,
+		TouchedSymbols:    d.TouchedSymbols,
+		AffectedEntities:  d.AffectedEntities,
+		BySeverity:        d.BySeverity,
+		ServiceTrace:      trace,
+		Violations:        d.Violations,
+		SelfRepair:        d.SelfRepairInstructions,
+		MerkleBlockHeight: d.MerkleBlockHeight,
+		ReproduceCommand:  d.ReproduceCommand,
+	})
+	return brief.RenderMarkdown()
 }
 
 func buildSARIFReport(d ChangeControlDecision) []byte {

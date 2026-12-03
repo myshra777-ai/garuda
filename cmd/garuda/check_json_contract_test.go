@@ -21,7 +21,7 @@ func TestCheckJSONContract(t *testing.T) {
 		"violations", "self_repair_instructions", "blocked_by", "blocked_by_policy",
 		"governance_outcome", "merkle_block_height", "build_context", "environment_drift",
 		"matrix_results", "reproduce_command", "evidence_coverage", "policy_outcome", "coverage_gate", "impacted_entities",
-		"impacted_entities_truncated", "duration_ms",
+		"impacted_entities_truncated", "impacted_services", "reached_entrypoints", "impacted_owners", "duration_ms",
 	}
 	typ := reflect.TypeOf(ChangeControlDecision{})
 	got := make([]string, 0, typ.NumField())
