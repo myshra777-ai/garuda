@@ -1,0 +1,65 @@
+version: "1"
+services:
+  - id: garuda-api
+    name: Garuda API & Dashboard
+    tier: critical
+    owners:
+      - "@myshra777-ai"
+    paths:
+      - cmd/garuda-api/
+      - internal/api/
+    entrypoints:
+      - cmd/garuda-api/main.go
+  - id: garuda-mcp
+    name: Garuda MCP Server
+    tier: critical
+    owners:
+      - "@myshra777-ai"
+    paths:
+      - cmd/garuda-mcp/
+      - internal/mcp/
+    entrypoints:
+      - cmd/garuda-mcp/main.go
+  - id: garuda-cli
+    name: Garuda CLI & Change-Control Gate
+    tier: high
+    owners:
+      - "@myshra777-ai"
+    paths:
+      - cmd/garuda/
+      - cmd/garuda-talon/
+    entrypoints:
+      - cmd/garuda/main.go
+  - id: core-engine
+    name: Analyzer, Policy & Talon Engine
+    tier: critical
+    owners:
+      - "@myshra777-ai"
+    paths:
+      - internal/analyzer/
+      - internal/ast/
+      - internal/policy/
+      - internal/talon/
+      - internal/impact/
+      - internal/briefing/
+      - internal/history/
+  - id: merkle-and-store
+    name: PostgreSQL Store, Merkle Ledger & Auth
+    tier: critical
+    owners:
+      - "@myshra777-ai"
+    paths:
+      - internal/store/
+      - internal/merkle/
+      - internal/auth/
+      - internal/license/
+      - migrations/
+  - id: knowledge-and-reports
+    name: Docs Ingestion, Knowledge & PDF Reports
+    tier: standard
+    owners:
+      - "@myshra777-ai"
+    paths:
+      - internal/knowledge/
+      - internal/report/
+      - internal/hygiene/
