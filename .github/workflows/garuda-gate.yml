@@ -99,19 +99,36 @@ jobs:
             echo "exit_code=$CHECK_EXIT" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Post Garuda Governance Verdict Comment on PR
+      - name: Post or Update Garuda PR Change Brief Comment
         if: github.event_name == 'pull_request' && hashFiles('garuda-pr-report.md') != ''
         uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
-            const body = fs.readFileSync('garuda-pr-report.md', 'utf8');
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
+            const marker = '<!-- garuda-pr-brief -->';
+            const body = marker + '\n' + fs.readFileSync('garuda-pr-report.md', 'utf8');
+            const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: body
+              issue_number: context.issue.number,
+              per_page: 100
             });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body
+              });
+            }
 
       - name: Upload findings to GitHub code scanning (Security tab)
         if: always() && hashFiles('garuda.sarif') != ''
