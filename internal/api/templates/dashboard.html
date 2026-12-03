@@ -1220,6 +1220,19 @@
                                         <div class="dr-val"><code id="rev-dr-cli">./bin/garuda check --project {{ .WorkspaceName }} --policy policies</code></div></div> </div>
                                 <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;" id="rev-dr-actions"></div></div> </div></div>
                 </div>
+                <div class="card" style="overflow:hidden; margin-top:16px;" id="rev-pr-brief-card">
+                    <div class="wb-pane-header">
+                        <div>
+                            <div class="wb-pane-kicker">05 · SERVICE &amp; ENTRYPOINT IMPACT (PR CHANGE BRIEF)</div>
+                            <div class="wb-pane-title">Impacted Services, Reverse Call Paths &amp; Owners</div>
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <span class="kbd-chip" id="rev-pr-brief-owners">Owners: —</span>
+                            <button class="btn-secondary" id="rev-pr-brief-copy-btn" onclick="copyReviewPRBriefMarkdown()">📋 Copy Markdown Brief</button>
+                        </div>
+                    </div>
+                    <div class="wb-pane-body" id="rev-pr-brief-body"><div class="row-meta">Select a symbol or hub above to trace impacted services, entrypoints, and owners.</div></div>
+                </div>
                 <div class="two-column" style="margin-top:16px;">
                     <div class="card" style="overflow:hidden;">
                         <div class="wb-pane-header"> <div>

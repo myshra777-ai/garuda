@@ -1541,6 +1541,27 @@ var allTools = []map[string]interface{}{
 		},
 	},
 	{
+		"name":        "garuda.pr_brief",
+		"description": "P0.4 PR Change Brief: trace incoming AST edges backwards from modified symbols (or a target symbol) up to service boundaries and entrypoints (HTTP routes, CLI commands, services.yaml entrypoints), map CODEOWNERS and services.yaml owners, and return both structured JSON and Markdown.",
+		"inputSchema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"workspace":        map[string]interface{}{"type": "string", "description": "Workspace name"},
+				"symbol":           map[string]interface{}{"type": "string", "description": "Optional single symbol name to trace backwards to entrypoints"},
+				"target":           map[string]interface{}{"type": "string", "description": "Alias for symbol"},
+				"diff":             map[string]interface{}{"type": "string", "description": "Git revision or range (e.g. main...HEAD or HEAD~1..HEAD)"},
+				"staged":           map[string]interface{}{"type": "boolean", "description": "Trace staged git index changes"},
+				"files":            map[string]interface{}{"type": "string", "description": "Comma-separated list of modified files"},
+				"services":         map[string]interface{}{"type": "string", "description": "Optional path to services.yaml (auto-discovers services.yaml or .garuda/services.yaml)"},
+				"repo_dir":         map[string]interface{}{"type": "string", "description": "Optional repository root inside allowed MCP roots"},
+				"max_depth":        map[string]interface{}{"type": "integer", "description": "Maximum reverse AST hop depth (default 6, max 12)"},
+				"include_inferred": map[string]interface{}{"type": "boolean", "description": "Include heuristic/inferred edges (default true)"},
+				"format":           map[string]interface{}{"type": "string", "description": "Response format: both (default), json, or markdown"},
+				"tenant_id":        map[string]interface{}{"type": "string", "description": "Optional tenant UUID"},
+			},
+		},
+	},
+	{
 		"name":        "garuda.preflight_bundle",
 		"description": "Single-call token-saving pre-edit bundle combining snapshot freshness, talon_pre_edit briefing, test coverage, and declared ownership for a symbol or file.",
 		"inputSchema": map[string]interface{}{
@@ -1825,6 +1846,8 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 		result, err = s.handleOnboardingBrief(args)
 	case "garuda.draft_adr":
 		result, err = s.handleDraftADR(args)
+	case "garuda.pr_brief":
+		result, err = s.handlePRBrief(args)
 	default:
 		return s.errorResponse(req.ID, -32601, "Tool not found: "+toolName)
 	}
