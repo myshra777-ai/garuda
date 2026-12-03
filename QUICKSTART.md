@@ -79,6 +79,20 @@ To send instant violation alerts to Slack or Microsoft Teams:
 
 ---
 
+### Step 5: Trace Impacted Services, Entrypoints & Owners (`garuda pr-brief`)
+
+Add a `services.yaml` at your repo root (see `services.yaml.example`) or rely on `.github/CODEOWNERS`, then run:
+
+```bash
+./bin/garuda pr-brief --diff main...HEAD
+# Or combine with full policy & coverage gating:
+./bin/garuda check . --diff main...HEAD --policy policies --pr-brief -
+```
+
+You can also inspect git change history (`./bin/garuda history`), generate an AI agent onboarding brief (`./bin/garuda brief`), or propose a draft ADR + YAML policy (`./bin/garuda adr draft --title "Isolate Payment Store"`).
+
+---
+
 ## 📦 Pre-Built Starter Policy Templates (`policies/templates/`)
 
 List or install any template at any time with `./bin/garuda templates list` or `./bin/garuda templates install <name>`:

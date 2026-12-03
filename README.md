@@ -40,7 +40,7 @@
 - **Checks the change after it is made.** Each edit gets an **ALLOW, WARN, REVIEW or BLOCK** decision. New problems are separated from existing ones, so the agent fixes what it introduced and nothing else.
 - **Never passes what it could not see.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
 - **Keeps a record you can trust.** Every check produces a tamper-evident receipt, so a reviewer knows what was checked, by which build, and what was not.
-- **Gates pull requests.** The GitHub Action runs the same check on every pull request and can fail it on a BLOCK.
+- **Posts a PR Change Brief with service & owner impact.** Traces modified symbols backwards to HTTP/CLI/service entrypoints via `services.yaml` and `CODEOWNERS`, posts one idempotent PR comment (with optional branded `garuda[bot]` App support), and can fail on BLOCK or REVIEW.
 
 ## Proof: 11 open-source codebases, one laptop
 
@@ -109,7 +109,7 @@ claude mcp add --transport http garuda http://127.0.0.1:8096/mcp
 
 This works directly for clients that run on your computer: Claude Code, Cursor, Windsurf, VS Code, Codex CLI and Gemini CLI. Cloud services and web apps (Devin, claude.ai, ChatGPT, the Gemini app) connect through a tunnel: give Devin a workspace key (`garuda-mcp keys create`), and web apps sign in with Garuda's built-in OAuth, approving one workspace per app. Tools only read and write inside your workspace and the folders you allow. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
 
-Your assistant gets **58 tools** (43 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). Plugins and the URL connection need Garuda installed first.
+Your assistant gets **58 tools** (45 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). Plugins and the URL connection need Garuda installed first.
 
 ## How it works
 
@@ -126,7 +126,7 @@ A local web dashboard over the same data, at `http://localhost:8080`:
 - **Architecture map**: the dependency graph by symbol, package or repository, focused on what you pick
 - **Docs & Rules**: every document read, the rules taken from it, and where the code holds or breaks each one
 - **Talon & Risk**: the risk leaderboard and blast radius of every hub, and the state of agent guardrails
-- **Change review**: a proposed change checked against architecture and rules before it merges
+- **Change review**: a proposed change checked against architecture and rules, with impacted services, reverse call paths to entrypoints, and owners (`GET /api/v1/dashboard/pr-brief`)
 - **Evidence, agents and decisions**: receipts, connected AI clients, and the history of decisions
 
 A tour of every page: [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROUGH.md).
@@ -174,7 +174,9 @@ Early teams join Garuda Teams free as design partners: [become a design partner]
 - **Coverage decides**: a change Garuda could not fully analyse is no longer passed as ALLOW, in the CLI, hooks, MCP and the GitHub Action alike (`--coverage-gate standard|strict|report`).
 - **Connect by URL**: `garuda-mcp --http` serves every tool at `http://127.0.0.1:8096/mcp`, local-only by default and token-protected on any other address.
 - **Repeatable results**: the same commit gives the same graph on every run, in Go, Python and TypeScript.
-- **Clearer dashboard**: the architecture map says why when it cannot load, instead of showing an empty graph.
+- **PR Change Brief & Reverse AST Service Tracer (`P0.1`–`P0.4`)**: `services.yaml` + `CODEOWNERS` owner mapping, `garuda pr-brief`, `garuda.pr_brief` MCP tool, Change Review service-impact panel, idempotent PR comments in `action.yml`, and optional branded `garuda[bot]` GitHub App token support.
+- **Change History (`P11`) & Reports/Briefs (`P12`)**: `garuda history` (`garuda.change_history`) with `git blame` finding attribution, `garuda brief` (`garuda.onboarding_brief`), human-approved `garuda adr draft` (`garuda.draft_adr`), PDF document ingest, and downloadable workspace PDF reports (`GET /api/v1/dashboard/report.pdf`).
+- **Garuda Teams & Harness Access Keys**: Offline Ed25519 keys (`garuda license status|activate|remove`) and sidebar Upgrade pages (`docs/ACCESS_KEYS.md`).
 
 Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -191,6 +193,8 @@ Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.m
 - [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md): connect any AI client by URL
 - [`docs/WHY_GARUDA.md`](docs/WHY_GARUDA.md): the business case in two minutes, for engineering leaders
 - [`docs/EDITIONS.md`](docs/EDITIONS.md): the free engine, Garuda Teams and Enterprise, side by side
+- [`docs/ACCESS_KEYS.md`](docs/ACCESS_KEYS.md): offline Ed25519 access keys for Garuda Teams and Harness
+- [`docs/GITHUB_APP_SETUP.md`](docs/GITHUB_APP_SETUP.md): post PR Change Briefs as your branded `garuda[bot]` GitHub App
 - [`docs/TALON.md`](docs/TALON.md): the before-and-after check
 - [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROUGH.md): every dashboard page
 - [`docs/DATA_AND_LOGIC_AUDIT_GUIDE.md`](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md): checks for numbers that disagree
