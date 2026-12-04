@@ -174,11 +174,10 @@ jobs:
 
             const entityDiffs = diffReport.entity_diffs || [];
             if (entityDiffs.length > 0) {
-              body += `### Entity Changes\n`;
               const added = entityDiffs.filter(e => e.status === 'added');
               const removed = entityDiffs.filter(e => e.status === 'removed');
               const modified = entityDiffs.filter(e => e.status === 'modified');
-              
+              body += `<details><summary>Entity Changes (${added.length} added, ${removed.length} removed, ${modified.length} modified)</summary>\n`;
               if (added.length > 0) {
                 body += `\n**Added (${added.length}):**\n`;
                 added.forEach(ed => { body += `- \`${ed.kind}\` **${ed.name}**\n`; });
@@ -191,14 +190,17 @@ jobs:
                 body += `\n**Modified (${modified.length}):**\n`;
                 modified.forEach(ed => { body += `- \`${ed.kind}\` **${ed.name}**\n`; });
               }
+              body += `\n</details>\n`;
             }
 
             const relDiffs = diffReport.relationship_diffs || [];
             if (relDiffs.length > 0) {
-              body += `\n### Relationship Graph Changes\n`;
+              body += `\n<details><summary>Relationship Graph Changes (${relDiffs.length} edges)</summary>\n\n`;
               relDiffs.forEach(rd => {
                 body += `- \`${rd.status}\` **${rd.type}** \`${rd.from}\` → \`${rd.to}\`\n`;
               });
+              body += `\n</details>\n`;
+            });
             }
 
             if (impactReport.total_affected !== undefined && impactReport.total_affected > 0) {
