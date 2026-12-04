@@ -14,7 +14,8 @@
   <a href="https://getgaruda.in"><strong>Website</strong></a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#start">Get started</a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#talk">Book a demo</a> &nbsp;|&nbsp;
-  <a href="https://getgaruda.in/#faq">FAQ</a>
+  <a href="https://getgaruda.in/#faq">FAQ</a> &nbsp;|&nbsp;
+  <a href="docs/USE_CASES_AND_EDGE_CASES.md">Use cases &amp; edge cases</a>
 </p>
 
 <p align="center">
