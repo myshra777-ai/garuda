@@ -1,13 +1,13 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.myshra777-ai/garuda",
-  "description": "Impact analysis, architecture rules and a tamper-evident ledger for AI coding agents.",
+  "description": "Software Change Control Plane — Understand every system. Govern every change. Orchestrate every agent. (60 MCP tools, P5 contracts, P7 OTel, RFC 6962 ledger)",
   "repository": { "url": "https://github.com/myshra777-ai/garuda", "source": "github" },
-  "version": "1.9.15",
+  "version": "1.9.16",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/myshra777-ai/garuda-mcp:1.9.15",
+      "identifier": "ghcr.io/myshra777-ai/garuda-mcp:1.9.16",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         { "name": "DATABASE_URL", "description": "PostgreSQL connection URL for the Garuda graph and ledger", "isRequired": true, "isSecret": true, "format": "string" },

@@ -2,8 +2,8 @@
   "schema_version": "1.0",
   "product": "Garuda",
   "tagline": "Epistemic Software Intelligence, Active AI Agent Harness & Human-in-the-Loop Data/Logic Governance",
-  "version": "v1.9.15",
-  "semver": "1.9.15",
+  "version": "v1.9.16",
+  "semver": "1.9.16",
   "release_date": "2026-12-04",
   "license": "Apache-2.0",
   "mcp_protocol_version": "2025-06-18",
@@ -35,7 +35,7 @@
     {
       "name": "garuda-mcp",
       "path": "cmd/garuda-mcp",
-      "description": "JSON-RPC 2.0 stdio Model Context Protocol server exposing 54 deterministic tools (41 read-only, 13 mutating) with strict argument whitelisting, tenant isolation, and human approval gates."
+      "description": "JSON-RPC 2.0 stdio Model Context Protocol server exposing 60 deterministic tools (47 read-only, 13 mutating) with strict argument whitelisting, tenant isolation, and human approval gates."
     },
     {
       "name": "garuda-api",
@@ -67,7 +67,7 @@
       "label": "Live Repository AST, RFC 6962 Ledger & Live LLM/MCP Agent Sessions",
       "mode_flag": "Default live mode (scope: production_only, GARUDA_TALON_ENFORCE=true)",
       "default_in_production": "ACTIVE BY DEFAULT",
-      "suite_size": "63/63 live MCP protocol checks + 54/54 positive & negative behavioral tool tests",
+      "suite_size": "63/63 live MCP protocol checks + 60/60 positive & negative behavioral tool tests",
       "what_it_proves": "Real-time AST symbol & blast-radius resolution on live repositories, tenant/workspace isolation, fail-closed read-only mode (GARUDA_MCP_READ_ONLY=true), cryptographic human approval attestation (GARUDA_MCP_APPROVER), and tamper-evident RFC 6962 SHA-256 receipts."
     }
   },

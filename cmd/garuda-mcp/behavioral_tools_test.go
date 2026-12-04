@@ -51,7 +51,7 @@ func callToolJSON(t *testing.T, srv *MCPServer, name string, args map[string]int
 	return resp, parsed
 }
 
-func TestAll54RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
+func TestAll60RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 	_ = os.Unsetenv("GARUDA_MCP_READ_ONLY")
 	_ = os.Unsetenv("GARUDA_MCP_APPROVER")
 
@@ -117,7 +117,7 @@ func TestAll54RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 		{"garuda.hygiene_report", map[string]interface{}{"workspace": "default"}, "workspace", map[string]interface{}{"tenant_id": "bad-uuid"}, "error"},
 		{"garuda.reset_audit_state", map[string]interface{}{"workspace": "audit-sandbox"}, "status", map[string]interface{}{"workspace": "audit-sandbox"}, "readonly"},
 
-		// 41-54: New Workspace, Receipt, Snapshot Diff, Coverage, Claim Verification & Preflight Tools
+		// 41-60: New Workspace, Receipt, Snapshot Diff, Coverage, Claim Verification & Preflight Tools
 		{"garuda.create_workspace", map[string]interface{}{"workspace": "audit-sandbox"}, "workspace_id", map[string]interface{}{"workspace": "audit-sandbox"}, "readonly"},
 		{"garuda.verify_receipt", map[string]interface{}{"workspace": "default"}, "valid", map[string]interface{}{"workspace": "default", "receipt_hash": "deadbeef00000000"}, "not_found_or_false"},
 		{"garuda.diff_snapshots", map[string]interface{}{"workspace": "default"}, "current_head_snapshot", map[string]interface{}{"tenant_id": "bad-uuid"}, "error"},
@@ -207,7 +207,7 @@ func TestAll54RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 	for _, toolDef := range allTools {
 		tName, _ := toolDef["name"].(string)
 		if !covered[tName] {
-			t.Errorf("registered tool %q is missing from TestAll54RegisteredTools_PositiveAndNegativeBehavior", tName)
+			t.Errorf("registered tool %q is missing from TestAll60RegisteredTools_PositiveAndNegativeBehavior", tName)
 		}
 	}
 }

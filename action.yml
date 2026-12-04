@@ -46,6 +46,22 @@ inputs:
     description: "Post or update an idempotent Garuda PR Change Brief comment on pull requests (requires pull-requests: write)"
     required: false
     default: "false"
+  contract-scan:
+    description: "Run P5 Contract Intelligence (garuda contract scan .) to detect contractual holes, undocumented endpoints, and ghost dependencies"
+    required: false
+    default: "false"
+  fail-on-contract-mismatch:
+    description: "Fail the workflow if contract-scan finds any mismatch"
+    required: false
+    default: "false"
+  otel-trace:
+    description: "Optional path to an OpenTelemetry OTLP/JSON trace file to run P7 static/runtime reconciliation (garuda runtime reconcile)"
+    required: false
+    default: ""
+  fail-on-runtime-contradiction:
+    description: "Fail the workflow if P7 runtime reconciliation detects a runtime contradiction"
+    required: false
+    default: "false"
 
 outputs:
   verdict:
@@ -255,3 +271,25 @@ runs:
               body
             });
           }
+
+    - name: Run P5 Contract Intelligence Gate (Optional)
+      if: inputs.contract-scan == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        ARGS=(contract scan .)
+        if [ "${{ inputs.fail-on-contract-mismatch }}" = "true" ]; then
+          ARGS+=(--fail-on-mismatch)
+        fi
+        garuda "${ARGS[@]}"
+
+    - name: Run P7 Live Runtime OTel Reconciliation Gate (Optional)
+      if: inputs.otel-trace != ''
+      shell: bash
+      run: |
+        set -euo pipefail
+        ARGS=(runtime reconcile --otel "${{ inputs.otel-trace }}" --workspace "${{ inputs.workspace }}")
+        if [ "${{ inputs.fail-on-runtime-contradiction }}" = "true" ]; then
+          ARGS+=(--fail-on-contradiction)
+        fi
+        garuda "${ARGS[@]}"

@@ -1,3 +1,5 @@
+> **Category:** Software Change Control & Agent Orchestration · **Tagline:** *Understand every system. Govern every change. Orchestrate every agent.* — *The control plane for AI-driven software change.*
+
 # Garuda Positioning
 
 **Internal & canonical reference.** This document is the canonical statement of what Garuda is, what it is not, and how its capabilities and evidence should be described. All public-facing material — `README.md`, `docs/CAPABILITIES.md`, `EVIDENCE.md`, release notes, and pitch materials — derives from this document and [`capabilities.json`](../capabilities.json). If a claim is not backed by [`capabilities.json`](../capabilities.json) and [`EVIDENCE.md`](../EVIDENCE.md), it is not a claim Garuda makes.
@@ -71,15 +73,15 @@ Garuda strictly separates compiler fixtures, synthetic fault-injection simulatio
 | **Tier 1 — Compiler & AST Fixtures** | `24/24` (`make benchmark-strict` / `include_fixtures=true`) | **Excluded by default** (`ExcludeFixturesSQL`) | Deterministic extraction precision/recall on controlled Go (`go/types`, `go.work`, `vendor/`), Python AST, and TypeScript AST fixtures, plus checkout-path-invariant cache fingerprints (`TestDoubleRunDeterminism`). |
 | **Tier 2 — Synthetic Contradiction & Fault Simulations** | `10/10` (`scripts/runtime_contradiction_test.py`, `--demo-fixtures`) | **Opt-in only** (`INSUFFICIENT_DATA` when `include_fixtures=false`) | Quarantine of injected unapproved OTel service edges (`10/10`), Talon self-repair prompt synthesis under simulated `BLOCK`/drift, and reference case studies (`Loss Ratio` `0.0–1.0` weights & `48.00 Cr vs 4.80 Cr`). |
 | **Tier 3A — Live PostgreSQL & MCP Protocol Verification** | `63/63` checks (`scripts/mcp_verify.py`) | **Active by default** | End-to-end JSON-RPC 2.0 stdio protocol execution against a live PostgreSQL instance, verifying active Talon contract metadata injection, fail-closed unknown-UUID handoffs, and RFC 6962 proofs. |
-| **Tier 3B — 54-Tool Behavioral & Security Gate Regression Suite** | `54/54` tools / `108` subtests (`cmd/garuda-mcp/behavioral_tools_test.go`) | **Active in CI (`go test`)** | Positive and negative contract, schema, tenant-isolation, `GARUDA_MCP_READ_ONLY`, and `GARUDA_MCP_APPROVER` regression tests across all 54 registered MCP tools (runs store-free in unit CI and binds to PostgreSQL when `DATABASE_URL` is set). |
+| **Tier 3B — 60-Tool Behavioral & Security Gate Regression Suite** | `60/60` tools / `120` subtests (`cmd/garuda-mcp/behavioral_tools_test.go`) | **Active in CI (`go test`)** | Positive and negative contract, schema, tenant-isolation, `GARUDA_MCP_READ_ONLY`, and `GARUDA_MCP_APPROVER` regression tests across all 60 registered MCP tools (runs store-free in unit CI and binds to PostgreSQL when `DATABASE_URL` is set). |
 
 ---
 
 ## Where Garuda is today
 
 **Shipped in the repository:**
-- **4 Zero-CGO Binaries**: `garuda` (CLI), `garuda-mcp` (54-tool MCP server), `garuda-api` (HTTP gateway & PWA server), and `garuda-talon` (active agent harness).
-- **54 Registered MCP Tools**: 41 read-only tools and 13 mutating tools protected by strict argument whitelisting (`tools_whitelist.go`), fail-closed `GARUDA_MCP_READ_ONLY=true` mode, and `GARUDA_MCP_APPROVER` human co-sign attestation.
+- **4 Zero-CGO Binaries**: `garuda` (CLI), `garuda-mcp` (60-tool MCP server), `garuda-api` (HTTP gateway & PWA server), and `garuda-talon` (active agent harness).
+- **60 Registered MCP Tools**: 47 read-only tools and 13 mutating tools protected by strict argument whitelisting (`tools_whitelist.go`), fail-closed `GARUDA_MCP_READ_ONLY=true` mode, and `GARUDA_MCP_APPROVER` human co-sign attestation.
 - **10-Surface Progressive-Disclosure Dashboard (`/dashboard`)**: Redesigned to display at most 4 primary cards on first view with collapsible `<details>` drawers, tabbed workbenches, and `cubic-bezier(0.16, 1, 0.3, 1)` motion in Light and Dark modes.
 - **Multi-Language AST & Graph Engine**: Compiler-backed Go analyzer (`go/types`) and structural Python and TypeScript AST analyzers backed by 91 idempotent PostgreSQL migrations and an RFC 6962 Merkle ledger.
 - **Human-in-the-Loop Data & Logic Audit Ledger (`095_data_logic_audit_ledger_and_hygiene.sql`)**: `0.0–1.0` team formula disambiguation, 3-tier surface criticality (`HIGH_SEVERE`, `MEDIUM`, `LOW`), and unit-scaling discrepancy detection (`data_logic_audit_ledger`).
@@ -88,7 +90,7 @@ Garuda strictly separates compiler fixtures, synthetic fault-injection simulatio
 **Honest qualifications & ongoing priorities:**
 - **Go vs. Python/TypeScript depth**: Go analysis uses full `go/types` compiler type resolution; Python and TypeScript analyzers perform structural AST extraction (imports, calls, class hierarchies, and unit-scaling divisors) rather than full cross-package type inference.
 - **Docs & Rules Graph link provenance**: Combines exact AST matches (`ast_exact`) with package/keyword matching (`package_or_keyword_match`) and explicit preview fallbacks (`fallback_unindexed_preview`) when a workspace has not yet been indexed.
-- **Behavioral test scope**: `behavioral_tools_test.go` (`54/54` tools) validates tool contracts, input validation, tenant isolation, and security gates across all 54 handlers, complemented by `scripts/mcp_verify.py` (`63/63` checks) against live PostgreSQL.
+- **Behavioral test scope**: `behavioral_tools_test.go` (`60/60` tools) validates tool contracts, input validation, tenant isolation, and security gates across all 60 handlers, complemented by `scripts/mcp_verify.py` (`63/63` checks) against live PostgreSQL.
 - **Commercial stage**: Open-source Apache-2.0 release; enterprise SSO, hosted multi-tenant cloud billing, and remote Merkle notary services remain future roadmap items.
 
 ## The one line to remember
