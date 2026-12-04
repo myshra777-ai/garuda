@@ -1,0 +1,14 @@
+# What Garuda Can and Cannot Guarantee
+
+Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the current technical boundaries of the open-source Garuda Engine (`v1.9.16`), **Garuda Teams**, and **Garuda Harness**.
+
+| Area | What Garuda Provides Today | Honest Limitation |
+| :--- | :--- | :--- |
+| **Code analysis** | Compiler-backed AST analysis for Go (`go/types`) plus static AST/import indexing for Python and TypeScript/JavaScript. | Language and framework coverage differs; Go currently has the deepest compiler-backed type and call-graph fidelity. |
+| **Impact prediction** | Multi-hop reverse-AST blast-radius tracing across graph-visible callers, `services.yaml`, and `CODEOWNERS`. | Dynamic dispatch, reflection, message queues, and unindexed cross-repo dependencies may remain unresolved and are surfaced as coverage gaps rather than hidden. |
+| **API contracts (`P5`)** | Pattern-based extraction of OpenAPI/Swagger, Protobuf (`.proto`), and GraphQL specs alongside recognizable Go/JS/TS/Python routes and client calls. | Does not yet resolve every dynamic HTTP client, custom router wrapper, or generated SDK integration. |
+| **Runtime analysis (`P7`)** | Static-vs-runtime reconciliation (`SUPPORTED`, `UNVERIFIED`, `CONTRADICTED`, `UNMAPPED`) against supplied OpenTelemetry OTLP/JSON trace exports. | Reconciles supplied telemetry snapshots; it is not an always-running APM or production monitoring agent, and ambiguous symbol names or incomplete instrumentation can reduce matching accuracy. |
+| **Data protection** | Detects configured destructive-operation patterns and architectural boundary violations via declarative YAML policies and ADRs. | Detection depends on recognizable code paths and explicit team policies; customer-level journeys and cohort behavior are not automatically reconstructed from source code alone. |
+| **AI repairs & workarounds** | Supplies a grounded repair brief (affected symbols, rules, and violations) to your chosen LLM (Claude, Codex, Gemini, Cursor) and rechecks the resulting diff. | Garuda does not independently guarantee that an LLM-generated workaround preserves every business behavior; automated tests and human review remain required. |
+| **Agent enforcement** | Pre-edit and post-edit Talon hooks for Cursor, Claude Code, Codex, and Git. | Local developer/agent hooks can always be bypassed; required GitHub CI status checks are the actual merge enforcement boundary. |
+| **Cryptographic ledger** | Seals check receipts and revisions in a tamper-evident RFC 6962 Merkle tree. | Proves the integrity and reproducibility of recorded evidence—not the completeness or semantic perfection of the underlying analysis. |

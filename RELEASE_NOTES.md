@@ -1,42 +1,15 @@
-# Garuda v1.9.15
+# Garuda v1.9.16
 
-**Release date:** 2026-12-04 · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Install guide](INSTALL.md)
+**Release date:** 2026-12-04 · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Install guide](INSTALL.md) · [Limitations](docs/LIMITATIONS.md)
 
-v1.9.15 adds the **PR Change Brief** with `services.yaml` and reverse AST entrypoint tracing, **P11 Change History**, **P12 Reports & Briefs** (PDF ingest, downloadable PDF audit reports, agent onboarding briefs, and human-approved draft ADRs), **MCP OAuth 2.1 + workspace keys**, and **offline Ed25519 access keys** for Garuda Teams and Garuda Harness.
+**Understand every system. Govern every change. Orchestrate every agent.** — *The control plane for AI-driven software change.*
+
+v1.9.16 ships **P5 Contract Intelligence**, **P7 Live Runtime OTel Reconciliation**, **60 deterministic MCP tools (47 read-only, 13 mutating)**, optional P5/P7 PR gates in `action.yml`, and the upgraded **Garuda Teams & Garuda Harness Dashboard Studios** with paid-feature gating and interactive 4-step diagrams.
 
 ## Highlights
 
-- **PR Change Brief & Reverse AST Service Tracer (`P0.1`–`P0.4`):** Auto-discovers `services.yaml` and `.github/CODEOWNERS`, traces modified symbols backwards to HTTP, CLI, and service entrypoints, and renders a unified Change Brief across CLI (`garuda pr-brief`, `garuda check --pr-brief`), MCP (`garuda.pr_brief`, 58th tool), Dashboard Change Review (`GET /api/v1/dashboard/pr-brief`), and idempotent GitHub PR comments (`action.yml` + optional branded `garuda[bot]` GitHub App token).
-- **Change History & Rule Trends (`P11`):** Bounded incremental git history scanning (`garuda history`, `garuda.change_history`, and collapsed drawer in `07 — Evidence & Ledger`), `git blame` finding attribution, written-rule violation trends, and commit/doc decision extraction (authors omitted by default).
-- **Reports & Briefs (`P12`):** Standard-library PDF document ingest, downloadable workspace PDF audit reports (`GET /api/v1/dashboard/report.pdf`), first-connect AI onboarding briefs (`garuda brief`, `garuda.onboarding_brief`, `✦ Agent Brief`), and human-approved draft ADRs + YAML policies (`garuda adr draft`, `garuda.draft_adr`, `✎ Draft ADR`).
-- **MCP over HTTP + OAuth 2.1 & Workspace Keys:** Full OAuth 2.1 flow (PKCE S256, dynamic client registration, refresh tokens) and HMAC-signed single-workspace keys (`garuda-mcp keys create`) for connecting web apps and cloud agents to `garuda-mcp --http`.
-- **Offline Ed25519 Access Keys (`docs/ACCESS_KEYS.md`):** Unlock Garuda Teams and Garuda Harness locally via `glk1.` keys (`garuda license status | activate | remove`) with zero network phone-home.
-- **Cleaner Policy Loading:** `ParseDirectory` skips nested `examples/` directories alongside `templates/` so foreign-language reference policies never emit `INCONCLUSIVE` warnings on Go PRs.
-
-## Downloads
-
-Attached to this release (`<tag>` is `v1.9.15`):
-
-| Platform | File |
-| :--- | :--- |
-| Windows x64 / ARM64 | `garuda-<tag>-windows-amd64.zip`, `garuda-<tag>-windows-arm64.zip` |
-| macOS Apple Silicon / Intel | `garuda-<tag>-darwin-arm64.tar.gz`, `garuda-<tag>-darwin-amd64.tar.gz` |
-| Linux x64 / ARM64 (and ChromeOS Linux) | `garuda-<tag>-linux-amd64.tar.gz`, `garuda-<tag>-linux-arm64.tar.gz`, `garuda_1.9.15_amd64.deb`, `garuda_1.9.15_arm64.deb` |
-| Android (Termux, ARM64) | `garuda-<tag>-android-arm64-termux.tar.gz` |
-| FreeBSD x64 | `garuda-<tag>-freebsd-amd64.tar.gz` |
-| Source plus installers | `garuda-<tag>-universal-source.tar.gz`, `install.sh`, `install.ps1`, `setup.sh`, `setup.ps1` |
-| Checksums | `SHA256SUMS.txt` |
-| Package-manager manifests with checksums filled in | `packaging/` (Homebrew, AUR, winget, RPM, Chocolatey) |
-
-Containers: `ghcr.io/myshra777-ai/garuda:v1.9.15` (API and dashboard) and `ghcr.io/myshra777-ai/garuda-mcp:1.9.15` (MCP server).
-
-Binaries are static (`CGO_ENABLED=0`) and build provenance is attested with GitHub's artifact attestations: `gh attestation verify <file> --repo myshra777-ai/garuda`.
-
-## Install
-
-```bash
-# macOS, Linux, ChromeOS (Linux), Android (Termux)
-curl -fsSL [https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.sh](https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.sh) | bash
-PowerShell
-# Windows 10 / 11
-irm [https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.ps1](https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.ps1) | iex
+- **P5 Contract Intelligence (`garuda contract scan|diff|export-ts`, `garuda.contract_audit`):** Parses OpenAPI/Swagger, Protobuf (`.proto`), and GraphQL specifications alongside Go, JS/TS, and Python routes and client calls to detect Contractual Holes, Undocumented Endpoints, Ghost Dependencies, and breaking OpenAPI changes with `file:line` evidence.
+- **P7 Live Runtime OTel Reconciliation (`garuda runtime reconcile`, `garuda.runtime_reconcile`):** Parses OpenTelemetry OTLP/JSON traces (`resourceSpans`) and reconciles live spans against indexed static symbols (`SUPPORTED`, `UNVERIFIED`, `CONTRADICTED`, `UNMAPPED`).
+- **60 Deterministic MCP Tools (`47` read-only, `13` mutating):** Full argument whitelisting, path confinement, behavioral test coverage, and zero-drift documentation synchronization.
+- **Optional P5 & P7 CI Gates (`action.yml`):** Enable `contract-scan: true` / `fail-on-contract-mismatch: true` and `otel-trace: <file>` / `fail-on-runtime-contradiction: true` directly in GitHub Actions.
+- **Dashboard Studios & Honest Documentation (`docs/LIMITATIONS.md`, `docs/USE_CASES_AND_EDGE_CASES.md`):** Added paid-feature gating with plan comparison modal, animated 4-step workflow diagrams, unlocked Teams Control Center and Harness Orchestration Studio, and a permanent **What Garuda Can and Cannot Guarantee** reference.

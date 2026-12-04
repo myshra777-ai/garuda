@@ -1,6 +1,6 @@
 # Garuda CLI, Talon Harness, Policy, MCP & HTTP API Reference
 
-This reference documents the complete command-line interface (`bin/garuda` and `bin/garuda-talon`), the **Garuda Talon** active agent harness, declarative policy specification (`policies/*.yaml`), Model Context Protocol surface (`bin/garuda-mcp` with 54 active tools), and HTTP REST / PWA gateway (`bin/garuda-api`).
+This reference documents the complete command-line interface (`bin/garuda` and `bin/garuda-talon`), the **Garuda Talon** active agent harness, declarative policy specification (`policies/*.yaml`), Model Context Protocol surface (`bin/garuda-mcp` with 60 active tools), and HTTP REST / PWA gateway (`bin/garuda-api`).
 
 ---
 
