@@ -90,7 +90,7 @@ roadmap:
 
     P5:
       name: "Contract Intelligence"
-      status: "planned"
+      status: "active"
       focus:
         - "Ghost dependencies"
         - "Contractual holes"

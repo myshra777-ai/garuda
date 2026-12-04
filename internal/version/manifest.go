@@ -20,13 +20,13 @@ const (
 	MCPProtocolVersion = "2025-06-18"
 
 	// MCPToolCount is the canonical count of registered tools in bin/garuda-mcp.
-	MCPToolCount = 58
+	MCPToolCount = 59
 
 	// MCPMutatingToolCount is the canonical count of mutating tools gated by GARUDA_MCP_READ_ONLY.
 	MCPMutatingToolCount = 13
 
 	// MCPReadOnlyToolCount is the canonical count of read-only inspection tools.
-	MCPReadOnlyToolCount = 45
+	MCPReadOnlyToolCount = 46
 
 	// DashboardSurfaceCount is the canonical count of working surfaces in /dashboard.
 	DashboardSurfaceCount = 10

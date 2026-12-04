@@ -1541,6 +1541,21 @@ var allTools = []map[string]interface{}{
 		},
 	},
 	{
+		"name":        "garuda.contract_audit",
+		"description": "P5 Contract Intelligence: scan OpenAPI, Protobuf, and GraphQL specs against code routes and client calls to detect contractual holes, undocumented endpoints, and ghost dependencies, or diff two OpenAPI specs for breaking changes.",
+		"inputSchema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"repo_dir":  map[string]interface{}{"type": "string", "description": "Optional repository root inside allowed MCP roots"},
+				"base_spec": map[string]interface{}{"type": "string", "description": "Optional base OpenAPI spec path for breaking-change diff"},
+				"head_spec": map[string]interface{}{"type": "string", "description": "Optional head OpenAPI spec path for breaking-change diff"},
+				"format":    map[string]interface{}{"type": "string", "description": "Response format: both (default), json, or markdown"},
+				"workspace": map[string]interface{}{"type": "string", "description": "Optional workspace name"},
+				"tenant_id": map[string]interface{}{"type": "string", "description": "Optional tenant UUID"},
+			},
+		},
+	},
+	{
 		"name":        "garuda.pr_brief",
 		"description": "P0.4 PR Change Brief: trace incoming AST edges backwards from modified symbols (or a target symbol) up to service boundaries and entrypoints (HTTP routes, CLI commands, services.yaml entrypoints), map CODEOWNERS and services.yaml owners, and return both structured JSON and Markdown.",
 		"inputSchema": map[string]interface{}{
@@ -1848,6 +1863,8 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 		result, err = s.handleDraftADR(args)
 	case "garuda.pr_brief":
 		result, err = s.handlePRBrief(args)
+	case "garuda.contract_audit":
+		result, err = s.handleContractAudit(args)
 	default:
 		return s.errorResponse(req.ID, -32601, "Tool not found: "+toolName)
 	}
