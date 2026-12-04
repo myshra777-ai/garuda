@@ -36,7 +36,7 @@ Binaries are static (`CGO_ENABLED=0`) and build provenance is attested with GitH
 
 ```bash
 # macOS, Linux, ChromeOS (Linux), Android (Termux)
-curl -fsSL https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.sh | bash
+curl -fsSL [https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.sh](https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.sh) | bash
 PowerShell
 # Windows 10 / 11
-irm https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.ps1 | iex
+irm [https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.ps1](https://raw.githubusercontent.com/myshra777-ai/garuda/main/install.ps1) | iex
