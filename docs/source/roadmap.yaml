@@ -114,7 +114,7 @@ roadmap:
 
     P7:
       name: "Runtime and CI"
-      status: "planned"
+      status: "active"
       focus:
         - "OpenTelemetry integration"
         - "Runtime correlation"

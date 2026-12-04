@@ -1541,6 +1541,20 @@ var allTools = []map[string]interface{}{
 		},
 	},
 	{
+		"name":        "garuda.runtime_reconcile",
+		"description": "P7 Live Runtime OTel Reconciliation: parse OpenTelemetry OTLP/JSON traces and reconcile spans against static AST symbols to report SUPPORTED, UNVERIFIED, CONTRADICTED, and unmapped live runtime paths.",
+		"inputSchema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"otel_file": map[string]interface{}{"type": "string", "description": "Optional path to OTLP/JSON trace file inside repository root"},
+				"otel_json": map[string]interface{}{"type": "string", "description": "Optional inline OTLP/JSON trace payload"},
+				"repo_dir":  map[string]interface{}{"type": "string", "description": "Optional repository root inside allowed MCP roots"},
+				"workspace": map[string]interface{}{"type": "string", "description": "Optional workspace name"},
+				"tenant_id": map[string]interface{}{"type": "string", "description": "Optional tenant UUID"},
+			},
+		},
+	},
+	{
 		"name":        "garuda.contract_audit",
 		"description": "P5 Contract Intelligence: scan OpenAPI, Protobuf, and GraphQL specs against code routes and client calls to detect contractual holes, undocumented endpoints, and ghost dependencies, or diff two OpenAPI specs for breaking changes.",
 		"inputSchema": map[string]interface{}{
@@ -1865,6 +1879,8 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 		result, err = s.handlePRBrief(args)
 	case "garuda.contract_audit":
 		result, err = s.handleContractAudit(args)
+	case "garuda.runtime_reconcile":
+		result, err = s.handleRuntimeReconcile(args)
 	default:
 		return s.errorResponse(req.ID, -32601, "Tool not found: "+toolName)
 	}
