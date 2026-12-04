@@ -1,47 +1,44 @@
-# Garuda editions: what each one does for you
+# Garuda Editions: Engine · Teams · Harness
 
-Garuda comes in three editions. The engine in this repository is free and open source under Apache 2.0, and it stays that way: everything it does today keeps working without an account or a subscription.
+Garuda is a **Software Change Control & Agent Orchestration** platform—*the control plane for AI-driven software change*.
 
-| | Garuda engine | Garuda Teams | Garuda Enterprise |
-| :--- | :--- | :--- | :--- |
-| **Status** | Available, free | Early access for design partners | Planned |
-| **For** | Individual developers and teams starting out | Engineering teams that share code across repositories | Large or regulated organisations |
-| **Runs** | On your machine and in your CI | In your CI, with a GitHub App | In your CI, hosted or self-hosted |
-| **Your source code** | Never leaves your machine | Never leaves your CI; only metadata is sent | Never leaves your environment |
+The **Garuda Engine** in this repository is free and open source under **Apache-2.0**, and it stays that way: local AST analysis, 60 MCP tools, Talon guardrails, `garuda contract`, `garuda runtime reconcile`, and local RFC 6962 Merkle verification always work without an account or subscription.
 
-## For individual developers: the Garuda engine
+| | Garuda Engine | Garuda Teams | Garuda Harness | Garuda Enterprise |
+| :--- | :--- | :--- | :--- | :--- |
+| **Status** | **Available Today** (Free, Apache-2.0) | **Early Access** (Invitation) | **In Development** (Invitation) | **Planned** |
+| **Role** | Understand every system & govern every change | Coordinate teams, ownership & approvals | Orchestrate parallel AI agents under rules | Org-wide compliance & self-hosted governance |
+| **Runs** | On your machine & in your CI | Metadata-only GitHub App + OIDC | Your CI runners + control plane | Hosted or air-gapped self-hosted |
+| **Source code** | Never leaves your machine | Never leaves your CI (signed metadata only) | Never leaves your runners | Never leaves your environment |
 
-- Your AI assistant is told what depends on the code and which of your rules apply **before** it edits.
-- Every change gets a verdict **after** the edit, with plain steps to fix what it broke.
-- Each check says how much of the change it could see, so a clean result on a partly analysed change is never shown as safe.
-- Saved checks become tamper-evident receipts you can verify later.
-- Works with Claude Code, Codex, Cursor and any MCP client, plus a GitHub Action for pull requests and a local dashboard.
+## 1. Garuda Engine (Available Today — Apache-2.0)
+
+- **Deterministic AST & Blast Radius:** Maps Go, Python, and TypeScript/JavaScript symbols, callers, and 3-tier risk hubs.
+- **60 Deterministic MCP Tools (47 read-only, 13 mutating):** Native integration with Claude Code, Cursor, Codex, Windsurf, and any MCP client over stdio or Streamable HTTP + OAuth 2.1 (`garuda-mcp --http`).
+- **Active Talon Guard & Policy Engine:** Turns `AGENTS.md`, `CLAUDE.md`, Cursor rules, ADRs, and YAML policies into fail-closed `ALLOW / WARN / REVIEW / BLOCK` verdicts with exact file:line self-repair prompts.
+- **PR Change Brief (`P0`), Contract Intelligence (`P5`), & OTel Reconciliation (`P7`):** Reverse-AST `services.yaml` entrypoint tracing (`garuda pr-brief`), OpenAPI/Protobuf/GraphQL mismatch & breaking-change detection (`garuda contract`), and static-vs-runtime OpenTelemetry trace verification (`garuda runtime reconcile`).
+- **Cryptographic Proof:** Every saved check is sealed in a tamper-evident RFC 6962 Merkle ledger with reproducible build receipts.
 
 Start with [`QUICKSTART.md`](../QUICKSTART.md).
 
-## For teams: Garuda Teams
+## 2. Garuda Teams (Early Access — Private Repository)
 
-- **A change brief on every pull request.** What the change can affect, who owns that code, which of your rules it touches and how much of it was checked, posted as a GitHub check.
-- **The right people hear about it.** Garuda reads your CODEOWNERS file and tags the teams whose code a change can break, even when they did not touch a file in the pull request.
-- **One click to connect.** Pick repositories on GitHub's own install screen; Garuda opens the setup pull request for you.
-- **No secrets to manage.** Your CI proves who it is with GitHub's built-in identity token.
-- **Your code stays in your CI.** Only names, file paths and results are sent, and every field is listed in the workflow file you merge.
+Built on top of released versions of the open-source engine without forking it:
 
-Early teams join free as design partners: [getgaruda.in](https://getgaruda.in/#teams).
+- **Available in Early Access:** GitHub App Check Runs & cross-team PR Change Briefs, OIDC metadata-only ingestion (zero source code leaves CI), `CODEOWNERS` + `services.yaml` routing, `P11` Change History & Rule Trends, `P12` AI Onboarding Briefs / Draft ADRs / PDF Reports, and offline Ed25519 access keys (`glk1.`, see [`docs/ACCESS_KEYS.md`](ACCESS_KEYS.md)).
+- **In Development:** Org-wide multi-repo dependency rollups (`P4`), automated **Slack, Microsoft Teams & Outlook** manager alert routing, persistent PR comment history feed, and hosted Connect-by-URL OAuth 2.1 MCP gateways.
 
-## For enterprises: Garuda Enterprise (planned)
+## 3. Garuda Harness (In Development — Private Repository)
 
-- Company-wide rules written once and applied to every repository.
-- Approval from every affected team, recorded with the exact change it approved, for audits.
-- A record of every AI-written change: which checks ran, on which commit, and who approved it.
-- Single sign-on, user provisioning, roles and self-hosting.
+- **Available in Early Access / Preview:** Change Passports, receipt-bound human approvals, no-code `.github/garuda-harness.yml` role & budget configuration, and the Live Agent Orchestration Studio.
+- **In Development:** Parallel Coder / Tester / Reviewer agent execution with live Pause / Redirect / Stop controls and hard dollar, token, and file-scope budget enforcement.
 
-## Running AI agents: Garuda Harness (in development)
+## 4. Garuda Enterprise (Planned)
 
-Garuda Harness is for teams that want AI coding agents to do work under the same rules, with every change going through the same checks and approvals as a person's. It is in development; [talk to us](https://getgaruda.in/#talk) if you want to try it early.
+- Company-wide policy inheritance across hundreds of repositories, SSO/SAML, RBAC, data-retention controls, and auditor compliance exports.
 
 ## Questions
 
-- **Will the free engine lose features?** No. Local checks, policies, the analyser, agent integrations and local evidence verification stay free. An expired or missing subscription never switches off local checks or deletes local evidence.
-- **Where are the paid editions developed?** In a separate, private repository that uses released versions of this engine. The engine stays open.
-- **What does it cost?** Prices are not set yet; they are being decided with early customers.
+- **Will the free engine lose features?** No. Local checks, 60 MCP tools, policies, `garuda contract`, `garuda runtime reconcile`, and local Merkle evidence stay free under Apache-2.0.
+- **Where are Teams and Harness developed?** In private repositories that consume released versions of the open-source engine.
+- **How do I join early access?** Visit [getgaruda.in](https://getgaruda.in/#talk) or write to `contact@getgaruda.in`.

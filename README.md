@@ -5,8 +5,9 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Understand the impact of AI-written changes before they merge.</strong><br>
-  Garuda maps your codebase and the rules your team already wrote down, briefs your AI agent before it edits, then checks the resulting change for what it affects, the violations it introduces and anything it could not analyse. It runs on your own machine, so your code never leaves it.
+  <strong>Understand every system. Govern every change. Orchestrate every agent.</strong><br>
+  <em>The control plane for AI-driven software change.</em><br>
+  Deterministic AST graphs, contract (<code>P5</code>) and live OTel (<code>P7</code>) verification, and Merkle-sealed receipts—running inside your own CI so source code never leaves your network.
 </p>
 
 <p align="center">
@@ -41,6 +42,17 @@
 - **Never passes what it could not see.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
 - **Keeps a record you can trust.** Every check produces a tamper-evident receipt, so a reviewer knows what was checked, by which build, and what was not.
 - **Posts a PR Change Brief with service & owner impact.** Traces modified symbols backwards to HTTP/CLI/service entrypoints via `services.yaml` and `CODEOWNERS`, posts one idempotent PR comment (with optional branded `garuda[bot]` App support), and can fail on BLOCK or REVIEW.
+- **Verifies API contracts & live OTel runtime (`P5` & `P7`).** Runs `garuda contract scan|diff` across OpenAPI, Protobuf, and GraphQL specs to catch contractual holes, undocumented endpoints, and ghost dependencies, and `garuda runtime reconcile` to verify exported handlers against live OpenTelemetry traces.
+
+## The Garuda Platform: Engine · Teams · Harness
+
+Garuda is a **Software Change Control & Agent Orchestration** platform built around one open-source engine and two commercial control-plane layers. We keep what is available today distinct from what is in early access or development:
+
+| Product | Status | Responsibility | Where it runs |
+| :--- | :--- | :--- | :--- |
+| **Garuda Engine** (Apache-2.0, this repo) | **Available Today** | Understand every system & govern every change: AST graph, blast radius, **60 MCP tools** (47 read-only, 13 mutating), Talon active guard, `pr-brief` + `services.yaml`, `P5` Contract Intelligence (`garuda contract`), `P7` OTel Reconciliation (`garuda runtime reconcile`), `P11` Change History, `P12` Briefs/Draft ADRs/PDF reports, MCP HTTP + OAuth 2.1, RFC 6962 Merkle ledger. | Your machine & CI (source code never leaves) |
+| **Garuda Teams** (Private) | **Early Access** | Coordinate teams, ownership & approvals: GitHub App Check Runs & cross-team PR briefs, OIDC metadata-only ingest, offline Ed25519 access keys (`glk1.`). *In development*: org-wide multi-repo rollups, Slack/MS Teams/Outlook manager alerts, hosted Connect-by-URL MCP gateway. | Metadata-only control plane (never clones your code) |
+| **Garuda Harness** (Private) | **In Development** | Orchestrate every agent under your rules: Change Passports, receipt-bound human approvals, no-code `.github/garuda-harness.yml` role/budget setup, Live Orchestration Studio, and parallel agent execution with hard spend/scope caps. | Your CI runners / private control plane |
 
 ## Proof: 11 open-source codebases, one laptop
 

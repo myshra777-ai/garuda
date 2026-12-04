@@ -93,7 +93,7 @@ categories:
       - name: "Active MCP Server Enforcement (bin/garuda-mcp)"
         status: "production"
         verification_tier: "63/63 Checks in scripts/mcp_verify.py"
-        supported_semantics: "54 MCP tools, prompts/list (garuda.architectural_contract), resources/list (garuda://workspace/contract), and automatic first-call guardrail injection"
+        supported_semantics: "60 MCP tools, prompts/list (garuda.architectural_contract), resources/list (garuda://workspace/contract), and automatic first-call guardrail injection"
         invariant: "JSON-RPC 2.0 Spec Compliant"
 
       - name: "Deterministic Self-Repair Loop (garuda talon guard & run)"

@@ -205,7 +205,7 @@ Every policy file specifies `when` predicates evaluated against the workspace gr
 
 ## 4. Active MCP Surface (`bin/garuda-mcp`)
 
-`bin/garuda-mcp` speaks JSON-RPC 2.0 over stdio (`protocolVersion: "2025-06-18"`), advertises `tools`, `prompts`, and `resources` capabilities, and exposes **54 deterministic tools**:
+`bin/garuda-mcp` speaks JSON-RPC 2.0 over stdio (`protocolVersion: "2025-06-18"`), advertises `tools`, `prompts`, and `resources` capabilities, and exposes **60 deterministic tools**:
 
 | Category | Tool Name | Whitelisted Arguments | Purpose |
 | :--- | :--- | :--- | :--- |
