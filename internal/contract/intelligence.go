@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -284,36 +285,57 @@ func isOpenAPIFile(lowerName string) bool {
 	return strings.Contains(lowerName, "openapi") || strings.Contains(lowerName, "swagger")
 }
 
+type openAPIDoc struct {
+	OpenAPI  string `yaml:"openapi" json:"openapi"`
+	Swagger  string `yaml:"swagger" json:"swagger"`
+	BasePath string `yaml:"basePath" json:"basePath"`
+	Servers  []struct {
+		URL string `yaml:"url" json:"url"`
+	} `yaml:"servers" json:"servers"`
+	Paths map[string]map[string]any `yaml:"paths" json:"paths"`
+}
+
+func extractServerBasePath(doc openAPIDoc) string {
+	if bp := strings.TrimSpace(doc.BasePath); bp != "" && bp != "/" {
+		return strings.TrimRight(bp, "/")
+	}
+	for _, srv := range doc.Servers {
+		u, err := url.Parse(strings.TrimSpace(srv.URL))
+		if err != nil {
+			continue
+		}
+		p := strings.TrimRight(strings.TrimSpace(u.Path), "/")
+		if p != "" && p != "/" && !strings.Contains(p, "{") {
+			return p
+		}
+	}
+	return ""
+}
+
 // ParseOpenAPISpec extracts HTTP endpoints, required parameters, and top-level response fields.
 func ParseOpenAPISpec(data []byte, fileLabel string) ([]SpecEndpoint, error) {
-	var raw map[string]interface{}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		if yErr := yaml.Unmarshal(data, &raw); yErr != nil {
+	var doc openAPIDoc
+	if err := json.Unmarshal(data, &doc); err != nil {
+		if yErr := yaml.Unmarshal(data, &doc); yErr != nil {
 			return nil, yErr
 		}
 	}
-	if raw == nil {
-		return nil, fmt.Errorf("empty spec")
+	if strings.TrimSpace(doc.OpenAPI) == "" && strings.TrimSpace(doc.Swagger) == "" {
+		return nil, fmt.Errorf("not an openapi/swagger document")
 	}
-	// Must look like OpenAPI 3.x or Swagger 2.x
-	if _, ok := raw["openapi"]; !ok {
-		if _, ok2 := raw["swagger"]; !ok2 {
-			return nil, fmt.Errorf("not an openapi/swagger document")
-		}
-	}
-	pathsObj, ok := raw["paths"].(map[string]interface{})
-	if !ok {
+	if len(doc.Paths) == 0 {
 		return nil, nil
 	}
 
+	basePrefix := extractServerBasePath(doc)
 	lineMap := indexPathLines(string(data))
 	var endpoints []SpecEndpoint
-	for rawPath, pathItemAny := range pathsObj {
-		pathItem, ok := pathItemAny.(map[string]interface{})
-		if !ok {
-			continue
+	for rawPath, pathItem := range doc.Paths {
+		fullPath := rawPath
+		if basePrefix != "" && !strings.HasPrefix(rawPath, basePrefix+"/") && rawPath != basePrefix {
+			fullPath = basePrefix + rawPath
 		}
-		norm := NormalizeRoutePath(rawPath)
+		norm := NormalizeRoutePath(fullPath)
 		for methodKey, opAny := range pathItem {
 			method := strings.ToUpper(strings.TrimSpace(methodKey))
 			if !httpMethods[method] {
@@ -323,7 +345,7 @@ func ParseOpenAPISpec(data []byte, fileLabel string) ([]SpecEndpoint, error) {
 			ep := SpecEndpoint{
 				Format:         FormatOpenAPI,
 				Method:         method,
-				Path:           rawPath,
+				Path:           fullPath,
 				NormalizedPath: norm,
 				File:           fileLabel,
 				Line:           lineMap[rawPath],
