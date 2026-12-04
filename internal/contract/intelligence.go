@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -98,6 +97,7 @@ type ContractReport struct {
 	CodeRoutes    []CodeRoute        `json:"code_routes"`
 	ClientCalls   []ClientCall       `json:"client_calls"`
 	Mismatches    []ContractMismatch `json:"mismatches"`
+	CoverageNote  string             `json:"coverage_note,omitempty"`
 	Summary       ContractSummary    `json:"summary"`
 }
 
@@ -155,8 +155,19 @@ var (
 
 	// JS/TS route patterns: app.get('/api/...'), router.post("/api/...")
 	jsRouteRe = regexp.MustCompile(`(?i)\b(?:app|router|fastify|server)\.(get|post|put|delete|patch)\(\s*["'\x60](/[^"'\x60\s]+)["'\x60]`)
-	// Python FastAPI/Flask patterns: @app.get("/api/..."), @router.post("/api/...")
-	pyRouteRe = regexp.MustCompile(`(?i)@(?:app|router|bp)\.(get|post|put|delete|patch)\(\s*["'](/[^"'\s]+)["']`)
+	// Go oapi-codegen / chi MethodFunc pattern
+	goMethodFuncRe = regexp.MustCompile(`\.(?:MethodFunc|Method)\(\s*"(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)"\s*,\s*"(/[^"\s]+)"`)
+
+	// Next.js / Medusa file-system route handler exports: export async function GET(...) / export const POST =
+	fsRouteExportRe = regexp.MustCompile(`(?m)^\s*export\s+(?:async\s+function|const|function)\s+(GET|POST|PUT|DELETE|PATCH)\b`)
+
+	// TSOA / NestJS class + method decorators: @Route("api/v1/...") + @Get("...")
+	tsoaClassRouteRe  = regexp.MustCompile(`(?i)@(?:Route|Controller)\(\s*["']([^"']+)["']`)
+	tsoaMethodRouteRe = regexp.MustCompile(`(?i)@(Get|Post|Put|Delete|Patch)\(\s*(?:["']([^"']*)["'])?`)
+
+	// Python FastAPI/Flask patterns: APIRouter(prefix="/v1/..."), @router.get("/...")
+	pyPrefixRe = regexp.MustCompile(`(?i)APIRouter\([^)]*prefix\s*=\s*["']([^"']+)["']`)
+	pyRouteRe  = regexp.MustCompile(`(?i)@(?:app|router|bp)\.(get|post|put|delete|patch)\(\s*["'](/[^"'\s]*)["']`)
 
 	// Internal API client call patterns across JS/TS, Go, and Python
 	jsFetchCallRe = regexp.MustCompile(`\b(?:fetch|axios\.(?:get|post|put|delete|patch))\(\s*["'\x60]((?:/api/|/v[0-9]+/)[^"'\x60\s?]+)["'\x60?]`)
@@ -231,7 +242,7 @@ func AnalyzeRepository(repoPath string) (*ContractReport, error) {
 		lower := strings.ToLower(name)
 
 		switch {
-		case isOpenAPIFile(lower):
+		case isOpenAPIFile(lower) && !isMirrorDocSpec(rel):
 			data, rErr := os.ReadFile(path)
 			if rErr != nil {
 				return nil
@@ -278,6 +289,13 @@ func AnalyzeRepository(repoPath string) (*ContractReport, error) {
 	return report, nil
 }
 
+func isMirrorDocSpec(rel string) bool {
+	l := strings.ToLower(rel)
+	return strings.HasPrefix(l, "www/") || strings.HasPrefix(l, "website/") ||
+		strings.Contains(l, "/www/") || strings.Contains(l, "/apps/resources/") ||
+		strings.Contains(l, "/apps/api-reference/")
+}
+
 func isOpenAPIFile(lowerName string) bool {
 	if !(strings.HasSuffix(lowerName, ".yaml") || strings.HasSuffix(lowerName, ".yml") || strings.HasSuffix(lowerName, ".json")) {
 		return false
@@ -285,57 +303,36 @@ func isOpenAPIFile(lowerName string) bool {
 	return strings.Contains(lowerName, "openapi") || strings.Contains(lowerName, "swagger")
 }
 
-type openAPIDoc struct {
-	OpenAPI  string `yaml:"openapi" json:"openapi"`
-	Swagger  string `yaml:"swagger" json:"swagger"`
-	BasePath string `yaml:"basePath" json:"basePath"`
-	Servers  []struct {
-		URL string `yaml:"url" json:"url"`
-	} `yaml:"servers" json:"servers"`
-	Paths map[string]map[string]any `yaml:"paths" json:"paths"`
-}
-
-func extractServerBasePath(doc openAPIDoc) string {
-	if bp := strings.TrimSpace(doc.BasePath); bp != "" && bp != "/" {
-		return strings.TrimRight(bp, "/")
-	}
-	for _, srv := range doc.Servers {
-		u, err := url.Parse(strings.TrimSpace(srv.URL))
-		if err != nil {
-			continue
-		}
-		p := strings.TrimRight(strings.TrimSpace(u.Path), "/")
-		if p != "" && p != "/" && !strings.Contains(p, "{") {
-			return p
-		}
-	}
-	return ""
-}
-
 // ParseOpenAPISpec extracts HTTP endpoints, required parameters, and top-level response fields.
 func ParseOpenAPISpec(data []byte, fileLabel string) ([]SpecEndpoint, error) {
-	var doc openAPIDoc
-	if err := json.Unmarshal(data, &doc); err != nil {
-		if yErr := yaml.Unmarshal(data, &doc); yErr != nil {
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		if yErr := yaml.Unmarshal(data, &raw); yErr != nil {
 			return nil, yErr
 		}
 	}
-	if strings.TrimSpace(doc.OpenAPI) == "" && strings.TrimSpace(doc.Swagger) == "" {
-		return nil, fmt.Errorf("not an openapi/swagger document")
+	if raw == nil {
+		return nil, fmt.Errorf("empty spec")
 	}
-	if len(doc.Paths) == 0 {
+	// Must look like OpenAPI 3.x or Swagger 2.x
+	if _, ok := raw["openapi"]; !ok {
+		if _, ok2 := raw["swagger"]; !ok2 {
+			return nil, fmt.Errorf("not an openapi/swagger document")
+		}
+	}
+	pathsObj, ok := raw["paths"].(map[string]interface{})
+	if !ok {
 		return nil, nil
 	}
 
-	basePrefix := extractServerBasePath(doc)
 	lineMap := indexPathLines(string(data))
 	var endpoints []SpecEndpoint
-	for rawPath, pathItem := range doc.Paths {
-		fullPath := rawPath
-		if basePrefix != "" && !strings.HasPrefix(rawPath, basePrefix+"/") && rawPath != basePrefix {
-			fullPath = basePrefix + rawPath
+	for rawPath, pathItemAny := range pathsObj {
+		pathItem, ok := pathItemAny.(map[string]interface{})
+		if !ok {
+			continue
 		}
-		norm := NormalizeRoutePath(fullPath)
+		norm := NormalizeRoutePath(rawPath)
 		for methodKey, opAny := range pathItem {
 			method := strings.ToUpper(strings.TrimSpace(methodKey))
 			if !httpMethods[method] {
@@ -345,7 +342,7 @@ func ParseOpenAPISpec(data []byte, fileLabel string) ([]SpecEndpoint, error) {
 			ep := SpecEndpoint{
 				Format:         FormatOpenAPI,
 				Method:         method,
-				Path:           fullPath,
+				Path:           rawPath,
 				NormalizedPath: norm,
 				File:           fileLabel,
 				Line:           lineMap[rawPath],
@@ -512,12 +509,62 @@ func parseGraphQLSpec(content, fileLabel string) []SpecEndpoint {
 	return eps
 }
 
+func deriveFileSystemRoute(relPath string) string {
+	base := strings.ToLower(filepath.Base(relPath))
+	if base != "route.ts" && base != "route.js" {
+		return ""
+	}
+	dir := filepath.ToSlash(filepath.Dir(relPath))
+	idx := strings.Index(dir, "/api/")
+	if idx < 0 {
+		if strings.HasSuffix(dir, "/api") {
+			return "/api"
+		}
+		return ""
+	}
+	sub := dir[idx+len("/api"):]
+	parts := strings.Split(sub, "/")
+	for i, p := range parts {
+		if strings.HasPrefix(p, "[") && strings.HasSuffix(p, "]") {
+			parts[i] = "{" + strings.Trim(p, "[]") + "}"
+		}
+	}
+	route := strings.Join(parts, "/")
+	if !strings.HasPrefix(route, "/") {
+		route = "/" + route
+	}
+	return route
+}
+
 func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 	data, err := os.ReadFile(absPath)
 	if err != nil {
 		return
 	}
-	lines := strings.Split(string(data), "\n")
+	content := string(data)
+	lines := strings.Split(content, "\n")
+
+	if lang == "javascript" {
+		if fsRoute := deriveFileSystemRoute(relPath); fsRoute != "" {
+			for _, m := range fsRouteExportRe.FindAllStringSubmatchIndex(content, -1) {
+				method := strings.ToUpper(content[m[2]:m[3]])
+				lineNum := 1 + strings.Count(content[:m[0]], "\n")
+				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
+					Method: method, Path: fsRoute, NormalizedPath: NormalizeRoutePath(fsRoute),
+					Language: lang, File: relPath, Line: lineNum,
+				})
+			}
+		}
+	}
+
+	pyPrefix := ""
+	if lang == "python" {
+		if pm := pyPrefixRe.FindStringSubmatch(content); pm != nil {
+			pyPrefix = strings.TrimRight(strings.TrimSpace(pm[1]), "/")
+		}
+	}
+
+	tsoaBase := ""
 	for idx, line := range lines {
 		lineNum := idx + 1
 		switch lang {
@@ -538,6 +585,12 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 					Language: lang, File: relPath, Line: lineNum,
 				})
 			}
+			if m := goMethodFuncRe.FindStringSubmatch(line); m != nil {
+				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
+					Method: strings.ToUpper(m[1]), Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
+					Language: lang, File: relPath, Line: lineNum,
+				})
+			}
 			if m := goHTTPReqRe.FindStringSubmatch(line); m != nil {
 				method := strings.ToUpper(strings.TrimSpace(m[1]))
 				if method == "" {
@@ -549,6 +602,22 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 				})
 			}
 		case "javascript":
+			if m := tsoaClassRouteRe.FindStringSubmatch(line); m != nil {
+				tsoaBase = "/" + strings.Trim(strings.TrimSpace(m[1]), "/")
+			}
+			if tsoaBase != "" {
+				if m := tsoaMethodRouteRe.FindStringSubmatch(line); m != nil {
+					sub := strings.Trim(strings.TrimSpace(m[2]), "/")
+					full := tsoaBase
+					if sub != "" {
+						full = tsoaBase + "/" + sub
+					}
+					report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
+						Method: strings.ToUpper(m[1]), Path: full, NormalizedPath: NormalizeRoutePath(full),
+						Language: lang, File: relPath, Line: lineNum,
+					})
+				}
+			}
 			if m := jsRouteRe.FindStringSubmatch(line); m != nil {
 				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
 					Method: strings.ToUpper(m[1]), Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
@@ -563,8 +632,12 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 			}
 		case "python":
 			if m := pyRouteRe.FindStringSubmatch(line); m != nil {
+				full := m[2]
+				if pyPrefix != "" && !strings.HasPrefix(full, pyPrefix) {
+					full = pyPrefix + full
+				}
 				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
-					Method: strings.ToUpper(m[1]), Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
+					Method: strings.ToUpper(m[1]), Path: full, NormalizedPath: NormalizeRoutePath(full),
 					Language: lang, File: relPath, Line: lineNum,
 				})
 			}
@@ -602,20 +675,42 @@ func reconcileContracts(report *ContractReport) {
 		}
 	}
 
-	// 1. Contractual Holes: OpenAPI endpoint missing in code routes (when code routes exist)
-	if len(report.CodeRoutes) > 0 {
+	// 1. Contractual Holes: Deduplicate OpenAPI endpoints and apply epistemic coverage guard
+	// when a repo uses a code-generated or framework router with low static route match ratio.
+	if len(report.CodeRoutes) > 0 && len(openAPIEndpoints) > 0 {
+		deduped := make([]SpecEndpoint, 0, len(openAPIEndpoints))
+		seenSpec := map[string]bool{}
+		matchedCount := 0
 		for _, ep := range openAPIEndpoints {
-			if !codeMethodPathSet[ep.Method+" "+ep.NormalizedPath] && !codePathSet[ep.NormalizedPath] {
-				report.Mismatches = append(report.Mismatches, ContractMismatch{
-					Kind:        MismatchContractualHole,
-					Severity:    "HIGH",
-					Method:      ep.Method,
-					Path:        ep.Path,
-					File:        ep.File,
-					Line:        ep.Line,
-					Summary:     fmt.Sprintf("Spec declares %s %s, but no matching handler route was found in code", ep.Method, ep.Path),
-					Remediation: "Implement the handler route or remove the stale endpoint from the OpenAPI specification.",
-				})
+			k := ep.Method + " " + ep.NormalizedPath
+			if seenSpec[k] {
+				continue
+			}
+			seenSpec[k] = true
+			deduped = append(deduped, ep)
+			if codeMethodPathSet[k] || codePathSet[ep.NormalizedPath] {
+				matchedCount++
+			}
+		}
+		if len(deduped) > 20 && float64(matchedCount)/float64(len(deduped)) < 0.15 {
+			report.CoverageNote = fmt.Sprintf(
+				"Static route extraction matched %d/%d unique OpenAPI endpoints; remaining routes appear framework- or codegen-routed and were not flagged as contractual holes.",
+				matchedCount, len(deduped),
+			)
+		} else {
+			for _, ep := range deduped {
+				if !codeMethodPathSet[ep.Method+" "+ep.NormalizedPath] && !codePathSet[ep.NormalizedPath] {
+					report.Mismatches = append(report.Mismatches, ContractMismatch{
+						Kind:        MismatchContractualHole,
+						Severity:    "HIGH",
+						Method:      ep.Method,
+						Path:        ep.Path,
+						File:        ep.File,
+						Line:        ep.Line,
+						Summary:     fmt.Sprintf("Spec declares %s %s, but no matching handler route was found in code", ep.Method, ep.Path),
+						Remediation: "Implement the handler route or remove the stale endpoint from the OpenAPI specification.",
+					})
+				}
 			}
 		}
 	}
