@@ -9,9 +9,9 @@
   "mcp_protocol_version": "2025-06-18",
   "counts": {
     "binaries": 4,
-    "mcp_tools": 59,
+    "mcp_tools": 60,
     "mcp_mutating_tools": 13,
-    "mcp_readonly_tools": 46,
+    "mcp_readonly_tools": 47,
     "mcp_prompts": 1,
     "mcp_resources": 2,
     "dashboard_surfaces": 10,
@@ -23,7 +23,7 @@
     "compiler_fixture_benchmarks": 24,
     "synthetic_runtime_contradiction_simulations": 10,
     "mcp_protocol_verification_checks": 63,
-    "mcp_behavioral_unit_tests": 59,
+    "mcp_behavioral_unit_tests": 60,
     "skills": 6
   },
   "binaries": [
