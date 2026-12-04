@@ -19,7 +19,7 @@ This playbook is the complete operational guide for installing, configuring, and
 9. [Ingesting & Verifying Markdown ADRs (`garuda docs`)](#9-ingesting--verifying-markdown-adrs-garuda-docs)
 10. [Runtime OpenTelemetry Verification & Contradiction Quarantine](#10-runtime-opentelemetry-verification--contradiction-quarantine)
 11. [10-Surface Software Intelligence Instrument (`/dashboard` PWA)](#11-10-surface-software-intelligence-instrument-dashboard-pwa)
-12. [54 MCP Tools, Prompts & Resources](#12-54-mcp-tools-prompts--resources)
+12. [60 MCP Tools, Prompts & Resources](#12-60-mcp-tools-prompts--resources)
 13. [Multi-Agent Checkpoints, Handoff & Resume](#13-multi-agent-checkpoints-handoff--resume)
 14. [Enforcing Gates in CI/CD & Pre-Commit](#14-enforcing-gates-in-cicd--pre-commit)
 15. [Troubleshooting & Common Error Reference](#15-troubleshooting--common-error-reference)
@@ -56,7 +56,7 @@ AI coding agents (**Cursor**, **Claude Code**, **Codex**, **Devin**, **Windsurf*
 - **Product Managers & Non-Technical Founders:** Run one command in Windows PowerShell (`install.ps1`) or macOS Terminal (`install.sh`) with **zero pre-installed dependencies**. Open `http://localhost:8080/dashboard` (or install it as a desktop/mobile PWA) to inspect workspace health, high-risk coupling hubs, whether AI-generated features obey documented architecture rules, and an auditable decision log.
 - **Software Engineers:** Run `garuda talon brief <Symbol>` before refactoring to see every caller and active rule, and run `garuda check --diff HEAD` to check only your uncommitted changes without getting blocked by pre-existing baseline debt.
 - **Staff / Principal Architects:** Commit declarative rules in `policies/*.yaml` and Markdown ADRs in `docs/adr/*.md`. Garuda compiles them into `.garuda/TALON_CONTRACT.md` and enforces them automatically across every developer's editor, pre-commit hook, and CI pipeline.
-- **AI Coding Agents (Cursor, Claude Code, Codex, Windsurf):** Receive active architectural guardrails on the very first MCP call (`GARUDA_TALON_ENFORCE=true`), query 54 deterministic MCP tools, and receive structured **Self-Repair Prompts** whenever an edit triggers a `BLOCK`.
+- **AI Coding Agents (Cursor, Claude Code, Codex, Windsurf):** Receive active architectural guardrails on the very first MCP call (`GARUDA_TALON_ENFORCE=true`), query 60 deterministic MCP tools, and receive structured **Self-Repair Prompts** whenever an edit triggers a `BLOCK`.
 - **Security & Governance Leads:** Verify cryptographic RFC 6962 Merkle inclusion proofs for every saved architecture decision and inspect quarantined runtime OpenTelemetry contradictions.
 
 ---
@@ -272,12 +272,12 @@ Press `⌘K` (macOS) or `Ctrl+K` (Windows/Linux/Chromebook) from any surface to 
 
 ---
 
-## 12. 54 MCP Tools, Prompts & Resources
+## 12. 60 MCP Tools, Prompts & Resources
 
 `bin/garuda-mcp` implements JSON-RPC 2.0 over stdio and exposes:
 - **MCP Prompts (`prompts/list`, `prompts/get`):** `garuda.architectural_contract`
 - **MCP Resources (`resources/list`, `resources/read`):** `garuda://workspace/contract`, `garuda://workspace/adr-guardrails`
-- **54 MCP Tools (`tools/list`, `tools/call`)**, grouped below by purpose. The complete, generated table with read-only/mutating mode is in [docs/API.md](docs/API.md#the-54-mcp-tools):
+- **60 MCP Tools (`tools/list`, `tools/call`)**, grouped below by purpose. The complete, generated table with read-only/mutating mode is in [docs/API.md](docs/API.md):
   - *Active Talon Enforcement:* `garuda.talon_pre_edit`, `garuda.talon_verify_edit`
   - *Orientation & Discovery:* `garuda.briefing`, `garuda.entities`, `garuda.find_entity`, `garuda.inspect`, `garuda.query`
   - *Topology & Impact:* `garuda.neighbors`, `garuda.blast_radius`, `garuda.implementers`, `garuda.subclasses`, `garuda.get_impact`, `garuda.get_lineage`

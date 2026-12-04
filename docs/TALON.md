@@ -108,7 +108,7 @@ Talon runs the given CLI agent command, checks the resulting working-tree diff, 
 
 ## MCP integration
 
-The MCP server exposes 54 tools (see [docs/API.md](API.md#the-54-mcp-tools)), including:
+The MCP server exposes 60 tools (see [docs/API.md](API.md)), including:
 
 - `garuda.talon_pre_edit` — targeted pre-edit context and guardrails.
 - `garuda.talon_verify_edit` — post-edit sync/check and repair feedback.

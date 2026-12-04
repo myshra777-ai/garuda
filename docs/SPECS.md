@@ -323,7 +323,7 @@ Garuda exposes MCP over line-delimited JSON-RPC on standard input and output. Th
 
 ### Current tools
 
-The current catalog contains **54 tools** (plus `prompts/list` -> `garuda.architectural_contract` and `resources/list` -> `garuda://workspace/contract`, `garuda://workspace/adr-guardrails`) across Active Talon enforcement, session, graph, governance, and coordination groups.
+The current catalog contains **60 tools** (plus `prompts/list` -> `garuda.architectural_contract` and `resources/list` -> `garuda://workspace/contract`, `garuda://workspace/adr-guardrails`) across Active Talon enforcement, session, graph, governance, and coordination groups.
 
 | Group | Tools |
 |---|---|
@@ -900,7 +900,7 @@ Garuda's local engine remains free and open source under Apache 2.0. Paid/early-
 
 ## 30. MCP over HTTP + OAuth 2.1, Change History (`P11`), Reports & Briefs (`P12`) & Offline Access Keys
 
-- **MCP over Streamable HTTP (`cmd/garuda-mcp/http_transport.go`, `oauth.go`)**: Serves all 58 tools over streamable HTTP (`2025-06-18`) with OAuth 2.1 (PKCE S256, dynamic client registration, refresh tokens), HMAC-signed workspace keys (`garuda-mcp keys create`), tenant/workspace pinning, and nested-symlink path confinement.
+- **MCP over Streamable HTTP (`cmd/garuda-mcp/http_transport.go`, `oauth.go`)**: Serves all 60 tools over streamable HTTP (`2025-06-18`) with OAuth 2.1 (PKCE S256, dynamic client registration, refresh tokens), HMAC-signed workspace keys (`garuda-mcp keys create`), tenant/workspace pinning, and nested-symlink path confinement.
 - **Change History (`internal/history/`, `migrations/105_change_history_and_rule_trends.sql`)**: Bounded incremental git history window, `git blame` finding attribution with strict hex SHA & relative path sanitization, written-rule violation trends, and commit-message decisions (author details omitted by default).
 - **Reports & Briefs (`internal/briefing/`, `internal/report/`, `internal/knowledge/pdftext.go`)**: First-connect agent onboarding briefs (`garuda.onboarding_brief`, `GET /api/v1/dashboard/onboarding-brief`), human-approved draft ADRs + YAML policies (`garuda.draft_adr`), stdlib PDF text extraction, and workspace PDF report export (`GET /api/v1/dashboard/report.pdf`).
 - **Offline Ed25519 Access Keys (`internal/license/`, `docs/ACCESS_KEYS.md`)**: Verifies `glk1.` keys locally against embedded Ed25519 public keys with zero network calls (`garuda license status|activate|remove`, `/api/v1/dashboard/license`).
