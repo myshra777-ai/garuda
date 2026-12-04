@@ -5634,6 +5634,8 @@ function renderPlanViews() {
         renderPlanAccess(p, st);
     });
     renderPlansTable();
+    applyPaidFeatureGating();
+    syncUnlockedStudios();
 }
 
 function renderPlanAccess(product, st) {
@@ -5785,7 +5787,7 @@ async function loadChangeHistoryDrawer() {
         var d = await res.json();
         var commits = d.commits || [];
         var trends = d.rule_trends || [];
-        var decisions = d.extracted_decisions || [];
+        var decisions = (d.commit_decisions || []).concat(d.doc_decisions || []);
         var html = "";
         if (d.message && commits.length === 0) {
             html += '<div class="row-meta" style="margin-bottom:10px;">' + escapeHTML(d.message) + '</div>';
@@ -5794,7 +5796,7 @@ async function loadChangeHistoryDrawer() {
             html += '<div class="detail-section-title">Written-Rule Violation Trends (' + trends.length + ')</div><div class="list" style="margin-bottom:12px;">';
             trends.slice(0, 8).forEach(function(tr) {
                 html += '<div class="list-row"><div class="row-main"><div class="row-title"><code>' + escapeHTML(tr.rule_id || "") + '</code> ' + escapeHTML(tr.rule_title || "") + '</div>' +
-                    '<div class="row-meta">Trend: <strong>' + escapeHTML(tr.trend || "stable") + '</strong> · Current violations: ' + escapeHTML(String(tr.current_count || 0)) + (tr.first_broken_commit ? (' · First broken: <code>' + escapeHTML(tr.first_broken_commit.slice(0, 8)) + '</code>') : '') + '</div></div></div>';
+                    '<div class="row-meta">Trend: <strong>' + escapeHTML(tr.trend || "stable") + '</strong> · Current violations: ' + escapeHTML(String(tr.current_violations || 0)) + (tr.first_broken_commit ? (' · First broken: <code>' + escapeHTML(tr.first_broken_commit.slice(0, 8)) + '</code>') : '') + '</div></div></div>';
             });
             html += '</div>';
         }
@@ -5802,7 +5804,7 @@ async function loadChangeHistoryDrawer() {
             html += '<div class="detail-section-title">Historical Decisions from Commits &amp; Docs (' + decisions.length + ')</div><div class="list" style="margin-bottom:12px;">';
             decisions.slice(0, 6).forEach(function(dec) {
                 html += '<div class="list-row"><div class="row-main"><div class="row-title">' + escapeHTML(dec.summary || dec.title || "") + '</div>' +
-                    '<div class="row-meta mono">' + escapeHTML(dec.source_kind || "") + (dec.source_ref ? (' · ' + escapeHTML(dec.source_ref)) : '') + '</div></div></div>';
+                    '<div class="row-meta mono">' + escapeHTML(dec.source || "") + (dec.commit_sha ? (' · ' + escapeHTML(dec.commit_sha.slice(0, 8))) : '') + '</div></div></div>';
             });
             html += '</div>';
         }
@@ -5905,3 +5907,454 @@ function copyDraftADROutput() {
         });
     }
 }
+
+
+// ============================================================================
+// PREMIUM GARUDA TEAMS & HARNESS UX (v1.9.16)
+// ============================================================================
+var stageState = {
+    teams:   { step: 0, playing: true, timer: null },
+    harness: { step: 0, playing: true, timer: null }
+};
+var teamsLatestBriefMarkdown = "";
+var harnessPaused = false;
+
+function applyPaidFeatureGating() {
+    var teamsUnlocked = licenseUnlocks("teams");
+    var harnessUnlocked = licenseUnlocks("harness");
+    document.querySelectorAll("[data-paid-product]").forEach(function(el) {
+        var prod = el.getAttribute("data-paid-product");
+        var unlocked = prod === "harness" ? harnessUnlocked : teamsUnlocked;
+        el.classList.toggle("paid-gated", !unlocked);
+    });
+    document.querySelectorAll("[data-lock-pill]").forEach(function(pill) {
+        var prod = pill.getAttribute("data-lock-pill");
+        var unlocked = prod === "harness" ? harnessUnlocked : teamsUnlocked;
+        pill.style.display = unlocked ? "none" : "inline-flex";
+    });
+}
+
+function requirePaidFeature(product, featureLabel, fn) {
+    if (licenseUnlocks(product)) {
+        if (typeof fn === "function") return fn();
+        return true;
+    }
+    openUpgradeGateModal(product, featureLabel);
+    return false;
+}
+
+function handlePaidHistoryToggle(detailsEl) {
+    if (!licenseUnlocks("teams")) {
+        detailsEl.open = false;
+        openUpgradeGateModal("teams", "Git Change History & Rule Trends (P11)");
+        return;
+    }
+    loadChangeHistoryDrawer();
+}
+
+function openUpgradeGateModal(product, featureLabel) {
+    var modal = document.getElementById("upgrade-gate-modal");
+    if (!modal) { showView("plans"); return; }
+    var name = product === "harness" ? "Garuda Harness" : "Garuda Teams";
+    var kicker = document.getElementById("upgrade-gate-kicker");
+    var title = document.getElementById("upgrade-gate-title");
+    var desc = document.getElementById("upgrade-gate-desc");
+    if (kicker) kicker.textContent = name.toUpperCase() + " · PAID PLAN FEATURE";
+    if (title) title.textContent = "Unlock " + (featureLabel || name);
+    if (desc) desc.textContent = (featureLabel || "This feature") + " is included in " + name + ". Enter your access key to unlock it immediately on this machine.";
+    modal.classList.add("open");
+}
+
+function closeUpgradeGateModal() {
+    var modal = document.getElementById("upgrade-gate-modal");
+    if (modal) modal.classList.remove("open");
+}
+
+function syncUnlockedStudios() {
+    var teamsUnlocked = licenseUnlocks("teams");
+    var tLocked = document.getElementById("teams-locked-showcase");
+    var tStudio = document.getElementById("teams-unlocked-studio");
+    if (tLocked) tLocked.style.display = teamsUnlocked ? "none" : "block";
+    if (tStudio) tStudio.style.display = teamsUnlocked ? "block" : "none";
+    if (teamsUnlocked) {
+        refreshTeamsStudio();
+    } else {
+        startStageAutoplay("teams");
+    }
+
+    var harnessUnlocked = licenseUnlocks("harness");
+    var hLocked = document.getElementById("harness-locked-showcase");
+    var hStudio = document.getElementById("harness-unlocked-studio");
+    if (hLocked) hLocked.style.display = harnessUnlocked ? "none" : "block";
+    if (hStudio) hStudio.style.display = harnessUnlocked ? "block" : "none";
+    if (harnessUnlocked) {
+        refreshHarnessStudio();
+        updateHarnessYAMLPreview();
+    } else {
+        startStageAutoplay("harness");
+    }
+}
+
+// --- Animated 4-Step SVG Stage Controller ---
+function setStageStep(kind, step) {
+    var st = stageState[kind];
+    if (!st) return;
+    st.step = step % 4;
+    var root = document.getElementById(kind + "-stage");
+    if (!root) return;
+    root.querySelectorAll(".stage-step").forEach(function(btn) {
+        btn.classList.toggle("active", Number(btn.getAttribute("data-stage-step")) === st.step);
+    });
+    if (kind === "teams") {
+        var nodes = ["ts-node-diff", "ts-node-svc", "ts-node-own", "ts-node-proof"];
+        nodes.forEach(function(id, idx) {
+            var el = document.getElementById(id);
+            if (el) el.classList.toggle("active", idx <= st.step);
+        });
+        ["ts-edge-1", "ts-edge-2"].forEach(function(id) {
+            var e = document.getElementById(id);
+            if (e) e.classList.toggle("active", st.step >= 1);
+        });
+        ["ts-edge-3", "ts-edge-4"].forEach(function(id) {
+            var e = document.getElementById(id);
+            if (e) e.classList.toggle("active", st.step >= 3);
+        });
+    } else if (kind === "harness") {
+        var hMap = [
+            ["hs-node-plan"],
+            ["hs-node-plan", "hs-node-coder", "hs-node-tester", "hs-node-rev"],
+            ["hs-node-plan", "hs-node-coder", "hs-node-tester", "hs-node-rev", "hs-node-gate"],
+            ["hs-node-plan", "hs-node-coder", "hs-node-tester", "hs-node-rev", "hs-node-gate", "hs-node-pass"]
+        ];
+        var activeSet = hMap[st.step] || [];
+        ["hs-node-plan", "hs-node-coder", "hs-node-tester", "hs-node-rev", "hs-node-gate", "hs-node-pass"].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.classList.toggle("active", activeSet.indexOf(id) !== -1);
+        });
+        ["hs-edge-1", "hs-edge-2", "hs-edge-3"].forEach(function(id) {
+            var e = document.getElementById(id);
+            if (e) e.classList.toggle("active", st.step >= 1);
+        });
+        ["hs-edge-4", "hs-edge-5", "hs-edge-6"].forEach(function(id) {
+            var e = document.getElementById(id);
+            if (e) e.classList.toggle("active", st.step >= 2);
+        });
+        var e7 = document.getElementById("hs-edge-7");
+        if (e7) e7.classList.toggle("active", st.step >= 3);
+    }
+}
+
+function startStageAutoplay(kind) {
+    var st = stageState[kind];
+    if (!st || st.timer) return;
+    st.playing = true;
+    st.timer = setInterval(function() {
+        if (st.playing) setStageStep(kind, (st.step + 1) % 4);
+    }, 3200);
+}
+
+function toggleStageAutoplay(kind) {
+    var st = stageState[kind];
+    if (!st) return;
+    st.playing = !st.playing;
+    var btn = document.getElementById(kind + "-stage-toggle");
+    if (btn) btn.textContent = st.playing ? "Pause" : "Play";
+}
+
+// --- Unlocked Garuda Teams Control Center ---
+function switchTeamsStudioTab(tab) {
+    document.querySelectorAll("[data-teams-tab]").forEach(function(b) {
+        b.classList.toggle("active", b.getAttribute("data-teams-tab") === tab);
+    });
+    ["briefs", "history", "reports", "alerts"].forEach(function(p) {
+        var pane = document.getElementById("teams-pane-" + p);
+        if (pane) pane.style.display = p === tab ? "block" : "none";
+    });
+    if (tab === "history") loadTeamsHistoryPane();
+    if (tab === "alerts") loadTeamsAlertConfig();
+}
+
+async function refreshTeamsStudio() {
+    var ws1 = document.getElementById("teams-mcp-ws");
+    var ws2 = document.getElementById("teams-mcp-ws-2");
+    if (ws1) ws1.textContent = WORKSPACE || "default";
+    if (ws2) ws2.textContent = WORKSPACE || "default";
+
+    var briefBody = document.getElementById("teams-live-brief-body");
+    var feedBody = document.getElementById("teams-pr-feed-body");
+    try {
+        var res = await fetch("/api/v1/dashboard/pr-brief?workspace=" + encodeURIComponent(WORKSPACE), { headers: { "Accept": "application/json" } });
+        if (res.ok) {
+            var d = await res.json();
+            var svcs = (d && d.impacted_services) || [];
+            var eps = (d && d.reached_entrypoints) || [];
+            var owners = (d && d.impacted_owners) || [];
+            teamsLatestBriefMarkdown = (d && d.markdown) || "";
+            var ks = document.getElementById("ts-kpi-services");
+            var ke = document.getElementById("ts-kpi-entrypoints");
+            var ko = document.getElementById("ts-kpi-owners");
+            if (ks) ks.textContent = String(svcs.length);
+            if (ke) ke.textContent = String(eps.length);
+            if (ko) ko.textContent = String(owners.length);
+
+            if (briefBody) {
+                if (!svcs.length && !eps.length) {
+                    briefBody.innerHTML = '<div class="row-meta">No impacted services recorded for the latest workspace diff yet. Run <code>garuda pr-brief --diff main...HEAD</code> or open a PR to populate this feed.</div>';
+                } else {
+                    var html = '<div class="list">';
+                    svcs.slice(0, 6).forEach(function(s) {
+                        html += '<div class="list-row"><div class="row-main"><div class="row-title"><strong>' + escapeHTML(s.service_name || "") + '</strong>' +
+                            (s.tier ? ' <span class="kbd-chip">' + escapeHTML(s.tier) + '</span>' : '') + '</div>' +
+                            '<div class="row-meta">Severity: ' + escapeHTML(s.severity || "LOW") + ' · Affected: ' + escapeHTML(String(s.affected_count || 0)) +
+                            (s.owners && s.owners.length ? ' · Owners: ' + escapeHTML(s.owners.join(", ")) : '') + '</div></div></div>';
+                    });
+                    eps.slice(0, 5).forEach(function(ep) {
+                        var chain = (ep.call_path && ep.call_path.length) ? ep.call_path.join(" → ") : (ep.name || "");
+                        html += '<div class="list-row"><div class="row-main"><div class="row-title mono" style="font-size:12px;">' + escapeHTML(chain) + '</div>' +
+                            '<div class="row-meta">Entrypoint · ' + escapeHTML(ep.service_name || "service") + ' · ' + escapeHTML(ep.severity || "LOW") + '</div></div></div>';
+                    });
+                    html += '</div>';
+                    briefBody.innerHTML = html;
+                }
+            }
+        }
+    } catch (e) {
+        if (briefBody) briefBody.innerHTML = '<div class="row-meta">Could not load PR brief (' + escapeHTML(e.message || "error") + ').</div>';
+    }
+
+    if (feedBody) {
+        try {
+            var dRes = await fetch("/api/v1/dashboard/decisions?workspace=" + encodeURIComponent(WORKSPACE) + "&limit=8", { headers: { "Accept": "application/json" } });
+            if (dRes.ok) {
+                var dd = await dRes.json();
+                var items = (dd && (dd.decisions || dd.items)) || [];
+                if (!items.length) {
+                    feedBody.innerHTML = '<div class="row-meta">No PR checks or Merkle verdicts recorded yet in this workspace.</div>';
+                } else {
+                    feedBody.innerHTML = '<div class="list">' + items.slice(0, 6).map(function(it) {
+                        var title = it.title || it.summary || it.decision_id || "Governance Verdict";
+                        var meta = (it.status || it.outcome || "RECORDED") + (it.created_at ? " · " + formatPlanDate(it.created_at) : "");
+                        return '<div class="list-row"><div class="row-main"><div class="row-title">' + escapeHTML(title) + '</div><div class="row-meta mono">' + escapeHTML(meta) + '</div></div></div>';
+                    }).join("") + '</div>';
+                }
+            }
+        } catch (e) {
+            feedBody.innerHTML = '<div class="row-meta">Governance verdict feed unavailable.</div>';
+        }
+    }
+}
+
+function copyTeamsPRBrief() {
+    if (!teamsLatestBriefMarkdown) {
+        showToast("No PR Change Brief markdown available yet");
+        return;
+    }
+    navigator.clipboard.writeText(teamsLatestBriefMarkdown).then(function() {
+        showToast("Copied PR Change Brief Markdown");
+    });
+}
+
+async function loadTeamsHistoryPane() {
+    var body = document.getElementById("teams-history-pane-body");
+    if (!body) return;
+    body.innerHTML = '<div class="row-meta">Scanning bounded git history and rule trends…</div>';
+    try {
+        var res = await fetch("/api/v1/dashboard/change-history?workspace=" + encodeURIComponent(WORKSPACE) + "&limit=30", { headers: { "Accept": "application/json" } });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var d = await res.json();
+        var commits = d.commits || [];
+        var trends = d.rule_trends || [];
+        var decisions = (d.commit_decisions || []).concat(d.doc_decisions || []);
+        var html = '<div class="studio-grid-3">' +
+            '<div class="studio-kpi"><div class="studio-kpi-label">Commits Scanned</div><div class="studio-kpi-val">' + commits.length + '</div><div class="studio-kpi-sub">Bounded incremental window</div></div>' +
+            '<div class="studio-kpi"><div class="studio-kpi-label">Tracked Rules</div><div class="studio-kpi-val">' + trends.length + '</div><div class="studio-kpi-sub">Written-rule violation trends</div></div>' +
+            '<div class="studio-kpi"><div class="studio-kpi-label">Extracted Decisions</div><div class="studio-kpi-val">' + decisions.length + '</div><div class="studio-kpi-sub">From commits &amp; docs</div></div>' +
+            '</div>';
+        if (trends.length) {
+            html += '<div class="detail-section-title">Written-Rule Violation Trends</div><div class="list" style="margin-bottom:14px;">';
+            trends.slice(0, 10).forEach(function(tr) {
+                html += '<div class="list-row"><div class="row-main"><div class="row-title"><code>' + escapeHTML(tr.rule_id || "") + '</code> ' + escapeHTML(tr.rule_title || "") + '</div>' +
+                    '<div class="row-meta">Trend: <strong>' + escapeHTML(tr.trend || "stable") + '</strong> · Active violations: ' + escapeHTML(String(tr.current_violations || 0)) + '</div></div></div>';
+            });
+            html += '</div>';
+        }
+        if (commits.length) {
+            html += '<div class="detail-section-title">Recent Commits (Authors omitted by default)</div><div class="list">';
+            commits.slice(0, 12).forEach(function(c) {
+                html += '<div class="list-row"><div class="row-main"><div class="row-title"><code class="mono">' + escapeHTML(c.short_sha || (c.sha || "").slice(0, 8)) + '</code> ' + escapeHTML(c.subject || "") + '</div><div class="row-meta">' + escapeHTML(c.date || "") + '</div></div></div>';
+            });
+            html += '</div>';
+        } else if (d.message) {
+            html += '<div class="row-meta">' + escapeHTML(d.message) + '</div>';
+        }
+        body.innerHTML = html;
+    } catch (e) {
+        body.innerHTML = '<div class="row-meta">Could not load change history (' + escapeHTML(e.message || "error") + ').</div>';
+    }
+}
+
+function loadTeamsAlertConfig() {
+    try {
+        var saved = JSON.parse(localStorage.getItem("garuda_teams_alerts") || "{}");
+        var s = document.getElementById("alert-slack-url");
+        var m = document.getElementById("alert-msteams-url");
+        var o = document.getElementById("alert-outlook-email");
+        if (s && saved.slack) s.value = saved.slack;
+        if (m && saved.msteams) m.value = saved.msteams;
+        if (o && saved.outlook) o.value = saved.outlook;
+    } catch (_) {}
+}
+
+function saveTeamsAlertConfig() {
+    var cfg = {
+        slack: (document.getElementById("alert-slack-url") || {}).value || "",
+        msteams: (document.getElementById("alert-msteams-url") || {}).value || "",
+        outlook: (document.getElementById("alert-outlook-email") || {}).value || ""
+    };
+    localStorage.setItem("garuda_teams_alerts", JSON.stringify(cfg));
+    showToast("Saved Slack, MS Teams & Outlook alert routing");
+}
+
+function copyTeamsAlertFlags() {
+    var slack = ((document.getElementById("alert-slack-url") || {}).value || "").trim();
+    var ms = ((document.getElementById("alert-msteams-url") || {}).value || "").trim();
+    var parts = ["garuda check . --diff main...HEAD --fail-on-block"];
+    if (slack) parts.push('--notify-slack "' + slack + '"');
+    if (ms) parts.push('--notify-teams "' + ms + '"');
+    navigator.clipboard.writeText(parts.join(" ")).then(function() {
+        showToast("Copied Garuda CI alert flags");
+    });
+}
+
+// --- Unlocked Garuda Harness Live Orchestration Studio ---
+function switchHarnessStudioTab(tab) {
+    document.querySelectorAll("[data-harness-tab]").forEach(function(b) {
+        b.classList.toggle("active", b.getAttribute("data-harness-tab") === tab);
+    });
+    ["live", "passports", "config"].forEach(function(p) {
+        var pane = document.getElementById("harness-pane-" + p);
+        if (pane) pane.style.display = p === tab ? "block" : "none";
+    });
+    if (tab === "config") updateHarnessYAMLPreview();
+    if (tab === "passports") refreshHarnessPassports();
+}
+
+function toggleHarnessPause() {
+    harnessPaused = !harnessPaused;
+    var btn = document.getElementById("harness-pause-btn");
+    var pill = document.getElementById("hs-live-status-pill");
+    var gate = document.getElementById("hs-kpi-gate");
+    if (btn) btn.textContent = harnessPaused ? "▶ Resume Agents" : "⏸ Pause Agents";
+    if (pill) {
+        pill.classList.toggle("warn", harnessPaused);
+        pill.innerHTML = '<span class="stage-pill-dot"></span>' + (harnessPaused ? "PAUSED" : "LISTENING");
+    }
+    if (gate) gate.textContent = harnessPaused ? "PAUSED" : "ACTIVE";
+    ["hl-edge-1", "hl-edge-2", "hl-edge-3", "hl-edge-4", "hl-edge-5", "hl-edge-6"].forEach(function(id) {
+        var e = document.getElementById(id);
+        if (e) e.classList.toggle("active", !harnessPaused);
+    });
+    showToast(harnessPaused ? "Harness agents paused" : "Harness agents resumed");
+}
+
+function toggleHarnessFocusWindow() {
+    var sec = document.getElementById("view-harness");
+    var btn = document.getElementById("harness-focus-btn");
+    if (!sec) return;
+    var expanded = sec.classList.toggle("harness-focus-mode");
+    if (btn) btn.textContent = expanded ? "✕ Exit Live Window" : "⤢ Expand Live Window";
+}
+
+async function refreshHarnessStudio() {
+    var wsEl = document.getElementById("hs-live-ws");
+    if (wsEl) wsEl.textContent = WORKSPACE || "default";
+    var stream = document.getElementById("harness-live-stream");
+    var kpiSess = document.getElementById("hs-kpi-sessions");
+    try {
+        var res = await fetch("/api/v1/dashboard/sessions?workspace=" + encodeURIComponent(WORKSPACE), { headers: { "Accept": "application/json" } });
+        if (res.ok) {
+            var d = await res.json();
+            var sessions = (d && (d.sessions || d.items)) || [];
+            if (kpiSess) kpiSess.textContent = String(sessions.length);
+            if (stream) {
+                if (!sessions.length) {
+                    stream.innerHTML = '<div class="stream-line"><span class="stream-ts">ready</span><span class="stream-agent">[talon-gate]</span><span class="stream-msg">No active coding agent sessions detected in this workspace yet. Connect Claude Code, Cursor, Codex, or garuda-mcp to stream live agent coordination here.</span></div>';
+                } else {
+                    stream.innerHTML = sessions.slice(0, 15).map(function(s) {
+                        var ts = (s.updated_at || s.started_at || "").slice(11, 19) || "live";
+                        var agent = s.agent_name || s.client || "agent";
+                        var msg = (s.status || "active") + (s.tool_calls ? " · " + s.tool_calls + " tool calls" : "") + (s.summary ? " · " + s.summary : "");
+                        return '<div class="stream-line"><span class="stream-ts">' + escapeHTML(ts) + '</span><span class="stream-agent">[' + escapeHTML(agent) + ']</span><span class="stream-msg">' + escapeHTML(msg) + '</span></div>';
+                    }).join("");
+                }
+            }
+        }
+    } catch (e) {
+        if (stream) stream.innerHTML = '<div class="stream-line"><span class="stream-ts">info</span><span class="stream-agent">[harness]</span><span class="stream-msg">Session stream standby (' + escapeHTML(e.message || "offline") + ').</span></div>';
+    }
+}
+
+async function refreshHarnessPassports() {
+    var body = document.getElementById("harness-passports-body");
+    if (!body) return;
+    try {
+        var res = await fetch("/api/v1/dashboard/decisions?workspace=" + encodeURIComponent(WORKSPACE) + "&limit=10", { headers: { "Accept": "application/json" } });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var d = await res.json();
+        var items = (d && (d.decisions || d.items)) || [];
+        if (!items.length) {
+            body.innerHTML = '<div class="row-meta">No Change Passports recorded yet. Agent edits verified by Talon will appear here for human sign-off.</div>';
+            return;
+        }
+        body.innerHTML = '<div class="list">' + items.map(function(it) {
+            return '<div class="list-row"><div class="row-main"><div class="row-title">' + escapeHTML(it.title || it.summary || it.decision_id || "Passport") + '</div><div class="row-meta mono">' + escapeHTML(it.status || "VERIFIED") + '</div></div></div>';
+        }).join("") + '</div>';
+    } catch (e) {
+        body.innerHTML = '<div class="row-meta">Could not load passports (' + escapeHTML(e.message || "error") + ').</div>';
+    }
+}
+
+function updateHarnessYAMLPreview() {
+    var prov = (document.getElementById("hc-provider") || {}).value || "claude";
+    var budget = (document.getElementById("hc-budget") || {}).value || "10";
+    var approval = (document.getElementById("hc-approval") || {}).value || "human_required";
+    var kpiBudget = document.getElementById("hs-kpi-budget");
+    if (kpiBudget) kpiBudget.textContent = "$" + budget + " cap";
+    var yaml = [
+        "version: 1",
+        "adapter: " + prov,
+        "auto_merge: false",
+        "approval_policy: " + approval,
+        "budgets:",
+        "  max_usd_per_run: " + budget,
+        "  max_attempts: 3",
+        "roles:",
+        "  - name: architect",
+        "    permissions: [read, plan]",
+        "  - name: coder",
+        "    permissions: [read, write]",
+        "    gate: garuda_talon_fail_closed",
+        "  - name: tester",
+        "    permissions: [read, test]",
+        "  - name: reviewer",
+        "    permissions: [read, verify_adr]"
+    ].join("\n");
+    var pre = document.getElementById("harness-yaml-preview");
+    if (pre) pre.textContent = yaml;
+}
+
+function copyHarnessYAML() {
+    var pre = document.getElementById("harness-yaml-preview");
+    if (!pre || !pre.textContent) return;
+    navigator.clipboard.writeText(pre.textContent).then(function() {
+        showToast("Copied .github/garuda-harness.yml");
+    });
+}
+
+document.addEventListener("keydown", function(e) {
+    if (e.key === "Escape") {
+        closeUpgradeGateModal();
+        var sec = document.getElementById("view-harness");
+        if (sec && sec.classList.contains("harness-focus-mode")) toggleHarnessFocusWindow();
+    }
+});

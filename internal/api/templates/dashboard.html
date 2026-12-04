@@ -1030,8 +1030,8 @@
                                 <span class="badge-pill neutral" id="dg-stat-verdict-badge">—</span> </div>
                                 <div class="sub-subtitle" id="dg-stat-coverage" style="display:none; margin-top:6px;"></div></div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            <button class="btn-secondary" onclick="openOnboardingBriefModal()" title="Generate P12 first-connect AI onboarding brief">✦ Agent Brief</button>
-                            <button class="btn-secondary" onclick="openDraftADRModal()" title="Draft a MADR Markdown ADR and companion YAML policy for human approval">✎ Draft ADR</button>
+                            <button class="btn-secondary" id="btn-paid-agent-brief" data-paid-product="teams" onclick="requirePaidFeature('teams', 'AI Onboarding Brief (P12)', openOnboardingBriefModal)" title="Generate P12 first-connect AI onboarding brief">✦ Agent Brief<span class="paid-lock-pill" data-lock-pill="teams">Teams</span></button>
+                            <button class="btn-secondary" id="btn-paid-draft-adr" data-paid-product="teams" onclick="requirePaidFeature('teams', 'Draft ADR & Companion Policy (P12)', openDraftADRModal)" title="Draft a MADR Markdown ADR and companion YAML policy for human approval">✎ Draft ADR<span class="paid-lock-pill" data-lock-pill="teams">Teams</span></button>
                             <button class="btn-secondary" onclick="rescanWorkspaceDocs()">↻ Re-Scan Docs</button>
                             <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest Document / ADR</button>
                         </div></div>
@@ -1232,7 +1232,7 @@
                         </div>
                         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                             <span class="kbd-chip" id="rev-pr-brief-owners">Owners: —</span>
-                            <button class="btn-secondary" id="rev-pr-brief-copy-btn" onclick="copyReviewPRBriefMarkdown()">📋 Copy Markdown Brief</button>
+                            <button class="btn-secondary" id="rev-pr-brief-copy-btn" data-paid-product="teams" onclick="requirePaidFeature('teams', 'PR Change Brief & Service Impact', copyReviewPRBriefMarkdown)">📋 Copy Markdown Brief<span class="paid-lock-pill" data-lock-pill="teams">Teams</span></button>
                         </div>
                     </div>
                     <div class="wb-pane-body" id="rev-pr-brief-body"><div class="row-meta">Select a symbol or hub above to trace impacted services, entrypoints, and owners.</div></div>
@@ -1296,9 +1296,9 @@
                             <div class="sub-header"> <div class="sub-title">Raw Evidence Stream</div></div>
                             <div class="list" id="evidence-list"> <div class="list-row"><div class="row-main"><div class="row-title">Loading evidence ledger...</div></div></div></div>
                         </div></div> </details>
-                <details class="disclosure-box" id="trust-history-disclosure" style="margin-top:12px;" ontoggle="if(this.open) loadChangeHistoryDrawer()">
+                <details class="disclosure-box" id="trust-history-disclosure" data-paid-product="teams" style="margin-top:12px;" ontoggle="if(this.open) handlePaidHistoryToggle(this)">
                     <summary class="disclosure-summary">
-                        <span>Git Change History, Commit Decisions &amp; Rule Violation Trends (P11)</span>
+                        <span>Git Change History, Commit Decisions &amp; Rule Violation Trends (P11) <span class="paid-lock-pill" data-lock-pill="teams">Teams</span></span>
                         <span class="disclosure-chevron">▶</span>
                     </summary>
                     <div class="disclosure-body" id="trust-history-body">
@@ -1401,17 +1401,184 @@
                     <div class="plan-hero-text">
                         <p class="plan-eyebrow">For engineering organisations</p>
                         <h1 class="plan-title">Garuda Teams</h1>
-                        <p class="plan-lede">Every pull request arrives with a brief: what changed, what it can break and which of your rules it touches. Leads see the history of every decision, and new engineers and agents start with the full picture.</p>
+                        <p class="plan-lede">Every pull request arrives with a reverse-AST change brief: impacted services, owners, rule history, and executive audit reports—without source code leaving your CI.</p>
                     </div>
                     <div class="plan-access" id="teams-access"></div>
                 </div>
-                <div class="plan-features">
-                    <div class="plan-feature"><h3>A brief on every pull request</h3><p>A GitHub check on each pull request, written before review starts, with the code it can break and who owns it.</p></div>
-                    <div class="plan-feature"><h3>Teams that are affected hear about it</h3><p>When a change can break code another team owns, that team is told on the pull request, even if they were not asked to review.</p></div>
-                    <div class="plan-feature"><h3>The history of every decision</h3><p>Which change broke which rule, when it happened and who approved it, as a timeline for each rule.</p></div>
-                    <div class="plan-feature"><h3>Onboarding for people and agents</h3><p>A brief for every new engineer and coding agent: how the system fits together and what the team has decided.</p></div>
-                    <div class="plan-feature"><h3>Decision records, drafted</h3><p>Garuda proposes architecture decision records from real changes and opens them for your team to approve.</p></div>
-                    <div class="plan-feature"><h3>Reports for leaders and auditors</h3><p>Risk, rule health and coverage across every repository, in reports anyone can read.</p></div>
+
+                <!-- LOCKED SHOWCASE: Interactive 4-Step Animated PR Brief Diagram + Capabilities -->
+                <div id="teams-locked-showcase">
+                    <div class="stage-frame" id="teams-stage">
+                        <div class="stage-topbar">
+                            <div class="stage-dots">
+                                <span class="stage-dot"></span><span class="stage-dot"></span><span class="stage-dot"></span>
+                                <span class="stage-title">PR #118 · payment/handler.go · Garuda Teams</span>
+                            </div>
+                            <div class="stage-controls">
+                                <span class="stage-pill" id="teams-stage-pill"><span class="stage-pill-dot"></span>ALLOW · 0 violations</span>
+                                <button type="button" class="stage-btn" id="teams-stage-toggle" onclick="toggleStageAutoplay('teams')">Pause</button>
+                            </div>
+                        </div>
+                        <div class="stage-canvas">
+                            <svg viewBox="0 0 820 220" role="img" aria-label="Four-step Garuda Teams PR Change Brief and cross-team routing diagram">
+                                <path id="ts-edge-1" class="stage-edge active" d="M 195 110 C 235 110, 240 65, 280 65" />
+                                <path id="ts-edge-2" class="stage-edge active" d="M 195 110 C 235 110, 240 155, 280 155" />
+                                <path id="ts-edge-3" class="stage-edge" d="M 480 65 C 520 65, 525 110, 565 110" />
+                                <path id="ts-edge-4" class="stage-edge" d="M 480 155 C 520 155, 525 110, 565 110" />
+                                <g id="ts-node-diff" class="stage-node active" transform="translate(20, 74)">
+                                    <rect width="175" height="72" />
+                                    <text x="14" y="22" class="stage-node-kicker">1 · PR DIFF</text>
+                                    <text x="14" y="42" class="stage-node-title">ChargeHandler</text>
+                                    <text x="14" y="59" class="stage-node-sub">payment/handler.go:42</text>
+                                </g>
+                                <g id="ts-node-svc" class="stage-node" transform="translate(280, 28)">
+                                    <rect width="200" height="74" />
+                                    <text x="14" y="22" class="stage-node-kicker">2 · REVERSE-AST SERVICE</text>
+                                    <text x="14" y="42" class="stage-node-title">payments-api (tier-0)</text>
+                                    <text x="14" y="59" class="stage-node-sub">POST /v1/charges → ledger.Post</text>
+                                </g>
+                                <g id="ts-node-own" class="stage-node" transform="translate(280, 118)">
+                                    <rect width="200" height="74" />
+                                    <text x="14" y="22" class="stage-node-kicker">3 · OWNERS &amp; ALERTS</text>
+                                    <text x="14" y="42" class="stage-node-title">@payments · @ledger</text>
+                                    <text x="14" y="59" class="stage-node-sub">Slack · MS Teams · Outlook</text>
+                                </g>
+                                <g id="ts-node-proof" class="stage-node" transform="translate(565, 74)">
+                                    <rect width="235" height="72" />
+                                    <text x="14" y="22" class="stage-node-kicker">4 · PR BRIEF &amp; MERKLE</text>
+                                    <text x="14" y="42" class="stage-node-title">GitHub Check + Receipt</text>
+                                    <text x="14" y="59" class="stage-node-sub">RFC 6962 sealed · 0 source sent</text>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="stage-steps">
+                            <button type="button" class="stage-step active" data-stage-step="0" onclick="setStageStep('teams', 0)">
+                                <div class="stage-step-num">1. Diff &amp; Scope</div>
+                                <div class="stage-step-desc">Maps modified symbols and callers in CI.</div>
+                            </button>
+                            <button type="button" class="stage-step" data-stage-step="1" onclick="setStageStep('teams', 1)">
+                                <div class="stage-step-num">2. Reverse-AST</div>
+                                <div class="stage-step-desc">Traces up to HTTP/gRPC entrypoints via services.yaml.</div>
+                            </button>
+                            <button type="button" class="stage-step" data-stage-step="2" onclick="setStageStep('teams', 2)">
+                                <div class="stage-step-num">3. Cross-Team</div>
+                                <div class="stage-step-desc">Notifies affected owners via PR, Slack, Teams &amp; Outlook.</div>
+                            </button>
+                            <button type="button" class="stage-step" data-stage-step="3" onclick="setStageStep('teams', 3)">
+                                <div class="stage-step-num">4. Proof &amp; Audit</div>
+                                <div class="stage-step-desc">Seals RFC 6962 receipt &amp; updates dashboard history.</div>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="plan-features">
+                        <div class="plan-feature"><h3>PR Change Briefs &amp; Comment Feed</h3><p>Every GitHub PR check and comment mirrored in one leadership feed with reverse-AST service impact and call paths.</p></div>
+                        <div class="plan-feature"><h3>Cross-Team Manager Alerts</h3><p>Route breaking changes and cross-team blast radius automatically to Slack, Microsoft Teams, and Outlook.</p></div>
+                        <div class="plan-feature"><h3>Git Change History &amp; Rule Trends (P11)</h3><p>Track which commit broke which rule, violation trends over time, and extracted architectural decisions.</p></div>
+                        <div class="plan-feature"><h3>AI &amp; Engineer Onboarding Briefs (P12)</h3><p>Generate first-connect architecture briefs so new engineers and coding agents start with the full picture.</p></div>
+                        <div class="plan-feature"><h3>Human-Approved Draft ADRs (P12)</h3><p>Draft MADR decision records and companion YAML policies for explicit team sign-off before enforcement.</p></div>
+                        <div class="plan-feature"><h3>Executive PDF Audit Reports</h3><p>Export shareable risk, rule health, and coverage reports across repositories for engineering leaders and auditors.</p></div>
+                    </div>
+                </div>
+
+                <!-- UNLOCKED CONTROL CENTER: Live Interactive Garuda Teams Studio -->
+                <div id="teams-unlocked-studio" style="display:none;">
+                    <div class="studio-bar">
+                        <div class="studio-tabs" role="tablist">
+                            <button type="button" class="studio-tab active" data-teams-tab="briefs" onclick="switchTeamsStudioTab('briefs')">PR Briefs &amp; Feed</button>
+                            <button type="button" class="studio-tab" data-teams-tab="history" onclick="switchTeamsStudioTab('history')">Change History (P11)</button>
+                            <button type="button" class="studio-tab" data-teams-tab="reports" onclick="switchTeamsStudioTab('reports')">Briefs, ADRs &amp; PDF (P12)</button>
+                            <button type="button" class="studio-tab" data-teams-tab="alerts" onclick="switchTeamsStudioTab('alerts')">Alerts &amp; Connect</button>
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" class="btn-secondary" onclick="refreshTeamsStudio()">↻ Refresh Live Data</button>
+                            <button type="button" class="btn-primary" onclick="downloadWorkspaceReport()">📄 Download PDF Report</button>
+                        </div>
+                    </div>
+
+                    <div id="teams-pane-briefs" class="studio-pane">
+                        <div class="studio-grid-3">
+                            <div class="studio-kpi"><div class="studio-kpi-label">Impacted Services</div><div class="studio-kpi-val" id="ts-kpi-services">—</div><div class="studio-kpi-sub">From services.yaml &amp; reverse AST</div></div>
+                            <div class="studio-kpi"><div class="studio-kpi-label">Reached Entrypoints</div><div class="studio-kpi-val" id="ts-kpi-entrypoints">—</div><div class="studio-kpi-sub">HTTP, gRPC, CLI &amp; worker roots</div></div>
+                            <div class="studio-kpi"><div class="studio-kpi-label">Impacted Owners</div><div class="studio-kpi-val" id="ts-kpi-owners">—</div><div class="studio-kpi-sub">CODEOWNERS + service owners</div></div>
+                        </div>
+                        <div class="studio-grid-2">
+                            <div class="card" style="padding:16px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                    <div><div class="wb-pane-kicker">LIVE WORKSPACE PR BRIEF</div><h3 style="margin:2px 0 0; font-size:15px;">Service &amp; Entrypoint Trace</h3></div>
+                                    <button type="button" class="btn-secondary" onclick="copyTeamsPRBrief()">📋 Copy Markdown</button>
+                                </div>
+                                <div id="teams-live-brief-body"><div class="row-meta">Loading live PR Change Brief…</div></div>
+                            </div>
+                            <div class="card" style="padding:16px;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                    <div><div class="wb-pane-kicker">PR COMMENT &amp; CHECK FEED</div><h3 style="margin:2px 0 0; font-size:15px;">Recent Governance Verdicts</h3></div>
+                                    <button type="button" class="btn-secondary" onclick="showView('review')">Open Change Review →</button>
+                                </div>
+                                <div id="teams-pr-feed-body"><div class="row-meta">Loading recent governance verdicts &amp; PR reports…</div></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="teams-pane-history" class="studio-pane" style="display:none;">
+                        <div class="card" style="padding:16px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                                <div><div class="wb-pane-kicker">P11 · GIT CHANGE HISTORY &amp; RULE TRENDS</div><h3 style="margin:2px 0 0; font-size:15px;">Commit Timeline, Decisions &amp; Rule Health</h3></div>
+                                <button type="button" class="btn-secondary" onclick="loadTeamsHistoryPane()">↻ Rescan History</button>
+                            </div>
+                            <div id="teams-history-pane-body"><div class="row-meta">Loading git history and rule violation trends…</div></div>
+                        </div>
+                    </div>
+
+                    <div id="teams-pane-reports" class="studio-pane" style="display:none;">
+                        <div class="studio-grid-3">
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">P12 · FIRST-CONNECT BRIEF</div>
+                                <h3 style="margin:4px 0 6px; font-size:15px;">AI &amp; Engineer Onboarding Brief</h3>
+                                <p style="font-size:12.5px; color:var(--text-2); margin:0 0 12px;">Generates a compact architectural summary of key modules, critical hubs, and active rules for new teammates and coding agents.</p>
+                                <button type="button" class="btn-primary" onclick="openOnboardingBriefModal()">✦ Generate Agent Brief</button>
+                            </div>
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">P12 · HUMAN-APPROVED ADR</div>
+                                <h3 style="margin:4px 0 6px; font-size:15px;">Draft ADR + Companion Policy</h3>
+                                <p style="font-size:12.5px; color:var(--text-2); margin:0 0 12px;">Propose a MADR decision record and Garuda YAML policy in memory for human review before any rule is enforced.</p>
+                                <button type="button" class="btn-primary" onclick="openDraftADRModal()">✎ Draft New ADR</button>
+                            </div>
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">P12 · EXECUTIVE EXPORT</div>
+                                <h3 style="margin:4px 0 6px; font-size:15px;">Workspace Audit Report (PDF)</h3>
+                                <p style="font-size:12.5px; color:var(--text-2); margin:0 0 12px;">Download a leadership-ready PDF covering risk hotspots, rule compliance, evidence coverage, and Merkle proof roots.</p>
+                                <button type="button" class="btn-primary" onclick="downloadWorkspaceReport()">📄 Download PDF Report</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="teams-pane-alerts" class="studio-pane" style="display:none;">
+                        <div class="studio-grid-2">
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">MANAGER ALERT ROUTING</div>
+                                <h3 style="margin:4px 0 8px; font-size:15px;">Slack · Microsoft Teams · Outlook Alerts</h3>
+                                <p style="font-size:12px; color:var(--text-2); margin:0 0 12px;">Configure manager notification targets for cross-team blast radius and BLOCK verdicts. Saved locally and exported as ready-to-paste CI flags.</p>
+                                <div class="form-field"><label class="form-label" for="alert-slack-url">Slack Incoming Webhook URL</label><input id="alert-slack-url" class="form-input mono" placeholder="https://hooks.slack.com/services/..."></div>
+                                <div class="form-field"><label class="form-label" for="alert-msteams-url">Microsoft Teams Webhook URL</label><input id="alert-msteams-url" class="form-input mono" placeholder="https://outlook.office.com/webhook/..."></div>
+                                <div class="form-field"><label class="form-label" for="alert-outlook-email">Outlook / Manager Digest Email</label><input id="alert-outlook-email" class="form-input" placeholder="eng-leads@company.com"></div>
+                                <div style="display:flex; gap:8px; margin-top:10px;">
+                                    <button type="button" class="btn-primary" onclick="saveTeamsAlertConfig()">Save Alert Routing</button>
+                                    <button type="button" class="btn-secondary" onclick="copyTeamsAlertFlags()">📋 Copy CI Flags</button>
+                                </div>
+                            </div>
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">CONNECT BY URL · MCP OVER HTTP + OAUTH 2.1</div>
+                                <h3 style="margin:4px 0 8px; font-size:15px;">Hosted &amp; Self-Hosted Team Connections</h3>
+                                <p style="font-size:12px; color:var(--text-2); margin:0 0 12px;">Connect Claude, ChatGPT, Gemini, Cursor, or Codex to this workspace using OAuth 2.1 (PKCE S256) or single-workspace HMAC keys.</p>
+                                <pre class="mono" style="padding:10px 12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-subtle); font-size:11.5px; overflow:auto;"># Start HTTP MCP server with OAuth 2.1
+garuda-mcp --http :8091 --workspace <span id="teams-mcp-ws">default</span>
+
+# Mint a single-workspace key for CI / IDE agents
+garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre>
+                                <div style="margin-top:10px; font-size:12px; color:var(--text-2);">Source code stays in your CI and local runners. Garuda Teams receives only verified metadata.</div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <p class="plan-footnote">Your source code stays in your own CI. Garuda Teams receives only the results. <button type="button" class="plan-link" onclick="showView('plans')">Compare plans</button></p>
             </section>
@@ -1421,17 +1588,220 @@
                     <div class="plan-hero-text">
                         <p class="plan-eyebrow">For teams of AI agents</p>
                         <h1 class="plan-title">Garuda Harness</h1>
-                        <p class="plan-lede">Run many coding agents at once, one writing, one testing, one reviewing, without losing control. Each agent gets a role, a budget and a boundary, and every change it makes goes through Garuda.</p>
+                        <p class="plan-lede">Orchestrate parallel coding, testing, and reviewing agents with explicit roles, budgets, and live visibility—every edit verified through Garuda Talon before it lands.</p>
                     </div>
                     <div class="plan-access" id="harness-access"></div>
                 </div>
-                <div class="plan-features">
-                    <div class="plan-feature"><h3>Roles and approvals</h3><p>Decide which agent may do what, and where a person must sign off before work continues.</p></div>
-                    <div class="plan-feature"><h3>Limits and budgets</h3><p>Cap spend, scope and access for each agent and each project, so nothing runs away.</p></div>
-                    <div class="plan-feature"><h3>Many agents, one standard</h3><p>Agents work in parallel, and each change is checked by Garuda the same way, whoever wrote it.</p></div>
-                    <div class="plan-feature"><h3>Set up without code</h3><p>Choose a model, add your own API keys and pick from ready-made roles in a few clicks.</p></div>
-                    <div class="plan-feature"><h3>Stop or redirect at any time</h3><p>See what each agent is doing now and pause, stop or reassign it.</p></div>
-                    <div class="plan-feature"><h3>One record of everything</h3><p>Every action every agent took, in one place you can review and audit later.</p></div>
+
+                <!-- LOCKED SHOWCASE: Interactive 4-Step Multi-Agent Orchestration Diagram -->
+                <div id="harness-locked-showcase">
+                    <div class="stage-frame" id="harness-stage">
+                        <div class="stage-topbar">
+                            <div class="stage-dots">
+                                <span class="stage-dot"></span><span class="stage-dot"></span><span class="stage-dot"></span>
+                                <span class="stage-title">Harness Run #48 · Multi-Agent Orchestration</span>
+                            </div>
+                            <div class="stage-controls">
+                                <span class="stage-pill" id="harness-stage-pill"><span class="stage-pill-dot"></span>4 Agents · Gate Active</span>
+                                <button type="button" class="stage-btn" id="harness-stage-toggle" onclick="toggleStageAutoplay('harness')">Pause</button>
+                            </div>
+                        </div>
+                        <div class="stage-canvas">
+                            <svg viewBox="0 0 820 230" role="img" aria-label="Four-step Garuda Harness multi-agent orchestration and Talon gate diagram">
+                                <path id="hs-edge-1" class="stage-edge active" d="M 180 115 C 220 115, 225 46, 265 46" />
+                                <path id="hs-edge-2" class="stage-edge active" d="M 180 115 C 220 115, 225 115, 265 115" />
+                                <path id="hs-edge-3" class="stage-edge active" d="M 180 115 C 220 115, 225 184, 265 184" />
+                                <path id="hs-edge-4" class="stage-edge" d="M 445 46 C 485 46, 490 115, 530 115" />
+                                <path id="hs-edge-5" class="stage-edge" d="M 445 115 L 530 115" />
+                                <path id="hs-edge-6" class="stage-edge" d="M 445 184 C 485 184, 490 115, 530 115" />
+                                <path id="hs-edge-7" class="stage-edge" d="M 670 115 L 705 115" />
+                                <g id="hs-node-plan" class="stage-node active" transform="translate(18, 79)">
+                                    <rect width="162" height="72" />
+                                    <text x="12" y="22" class="stage-node-kicker">1 · TASK &amp; BUDGET</text>
+                                    <text x="12" y="42" class="stage-node-title">Architect Agent</text>
+                                    <text x="12" y="59" class="stage-node-sub">Cap $4.00 · 3 roles</text>
+                                </g>
+                                <g id="hs-node-coder" class="stage-node" transform="translate(265, 14)">
+                                    <rect width="180" height="62" />
+                                    <text x="12" y="20" class="stage-node-kicker">AGENT · CODER</text>
+                                    <text x="12" y="38" class="stage-node-title">Edits internal/pay</text>
+                                    <text x="12" y="53" class="stage-node-sub">Scope locked</text>
+                                </g>
+                                <g id="hs-node-tester" class="stage-node" transform="translate(265, 84)">
+                                    <rect width="180" height="62" />
+                                    <text x="12" y="20" class="stage-node-kicker">AGENT · TESTER</text>
+                                    <text x="12" y="38" class="stage-node-title">Runs go test -race</text>
+                                    <text x="12" y="53" class="stage-node-sub">18/18 passing</text>
+                                </g>
+                                <g id="hs-node-rev" class="stage-node" transform="translate(265, 154)">
+                                    <rect width="180" height="62" />
+                                    <text x="12" y="20" class="stage-node-kicker">AGENT · REVIEWER</text>
+                                    <text x="12" y="38" class="stage-node-title">Checks ADRs &amp; diff</text>
+                                    <text x="12" y="53" class="stage-node-sub">0 regressions</text>
+                                </g>
+                                <g id="hs-node-gate" class="stage-node" transform="translate(530, 74)">
+                                    <rect width="140" height="82" />
+                                    <text x="12" y="22" class="stage-node-kicker">3 · TALON GATE</text>
+                                    <text x="12" y="44" class="stage-node-title">AST + Policy</text>
+                                    <text x="12" y="62" class="stage-node-sub">Fail-closed</text>
+                                </g>
+                                <g id="hs-node-pass" class="stage-node" transform="translate(705, 74)">
+                                    <rect width="98" height="82" />
+                                    <text x="10" y="22" class="stage-node-kicker">4 · SIGN-OFF</text>
+                                    <text x="10" y="44" class="stage-node-title">Passport</text>
+                                    <text x="10" y="62" class="stage-node-sub">Merkle</text>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="stage-steps">
+                            <button type="button" class="stage-step active" data-stage-step="0" onclick="setStageStep('harness', 0)">
+                                <div class="stage-step-num">1. Roles &amp; Caps</div>
+                                <div class="stage-step-desc">Assign models, file boundaries, and dollar caps.</div>
+                            </button>
+                            <button type="button" class="stage-step" data-stage-step="1" onclick="setStageStep('harness', 1)">
+                                <div class="stage-step-num">2. Parallel Work</div>
+                                <div class="stage-step-desc">Coder, Tester, and Reviewer coordinate live.</div>
+                            </button>
+                            <button type="button" class="stage-step" data-stage-step="2" onclick="setStageStep('harness', 2)">
+                                <div class="stage-step-num">3. Talon Gate</div>
+                                <div class="stage-step-desc">Every agent change passes AST + ADR checks.</div>
+                            </button>
+                            <button type="button" class="stage-step" data-stage-step="3" onclick="setStageStep('harness', 3)">
+                                <div class="stage-step-num">4. Human Sign-off</div>
+                                <div class="stage-step-desc">Change Passport sealed for explicit approval.</div>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="plan-features">
+                        <div class="plan-feature"><h3>Live Agent Coordination Window</h3><p>Watch agents plan, edit, test, and verify in real time with one-click Pause, Redirect, and Stop controls.</p></div>
+                        <div class="plan-feature"><h3>Roles &amp; Human Approvals</h3><p>Decide which agent may touch which directories, and where a human must approve before merge.</p></div>
+                        <div class="plan-feature"><h3>Hard Budgets &amp; Boundaries</h3><p>Cap spend, token burn, and blast radius per agent and per repository so runs never go off the rails.</p></div>
+                        <div class="plan-feature"><h3>Many Agents, One Gate</h3><p>Claude, Gemini, Codex, and local models all pass through the exact same Garuda Talon verification gate.</p></div>
+                        <div class="plan-feature"><h3>No-Code Role Setup</h3><p>Pick models, attach your own API keys, and generate ready-to-commit Harness workflows in clicks.</p></div>
+                        <div class="plan-feature"><h3>Change Passports &amp; Audit Trail</h3><p>Every tool call, edit, test run, and verdict recorded in a tamper-evident Merkle receipt chain.</p></div>
+                    </div>
+                </div>
+
+                <!-- UNLOCKED STUDIO: Live Multi-Agent Orchestration Studio -->
+                <div id="harness-unlocked-studio" style="display:none;">
+                    <div class="studio-bar">
+                        <div class="studio-tabs" role="tablist">
+                            <button type="button" class="studio-tab active" data-harness-tab="live" onclick="switchHarnessStudioTab('live')">Live Agent Window</button>
+                            <button type="button" class="studio-tab" data-harness-tab="passports" onclick="switchHarnessStudioTab('passports')">Change Passports</button>
+                            <button type="button" class="studio-tab" data-harness-tab="config" onclick="switchHarnessStudioTab('config')">Roles &amp; Budgets</button>
+                        </div>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <button type="button" class="btn-secondary" id="harness-pause-btn" onclick="toggleHarnessPause()">⏸ Pause Agents</button>
+                            <button type="button" class="btn-secondary" id="harness-focus-btn" onclick="toggleHarnessFocusWindow()">⤢ Expand Live Window</button>
+                        </div>
+                    </div>
+
+                    <div id="harness-pane-live" class="studio-pane">
+                        <div class="studio-grid-3">
+                            <div class="studio-kpi"><div class="studio-kpi-label">Active Agent Sessions</div><div class="studio-kpi-val" id="hs-kpi-sessions">0</div><div class="studio-kpi-sub">Connected via MCP / Harness</div></div>
+                            <div class="studio-kpi"><div class="studio-kpi-label">Talon Gate Status</div><div class="studio-kpi-val" id="hs-kpi-gate">ACTIVE</div><div class="studio-kpi-sub">Fail-closed on CRITICAL &amp; ADR breaks</div></div>
+                            <div class="studio-kpi"><div class="studio-kpi-label">Budget Guard</div><div class="studio-kpi-val" id="hs-kpi-budget">$10.00 cap</div><div class="studio-kpi-sub">Per-run safety ceiling</div></div>
+                        </div>
+
+                        <div class="stage-frame" style="margin-top:0;">
+                            <div class="stage-topbar">
+                                <div class="stage-dots">
+                                    <span class="stage-dot"></span><span class="stage-dot"></span><span class="stage-dot"></span>
+                                    <span class="stage-title">Live Orchestration Topology · Workspace: <span id="hs-live-ws">default</span></span>
+                                </div>
+                                <div class="stage-controls">
+                                    <span class="stage-pill" id="hs-live-status-pill"><span class="stage-pill-dot"></span>LISTENING</span>
+                                    <button type="button" class="btn-secondary" style="height:26px; font-size:11px;" onclick="refreshHarnessStudio()">↻ Poll Sessions</button>
+                                </div>
+                            </div>
+                            <div class="stage-canvas">
+                                <svg viewBox="0 0 820 190" role="img" aria-label="Live agent coordination graph">
+                                    <path class="stage-edge active" id="hl-edge-1" d="M 165 95 C 210 95, 215 40, 260 40" />
+                                    <path class="stage-edge active" id="hl-edge-2" d="M 165 95 L 260 95" />
+                                    <path class="stage-edge active" id="hl-edge-3" d="M 165 95 C 210 95, 215 150, 260 150" />
+                                    <path class="stage-edge active" id="hl-edge-4" d="M 445 40 C 490 40, 495 95, 540 95" />
+                                    <path class="stage-edge active" id="hl-edge-5" d="M 445 95 L 540 95" />
+                                    <path class="stage-edge active" id="hl-edge-6" d="M 445 150 C 490 150, 495 95, 540 95" />
+                                    <g class="stage-node active" transform="translate(15, 62)">
+                                        <rect width="150" height="66" />
+                                        <text x="12" y="20" class="stage-node-kicker">ORCHESTRATOR</text>
+                                        <text x="12" y="39" class="stage-node-title">Task Router</text>
+                                        <text x="12" y="54" class="stage-node-sub" id="hl-node-router">Ready</text>
+                                    </g>
+                                    <g class="stage-node active" transform="translate(260, 12)">
+                                        <rect width="185" height="54" />
+                                        <text x="12" y="18" class="stage-node-kicker">CODER AGENT</text>
+                                        <text x="12" y="38" class="stage-node-title" id="hl-node-coder">Standby · Scope OK</text>
+                                    </g>
+                                    <g class="stage-node active" transform="translate(260, 68)">
+                                        <rect width="185" height="54" />
+                                        <text x="12" y="18" class="stage-node-kicker">TESTER AGENT</text>
+                                        <text x="12" y="38" class="stage-node-title" id="hl-node-tester">Standby · Race checks</text>
+                                    </g>
+                                    <g class="stage-node active" transform="translate(260, 124)">
+                                        <rect width="185" height="54" />
+                                        <text x="12" y="18" class="stage-node-kicker">REVIEWER AGENT</text>
+                                        <text x="12" y="38" class="stage-node-title" id="hl-node-reviewer">Standby · ADR guard</text>
+                                    </g>
+                                    <g class="stage-node active" transform="translate(540, 56)">
+                                        <rect width="262" height="78" />
+                                        <text x="14" y="22" class="stage-node-kicker">GARUDA TALON GATE &amp; PASSPORT</text>
+                                        <text x="14" y="43" class="stage-node-title">Merkle-Verified Execution</text>
+                                        <text x="14" y="62" class="stage-node-sub" id="hl-node-gate">Every edit checked before commit</text>
+                                    </g>
+                                </svg>
+                            </div>
+                        </div>
+
+                        <div class="card" style="padding:16px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                                <div><div class="wb-pane-kicker">REAL-TIME AGENT ACTIVITY STREAM</div><h3 style="margin:2px 0 0; font-size:15px;">Connected Sessions &amp; Tool Calls</h3></div>
+                                <button type="button" class="btn-secondary" onclick="showView('agents')">Full Agent History →</button>
+                            </div>
+                            <div class="live-stream-box" id="harness-live-stream">
+                                <div class="stream-line"><span class="stream-ts">--:--:--</span><span class="stream-agent">[harness]</span><span class="stream-msg">Connecting to workspace agent sessions…</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="harness-pane-passports" class="studio-pane" style="display:none;">
+                        <div class="card" style="padding:16px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                                <div><div class="wb-pane-kicker">RECEIPT-BOUND CHANGE PASSPORTS</div><h3 style="margin:2px 0 0; font-size:15px;">Human Sign-Off &amp; Verification Queue</h3></div>
+                                <button type="button" class="btn-secondary" onclick="showView('ledger')">Open Merkle Ledger →</button>
+                            </div>
+                            <div id="harness-passports-body"><div class="row-meta">Loading recent Merkle-sealed decisions…</div></div>
+                        </div>
+                    </div>
+
+                    <div id="harness-pane-config" class="studio-pane" style="display:none;">
+                        <div class="studio-grid-2">
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">NO-CODE HARNESS SETUP</div>
+                                <h3 style="margin:4px 0 10px; font-size:15px;">Roles, Models &amp; Spend Caps</h3>
+                                <div class="form-field"><label class="form-label" for="hc-provider">Primary Model Adapter</label>
+                                    <select id="hc-provider" class="form-select" onchange="updateHarnessYAMLPreview()">
+                                        <option value="claude">Claude (Anthropic)</option>
+                                        <option value="gemini">Gemini (Google AI)</option>
+                                        <option value="codex">Codex / OpenAI</option>
+                                    </select>
+                                </div>
+                                <div class="form-field"><label class="form-label" for="hc-budget">Max Budget per Run (USD)</label><input id="hc-budget" class="form-input mono" type="number" min="1" max="500" value="10" oninput="updateHarnessYAMLPreview()"></div>
+                                <div class="form-field"><label class="form-label" for="hc-approval">Merge &amp; Approval Policy</label>
+                                    <select id="hc-approval" class="form-select" onchange="updateHarnessYAMLPreview()">
+                                        <option value="human_required">Human approval required (recommended)</option>
+                                        <option value="human_on_cross_team">Human approval on cross-team or HIGH impact</option>
+                                    </select>
+                                </div>
+                                <button type="button" class="btn-primary" onclick="copyHarnessYAML()">📋 Copy .github/garuda-harness.yml</button>
+                            </div>
+                            <div class="card" style="padding:16px;">
+                                <div class="wb-pane-kicker">GENERATED CONFIGURATION</div>
+                                <h3 style="margin:4px 0 10px; font-size:15px;">.github/garuda-harness.yml</h3>
+                                <pre id="harness-yaml-preview" class="mono" style="margin:0; padding:12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-subtle); font-size:11.5px; overflow:auto; max-height:260px;"></pre>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <p class="plan-footnote">Your model API keys stay on your own machines. <button type="button" class="plan-link" onclick="showView('plans')">Compare plans</button></p>
             </section>
@@ -1626,6 +1996,40 @@
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <a href="/signup?mode=team_member" class="btn-secondary" style="text-decoration:none;">+ Open Employee Join Page</a>
             <button type="button" class="btn-primary" onclick="closeTeamInviteModal()">Done</button>
+        </div>
+    </div>
+</div>
+
+
+<div id="upgrade-gate-modal" class="modal-backdrop" onclick="if(event.target===this) closeUpgradeGateModal()">
+    <div class="modal-card upgrade-gate-card" role="dialog" aria-modal="true" aria-labelledby="upgrade-gate-title">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:10px;">
+            <div>
+                <div class="wb-pane-kicker" id="upgrade-gate-kicker">GARUDA TEAMS · PAID PLAN FEATURE</div>
+                <h2 style="margin:2px 0 0; font-size:18px; font-weight:680;" id="upgrade-gate-title">Unlock with Garuda Teams</h2>
+                <p style="margin:6px 0 0; font-size:12.5px; color:var(--text-2);" id="upgrade-gate-desc">This capability is part of Garuda Teams. Enter an access key to unlock it on this machine immediately.</p>
+            </div>
+            <button type="button" class="drawer-close" onclick="closeUpgradeGateModal()">×</button>
+        </div>
+        <table class="upgrade-gate-table">
+            <thead>
+                <tr><th>Capability</th><th>Garuda (Free)</th><th>Teams</th><th>Harness</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>AST Graph, Blast Radius, Talon Gate &amp; 58 MCP Tools</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                <tr><td>PR Change Briefs, Reverse-AST Services &amp; Comment Feed</td><td>—</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Git Change History &amp; Rule Trends (P11)</td><td>—</td><td>Included</td><td>Included</td></tr>
+                <tr><td>AI Onboarding Briefs, Draft ADRs &amp; PDF Reports (P12)</td><td>—</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Slack, Microsoft Teams &amp; Outlook Manager Alerts</td><td>—</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Multi-Agent Orchestration Studio, Budgets &amp; Passports</td><td>—</td><td>—</td><td>Included</td></tr>
+            </tbody>
+        </table>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn-secondary" onclick="closeUpgradeGateModal(); showView('plans');">Full Plan Comparison</button>
+            <div style="display:flex; gap:8px;">
+                <a class="btn-secondary" href="mailto:contact@getgaruda.in?subject=Garuda%20Teams%20and%20Harness%20Access">Request Access</a>
+                <button type="button" class="btn-primary" onclick="closeUpgradeGateModal(); openLicenseModal();">Enter Access Key</button>
+            </div>
         </div>
     </div>
 </div>
