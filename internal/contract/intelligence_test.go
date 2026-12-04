@@ -147,3 +147,28 @@ paths:
 		t.Fatalf("expected 1 additive change, got %d", diff.AdditiveCount)
 	}
 }
+
+func TestFrameworkRouteExtractors(t *testing.T) {
+	dir := t.TempDir()
+	fsDir := filepath.Join(dir, "src/api/admin/products/[id]")
+	if err := os.MkdirAll(fsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fsDir, "route.ts"), []byte("export async function GET() { return null }\nexport const POST = () => null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "controller.ts"), []byte("@Route(\"api/v1/projects\")\nclass C {\n  @Get(\"{id}\")\n  get() {}\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "endpoints.py"), []byte("router = APIRouter(prefix=\"/v1/checkouts\")\n@router.post(\"/\")\ndef create(): pass\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := contract.AnalyzeRepository(dir)
+	if err != nil {
+		t.Fatalf("AnalyzeRepository: %v", err)
+	}
+	if len(rep.CodeRoutes) < 4 {
+		t.Fatalf("expected >=4 framework routes (FS GET/POST, TSOA GET, FastAPI POST), got %d: %+v", len(rep.CodeRoutes), rep.CodeRoutes)
+	}
+}
