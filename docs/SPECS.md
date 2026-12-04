@@ -1,6 +1,6 @@
 # Garuda Specifications
 
-**Version:** 1.9.14+ (including PRs #105, #106, #108, P11, P12)  
+**Version:** 1.9.15+ (including PRs #105, #106, #108, P11, P12)  
 **Document status:** Current-state reference draft
 
 **Updated:** 2026-12-03
@@ -829,7 +829,7 @@ The impact report's `evidence_root` is computed over sorted findings without the
 
 ---
 
-## 29. MCP over HTTP, OAuth 2.1, Workspace Keys and Path Confinement (v1.9.14 & PRs #105–#106)
+## 29. MCP over HTTP, OAuth 2.1, Workspace Keys and Path Confinement (v1.9.15 & PRs #105–#106)
 
 ### 29.1 Streamable HTTP Transport (`garuda-mcp --http`, `cmd/garuda-mcp/http_transport.go`)
 `garuda-mcp --http [addr]` serves all registered MCP tools over Streamable HTTP (protocol `2025-06-18`) at `http://127.0.0.1:8096/mcp` by default so AI clients can connect by URL instead of spawning a local stdio process.
@@ -847,7 +847,7 @@ Because MCP-over-HTTP receives file and directory arguments over the network, ev
 
 ---
 
-## 30. Coverage-Gated Outcomes, Folder/PDF Ingest, PDF Reports and CLI Contract (v1.9.14 & PR #106)
+## 30. Coverage-Gated Outcomes, Folder/PDF Ingest, PDF Reports and CLI Contract (v1.9.15 & PR #106)
 
 ### 30.1 Coverage-Gated Verdicts (`internal/talon/coverage_gate.go`)
 Evidence coverage (`COMPLETE`, `PARTIAL`, `INCONCLUSIVE`) now governs the effective verdict across `garuda check`, `garuda talon guard`, `garuda.talon_verify_edit`, and the GitHub Action (`action.yml`):
