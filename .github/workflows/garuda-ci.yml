@@ -200,7 +200,6 @@ jobs:
                 body += `- \`${rd.status}\` **${rd.type}** \`${rd.from}\` → \`${rd.to}\`\n`;
               });
               body += `\n</details>\n`;
-            });
             }
 
             if (impactReport.total_affected !== undefined && impactReport.total_affected > 0) {
