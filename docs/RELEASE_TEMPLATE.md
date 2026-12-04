@@ -1,6 +1,6 @@
 # Garuda vX.Y.Z
 
-**Release date:** YYYY-MM-DD · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Limitations](docs/LIMITATIONS.md)
+**Release date:** YYYY-MM-DD · **License:** Apache-2.0 · [Full changelog](../CHANGELOG.md) · [Limitations](LIMITATIONS.md)
 
 ## 1. What Was Broken (and How It Was Found)
 - Describe each concrete bug, drift, or gap and the exact test, CI run, or audit that surfaced it.
