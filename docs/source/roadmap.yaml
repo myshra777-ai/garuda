@@ -4,7 +4,7 @@ roadmap:
   current_phase: "P11"
   next_phase: "P12"
   current_phase_status: "active"
-  updated: "2026-12-03"
+  updated: "2026-12-04"
 
   strategic_sequence:
     - "Understand one repository"
@@ -102,7 +102,7 @@ roadmap:
 
     P6:
       name: "Company Brain"
-      status: "planned"
+      status: "active"
       focus:
         - "Company summary"
         - "Meeting mode"
@@ -215,7 +215,7 @@ roadmap:
 
     - name: "Contractual Hole Detection"
       horizon: "MVP+"
-      status: "planned"
+      status: "active"
 
     - name: "Knowledge Drift Detection"
       horizon: "MVP+"
@@ -223,7 +223,7 @@ roadmap:
 
     - name: "Static Runtime Reconciliation"
       horizon: "post-MVP"
-      status: "planned"
+      status: "active"
 
     - name: "Cryptographic Time Travel"
       horizon: "post-MVP"
