@@ -1,0 +1,78 @@
+# Garuda Release History
+
+Every Garuda release is documented around four engineering questions: **what was broken (and how it was found)**, **what changed (and how it was fixed)**, **what new capability was introduced**, and **how it was verified**. Future releases follow [`docs/RELEASE_TEMPLATE.md`](RELEASE_TEMPLATE.md).
+
+---
+
+## v1.9.16 — 2026-12-04 (P5 Contract Intelligence, P7 Runtime OTel Reconciliation, 60 MCP Tools & Truth Sync)
+
+### 1. What Was Broken (and How It Was Found)
+- **Stale MCP tool counts across docs and tests:** A full repository audit caught `README.md` listing `45 read-only` instead of `47`, while `SECURITY.md`, `docs/API.md`, `docs/POSITIONING.md`, `capabilities.json`, and `behavioral_tools_test.go` retained legacy `54`-tool copy after the catalog reached `60`.
+- **Release-to-`main` lag:** `v1.9.15` binaries were tagged before P5 (`#120`) and P7 (`#121`) merged to `main`.
+- **Concatenated URL false-positive ghost dependencies:** Caught by `TestAnalyzeRepositoryDetectsRealMismatches` when `fetch("/api/v1/charges/" + id)` normalized to `/api/v1/charges` instead of matching `/api/v1/charges/{param}`.
+- **Verbose uncollapsed PR graph comments:** PR #114 printed 50+ uncollapsed `Relationship Graph Changes` lines, and an initial collapse edit left a stray `});` caught by `actions/github-script@v9` on PR #118.
+- **Static Teams/Harness dashboard views & ungated paid controls:** Unlocked Teams and Harness tabs showed static cards while paid `P11`/`P12` controls remained open on free tabs.
+
+### 2. What Changed (and How It Was Fixed)
+- Synchronized all 7 flagged files, regenerated `docs/API.md`, and bumped all manifests/packaging via `scripts/sync_docs_from_manifest.py --set v1.9.16`.
+- Added trailing-slash prefix-parameter matching in `internal/contract/intelligence.go` so concatenated JS/Go/Python client calls match parameterized server routes cleanly.
+- Wrapped `Entity Changes` and `Relationship Graph Changes` in collapsed `<details>` blocks in `.github/workflows/garuda-ci.yml`.
+- Added permanent [`docs/LIMITATIONS.md`](LIMITATIONS.md) (*What Garuda Can and Cannot Guarantee*) and refined [`docs/USE_CASES_AND_EDGE_CASES.md`](USE_CASES_AND_EDGE_CASES.md).
+- Gated paid `P11`/`P12`/PR-brief controls behind `#upgrade-gate-modal` when locked, and wired unlocked Teams & Harness studios.
+
+### 3. What New Capability Was Introduced
+- **P5 Contract Intelligence (`garuda contract scan|diff|export-ts`, `garuda.contract_audit`):** Parses OpenAPI/Swagger, Protobuf (`.proto`), and GraphQL specs alongside Go/JS/TS/Python routes and client calls to flag Contractual Holes, Undocumented Endpoints, Ghost Dependencies, and breaking OpenAPI diffs.
+- **P7 Live Runtime OTel Reconciliation (`garuda runtime reconcile`, `garuda.runtime_reconcile`):** Parses OpenTelemetry OTLP/JSON traces and classifies static symbols as `SUPPORTED`, `UNVERIFIED`, `CONTRADICTED`, or `UNMAPPED`.
+- **Optional P5 & P7 PR Gates (`action.yml`):** Added `contract-scan`, `fail-on-contract-mismatch`, `otel-trace`, and `fail-on-runtime-contradiction` inputs.
+- **60 Deterministic MCP Tools (`47` read-only, `13` mutating).**
+
+### 4. How It Was Verified
+- `python3 scripts/sync_docs_from_manifest.py --check` (`v1.9.16 | 60 MCP tools (47 read-only, 13 mutating)`).
+- `CGO_ENABLED=0 go build ./cmd/garuda ./cmd/garuda-mcp ./cmd/garuda-api`.
+- `go test -race ./internal/contract ./internal/runtime ./internal/api ./cmd/garuda-mcp` (60/60 behavioral & whitelist tests green).
+- Live `./bin/garuda contract scan .` (88 Go routes, 34 internal client calls, zero false positives) and `./setup.sh` (63/63 checks).
+
+---
+
+## v1.9.15 — 2026-12-04 (PR Change Brief, P11 Change History, P12 Reports & Briefs, MCP OAuth 2.1 & Offline Access Keys)
+
+### 1. What Was Broken (and How It Was Found)
+- **Foreign-language example policies causing noisy `INCONCLUSIVE` warnings:** `internal/policy/parser.go` walked `policies/examples/` during Go PR checks, producing 5 irrelevant `INCONCLUSIVE` warnings.
+- **CodeQL command-injection alert in git history scanning:** Flagged raw git flag interpolation in `internal/history/history.go`.
+- **Missing migration lint registration:** `tools/lint` (`TestTablesMatchMigrations`) caught two new P11 tables missing from `tools/lint/tables.go`.
+
+### 2. What Changed (and How It Was Fixed)
+- Updated `ParseDirectory` to skip `examples/` alongside `templates/` (18/18 green Go checks with 0 noisy `INCONCLUSIVE` policies).
+- Hardened `internal/history/history.go` using bounded `strconv.Itoa` and strict hex SHA reconstruction (`sanitizeHexSHA`).
+- Registered `workspace_history_cursors` and `rule_violation_history` in `tools/lint/tables.go`.
+
+### 3. What New Capability Was Introduced
+- **PR Change Brief & Reverse-AST Service Tracer (`P0.1`–`P0.4`):** `services.yaml` + `CODEOWNERS` discovery, cycle-safe reverse-AST entrypoint tracing (`garuda pr-brief`, `garuda.pr_brief`, Change Review workbench card, idempotent PR comment upserts, optional branded `garuda[bot]` App token).
+- **Change History (`P11`) & Reports/Briefs (`P12`):** `garuda history`, `garuda brief`, `garuda adr draft`, stdlib PDF document ingest, and downloadable PDF workspace audit reports (`GET /api/v1/dashboard/report.pdf`).
+- **MCP OAuth 2.1 + Workspace Keys & Offline Ed25519 Access Keys (`glk1.`):** PKCE S256 OAuth 2.1 on `garuda-mcp --http`, single-workspace HMAC keys, and offline license verification (`garuda license status|activate|remove`).
+
+### 4. How It Was Verified
+- `go test -race ./internal/impact ./internal/history ./internal/briefing ./internal/api ./tools/lint`.
+- End-to-end PR #111–#114 CI gate runs with `COMPLETE` evidence coverage and 0 CodeQL findings.
+
+---
+
+## v1.9.14 — 2026-11-30 (Evidence-Driven Verdicts, Deterministic Multi-Language Graphs & MCP over HTTP)
+
+### 1. What Was Broken (and How It Was Found)
+- **Unanalyzed changes could still pass `ALLOW`:** External review found that evidence coverage was computed but did not elevate `ALLOW` to `REVIEW`/`BLOCK` when changed code could not be analyzed.
+- **Non-deterministic Python/TypeScript indexing & stale graph accumulation:** Repeated runs on large OSS repos (`dlt-hub/dlt`, `medusajs/medusa`) shifted edge counts due to map-order re-export resolution, and re-indexing upserted without pruning deleted symbols.
+- **Over-broad Go interface matching & test/mock pollution:** Name-only matching paired unrelated structs with 1-method interfaces (e.g., `Validate() error`), and test/mock files inflated production hub counts and rule checks.
+- **HTTP MCP path traversal edge case:** CodeQL and external review flagged symlink traversal through non-existent parent directories when MCP became network-accessible.
+
+### 2. What Changed (and How It Was Fixed)
+- Made evidence coverage decide the effective outcome (`standard`, `strict`, `report` via `--coverage-gate`).
+- Deterministic sorted re-export resolution, longest-prefix `tsconfig` / `exports` matching, receiver-qualified Go method IDs, production-only filters (excluding tests/mocks/generated SDKs), and batched stale-symbol pruning (`migrations/104_entity_fk_indexes.sql`).
+- Added ancestor-resolving symlink confinement across all MCP file arguments and soft memory limits (`GOMEMLIMIT`) + 120s statement timeouts for 8 GB laptops.
+
+### 3. What New Capability Was Introduced
+- **MCP over Streamable HTTP (`garuda-mcp --http`):** Protocol `2025-06-18` with bearer tokens, TLS, and tenant/workspace pinning (`GARUDA_MCP_HTTP_TENANT_ID`, `GARUDA_MCP_HTTP_WORKSPACES`).
+- **Measured 3-hop blast radius & `IncludeInferred` epistemic edge labeling (`OBSERVATION` vs. `INFERENCE`).**
+
+### 4. How It Was Verified
+- Audited across 11 production open-source repositories (**12.76M lines**, **351,242 symbols**, **938,926 relationships** in 11m 32s on an 8 GB laptop) with repeatable identical graphs across 10 consecutive runs on `medusajs/medusa` and `dlt-hub/dlt`.

@@ -16,7 +16,8 @@
   <a href="https://getgaruda.in/#talk">Book a demo</a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#faq">FAQ</a> &nbsp;|&nbsp;
   <a href="docs/USE_CASES_AND_EDGE_CASES.md">Use cases &amp; edge cases</a> &nbsp;|&nbsp;
-  <a href="docs/LIMITATIONS.md">Limitations</a>
+  <a href="docs/LIMITATIONS.md">Limitations</a> &nbsp;|&nbsp;
+  <a href="docs/RELEASE_HISTORY.md">Releases</a>
 </p>
 
 <p align="center">
