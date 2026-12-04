@@ -4,6 +4,8 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+## [v1.9.15] - 2026-12-04 — PR Change Brief, P11 Change History, P12 Reports & Briefs, MCP OAuth 2.1 & Offline Access Keys
+
 ### Added
 - **PR Change Brief, Service Catalog & Reverse AST Entrypoint Tracer (`P0.1`–`P0.4`):** Added `services.yaml` auto-discovery (`internal/impact/services.go`), cycle-safe reverse AST entrypoint tracing (`internal/impact/service_trace.go`), `garuda pr-brief` CLI, `garuda check --pr-brief`, `garuda.pr_brief` (58th MCP tool), `GET /api/v1/dashboard/pr-brief` with the Change Review workbench service-impact card, idempotent `<!-- garuda-pr-brief -->` PR comment upserts in `action.yml` / `.github/workflows/garuda-gate.yml`, and optional branded `garuda[bot]` GitHub App token support (`docs/GITHUB_APP_SETUP.md`).
 - **Change History (`P11`) & Onboarding Brief / Draft ADRs (`P12`):** Added `garuda history` (`garuda.change_history`, `migrations/105_change_history_and_rule_trends.sql`) with bounded incremental git scanning, `git blame` attribution, and rule violation trends; plus `garuda brief` (`garuda.onboarding_brief`, `GET /api/v1/dashboard/onboarding-brief`) and human-approved `garuda adr draft` (`garuda.draft_adr`).

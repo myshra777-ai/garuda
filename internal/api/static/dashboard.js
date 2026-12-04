@@ -2592,7 +2592,7 @@ function openAPISpecModal() {
     var body = document.getElementById("info-modal-body");
     if (!modal || !body) return;
 
-    var specSummary = "# GARUDA REST API & 54 MCP TOOLS SPECIFICATION\n\n" +
+    var specSummary = "# GARUDA REST API & 58 MCP TOOLS SPECIFICATION\n\n" +
         "## Primary Dashboard & Governance HTTP Endpoints\n" +
         "- GET  /dashboard?workspace=<name>          — 10-Surface Interactive Intelligence Instrument\n" +
         "- GET  /api/v1/dashboard/stats              — Workspace AST, Epistemic 3-State & Drift Pulse\n" +
@@ -5769,3 +5769,139 @@ document.addEventListener("keydown", function(e) {
     if (e.key === "Escape") closeLicenseModal();
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submitLicenseKey();
 });
+
+
+var latestDraftADRText = "";
+
+async function loadChangeHistoryDrawer() {
+    var body = document.getElementById("trust-history-body");
+    if (!body) return;
+    body.innerHTML = '<div class="row-meta">Scanning bounded git history window and rule violation trends…</div>';
+    try {
+        var res = await fetch("/api/v1/dashboard/change-history?workspace=" + encodeURIComponent(WORKSPACE) + "&limit=20", {
+            headers: { "Accept": "application/json" }
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var d = await res.json();
+        var commits = d.commits || [];
+        var trends = d.rule_trends || [];
+        var decisions = d.extracted_decisions || [];
+        var html = "";
+        if (d.message && commits.length === 0) {
+            html += '<div class="row-meta" style="margin-bottom:10px;">' + escapeHTML(d.message) + '</div>';
+        }
+        if (trends.length > 0) {
+            html += '<div class="detail-section-title">Written-Rule Violation Trends (' + trends.length + ')</div><div class="list" style="margin-bottom:12px;">';
+            trends.slice(0, 8).forEach(function(tr) {
+                html += '<div class="list-row"><div class="row-main"><div class="row-title"><code>' + escapeHTML(tr.rule_id || "") + '</code> ' + escapeHTML(tr.rule_title || "") + '</div>' +
+                    '<div class="row-meta">Trend: <strong>' + escapeHTML(tr.trend || "stable") + '</strong> · Current violations: ' + escapeHTML(String(tr.current_count || 0)) + (tr.first_broken_commit ? (' · First broken: <code>' + escapeHTML(tr.first_broken_commit.slice(0, 8)) + '</code>') : '') + '</div></div></div>';
+            });
+            html += '</div>';
+        }
+        if (decisions.length > 0) {
+            html += '<div class="detail-section-title">Historical Decisions from Commits &amp; Docs (' + decisions.length + ')</div><div class="list" style="margin-bottom:12px;">';
+            decisions.slice(0, 6).forEach(function(dec) {
+                html += '<div class="list-row"><div class="row-main"><div class="row-title">' + escapeHTML(dec.summary || dec.title || "") + '</div>' +
+                    '<div class="row-meta mono">' + escapeHTML(dec.source_kind || "") + (dec.source_ref ? (' · ' + escapeHTML(dec.source_ref)) : '') + '</div></div></div>';
+            });
+            html += '</div>';
+        }
+        if (commits.length > 0) {
+            html += '<div class="detail-section-title">Recent Commits (' + commits.length + ', authors omitted by default)</div><div class="list">';
+            commits.slice(0, 10).forEach(function(c) {
+                html += '<div class="list-row"><div class="row-main"><div class="row-title"><code class="mono">' + escapeHTML(c.short_sha || (c.sha || "").slice(0, 8)) + '</code> ' + escapeHTML(c.subject || "") + '</div>' +
+                    '<div class="row-meta">' + escapeHTML(c.date || "") + '</div></div></div>';
+            });
+            html += '</div>';
+        }
+        if (!html) {
+            html = '<div class="row-meta">No git change history or rule trends recorded yet for this workspace.</div>';
+        }
+        body.innerHTML = html;
+    } catch (err) {
+        body.innerHTML = '<div class="row-meta">Could not load change history (' + escapeHTML(err.message || "error") + ').</div>';
+    }
+}
+
+async function openOnboardingBriefModal() {
+    var modal = document.getElementById("info-modal");
+    var kicker = document.getElementById("info-modal-kicker");
+    var title = document.getElementById("info-modal-title");
+    var body = document.getElementById("info-modal-body");
+    if (!modal || !body) return;
+    if (kicker) kicker.textContent = "P12 · FIRST-CONNECT AI ONBOARDING BRIEF";
+    if (title) title.textContent = "Workspace Onboarding Brief (" + WORKSPACE + ")";
+    body.innerHTML = '<div class="row-meta">Building onboarding brief…</div>';
+    modal.classList.add("open");
+    try {
+        var res = await fetch("/api/v1/dashboard/onboarding-brief?workspace=" + encodeURIComponent(WORKSPACE), {
+            headers: { "Accept": "application/json" }
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var d = await res.json();
+        var md = (d && d.markdown) || JSON.stringify(d, null, 2);
+        state.infoModalRawText = md;
+        body.innerHTML = '<pre class="mono" style="max-height:55vh; overflow:auto; padding:12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-subtle); font-size:11.5px; white-space:pre-wrap;">' + escapeHTML(md) + '</pre>';
+    } catch (err) {
+        body.innerHTML = '<div class="row-meta">Could not load onboarding brief (' + escapeHTML(err.message || "error") + ').</div>';
+    }
+}
+
+function openDraftADRModal() {
+    var m = document.getElementById("draft-adr-modal");
+    if (m) m.classList.add("open");
+}
+
+function closeDraftADRModal() {
+    var m = document.getElementById("draft-adr-modal");
+    if (m) m.classList.remove("open");
+}
+
+async function generateDraftADRFromUI() {
+    var titleEl = document.getElementById("draft-adr-title");
+    var decEl = document.getElementById("draft-adr-decision");
+    var subEl = document.getElementById("draft-adr-subject");
+    var modEl = document.getElementById("draft-adr-modality");
+    var predEl = document.getElementById("draft-adr-predicate");
+    var objEl = document.getElementById("draft-adr-object");
+    var outWrap = document.getElementById("draft-adr-output");
+    var preview = document.getElementById("draft-adr-preview");
+    var titleVal = titleEl ? titleEl.value.trim() : "";
+    if (!titleVal) {
+        showToast("Enter an ADR title first");
+        return;
+    }
+    try {
+        var res = await fetch("/api/v1/dashboard/draft-adr?workspace=" + encodeURIComponent(WORKSPACE), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: JSON.stringify({
+                workspace: WORKSPACE,
+                title: titleVal,
+                decision: decEl ? decEl.value.trim() : "",
+                rule_subject: subEl ? subEl.value.trim() : "",
+                rule_modality: modEl ? modEl.value : "MUST_NOT",
+                rule_predicate: predEl ? predEl.value : "IMPORTS",
+                rule_object: objEl ? objEl.value.trim() : "",
+                severity: "BLOCK"
+            })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var d = await res.json();
+        latestDraftADRText = (d.markdown || "") + "\n\n---\n# Companion Policy (" + (d.suggested_yaml_path || "policies/draft.yaml") + ")\n" + (d.policy_yaml || "");
+        if (preview) preview.textContent = latestDraftADRText;
+        if (outWrap) outWrap.style.display = "block";
+        showToast("Draft ADR & YAML policy generated (awaiting human approval)");
+    } catch (err) {
+        showToast("Draft ADR failed: " + (err.message || "error"));
+    }
+}
+
+function copyDraftADROutput() {
+    if (!latestDraftADRText) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(latestDraftADRText).then(function() {
+            showToast("Copied Draft ADR Markdown + YAML policy");
+        });
+    }
+}

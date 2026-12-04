@@ -175,7 +175,7 @@
                 </div>
             </div>
             <div style="text-align:center; font-size:12px; color:var(--about-muted); margin-bottom:56px;">
-                10 specialized working surfaces · 54 deterministic MCP tools · RFC 6962 cryptographic provenance
+                10 specialized working surfaces · 58 deterministic MCP tools · RFC 6962 cryptographic provenance
             </div>
 
             <div class="about-section-center reveal-on-scroll">
@@ -519,7 +519,7 @@
                     Every command, scannable. <span class="muted-clause">Click any command to copy.</span>
                 </h2>
                 <p class="about-section-desc">
-                    Use Garuda directly from your terminal or let Cursor, Claude Code, and Windsurf invoke its 54 deterministic MCP tools automatically.
+                    Use Garuda directly from your terminal or let Cursor, Claude Code, and Windsurf invoke its 58 deterministic MCP tools automatically.
                 </p>
                 <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:20px;" id="about-cmd-filters">
                     <button type="button" class="filter-pill active" onclick="filterAboutCommands('ALL', this)">All Commands</button>
@@ -1029,8 +1029,12 @@
                                 <span><strong class="mono" id="dg-stat-enforced">0</strong> hold</span> · <span><strong class="mono" id="dg-stat-broken">0</strong> broken</span> <span class="badge-pill info" id="dg-stat-doc-breakdown" style="display:none;">ADRs · Specs · Policies</span>
                                 <span class="badge-pill neutral" id="dg-stat-verdict-badge">—</span> </div>
                                 <div class="sub-subtitle" id="dg-stat-coverage" style="display:none; margin-top:6px;"></div></div>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;"> <button class="btn-secondary" onclick="rescanWorkspaceDocs()">↻ Re-Scan Docs</button>
-                            <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest Document / ADR</button> </div></div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button class="btn-secondary" onclick="openOnboardingBriefModal()" title="Generate P12 first-connect AI onboarding brief">✦ Agent Brief</button>
+                            <button class="btn-secondary" onclick="openDraftADRModal()" title="Draft a MADR Markdown ADR and companion YAML policy for human approval">✎ Draft ADR</button>
+                            <button class="btn-secondary" onclick="rescanWorkspaceDocs()">↻ Re-Scan Docs</button>
+                            <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest Document / ADR</button>
+                        </div></div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;"> <div class="surface-tabs" role="tablist">
                             <button class="surface-tab-btn active" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-graph', this)">01 · Interactive 4-Tier Graph</button> <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-rulebook', this)">02 · Base Rulebook Studio</button>
                             <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-docs', this)">03 · Ingested Documents</button> <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-matrix', this)">04 · Extracted Rules Matrix (<span id="dg-table-count-chip">0</span>)</button>
@@ -1292,6 +1296,15 @@
                             <div class="sub-header"> <div class="sub-title">Raw Evidence Stream</div></div>
                             <div class="list" id="evidence-list"> <div class="list-row"><div class="row-main"><div class="row-title">Loading evidence ledger...</div></div></div></div>
                         </div></div> </details>
+                <details class="disclosure-box" id="trust-history-disclosure" style="margin-top:12px;" ontoggle="if(this.open) loadChangeHistoryDrawer()">
+                    <summary class="disclosure-summary">
+                        <span>Git Change History, Commit Decisions &amp; Rule Violation Trends (P11)</span>
+                        <span class="disclosure-chevron">▶</span>
+                    </summary>
+                    <div class="disclosure-body" id="trust-history-body">
+                        <div class="row-meta">Expand to load recent git history window, extracted commit decisions, and rule violation trends (author details omitted by default).</div>
+                    </div>
+                </details>
             </section>
                  
             <section id="view-agents" class="surface" style="display:none;">
@@ -1617,6 +1630,43 @@
     </div>
 </div>
 
+<div id="draft-adr-modal" class="modal-backdrop" onclick="if(event.target===this) closeDraftADRModal()">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-label="Draft ADR and Policy Proposal">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div>
+                <div class="wb-pane-kicker">P12 · HUMAN-APPROVED DRAFT ADR &amp; POLICY</div>
+                <h2 style="margin:2px 0 0; font-size:17px; font-weight:700;">Propose Draft ADR + Companion YAML Policy</h2>
+            </div>
+            <button class="drawer-close" onclick="closeDraftADRModal()">×</button>
+        </div>
+        <p style="color:var(--text-2); font-size:12px; margin:0 0 12px;">Generates a MADR Markdown ADR and Garuda YAML policy strictly in memory for human review. Never written or enforced automatically.</p>
+        <div class="form-field">
+            <label class="form-label" for="draft-adr-title">ADR Title</label>
+            <input id="draft-adr-title" class="form-input" placeholder="e.g., Isolate Payment Handlers from Direct SQL">
+        </div>
+        <div class="form-field">
+            <label class="form-label" for="draft-adr-decision">Decision Statement</label>
+            <input id="draft-adr-decision" class="form-input" placeholder="e.g., Payment handlers must route persistence through PaymentRepository">
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 110px 110px 1fr; gap:8px;">
+            <div class="form-field"><label class="form-label" for="draft-adr-subject">Rule Subject</label><input id="draft-adr-subject" class="form-input mono" placeholder="internal/payment"></div>
+            <div class="form-field"><label class="form-label" for="draft-adr-modality">Modality</label><select id="draft-adr-modality" class="form-select"><option value="MUST_NOT">MUST_NOT</option><option value="MUST">MUST</option></select></div>
+            <div class="form-field"><label class="form-label" for="draft-adr-predicate">Predicate</label><select id="draft-adr-predicate" class="form-select"><option value="IMPORTS">IMPORTS</option><option value="CALLS">CALLS</option></select></div>
+            <div class="form-field"><label class="form-label" for="draft-adr-object">Rule Target</label><input id="draft-adr-object" class="form-input mono" placeholder="database/sql"></div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px;">
+            <button type="button" class="btn-primary" onclick="generateDraftADRFromUI()">Generate Proposal</button>
+        </div>
+        <div id="draft-adr-output" style="display:none;">
+            <div class="detail-section-title">Proposed MADR Markdown &amp; YAML Policy</div>
+            <pre id="draft-adr-preview" class="mono" style="max-height:240px; overflow:auto; padding:10px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-subtle); font-size:11.5px; white-space:pre-wrap;"></pre>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                <button type="button" class="btn-secondary" onclick="copyDraftADROutput()">📋 Copy Markdown + YAML</button>
+                <button type="button" class="btn-primary" onclick="closeDraftADRModal()">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
 <div id="toast-container" class="garuda-toast-container"></div> <script>window.GARUDA_WORKSPACE = "{{ .WorkspaceName }}";
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.getRegistrations().then(function(regs) {
