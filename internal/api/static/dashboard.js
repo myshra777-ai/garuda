@@ -7316,3 +7316,224 @@ document.addEventListener("keydown", function(e) {
     }
   };
 })();
+
+/* GARUDA_TEAMS_P11_FULL_HISTORY_V1_8_JS */
+(function () {
+  function escH(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function activeWorkspace() {
+    try {
+      if (typeof WORKSPACE === "string" && WORKSPACE.trim()) return WORKSPACE.trim();
+    } catch (_) {}
+    try {
+      var u = new URLSearchParams(window.location.search).get("workspace");
+      if (u && u.trim()) return u.trim();
+    } catch (_) {}
+    var sel = document.getElementById("workspace-selector") || document.getElementById("workspace-select") || document.querySelector(".workspace-select");
+    if (sel && sel.value) return String(sel.value).trim();
+    return "";
+  }
+
+  var p11State = { workspace: "", commits: [], total: 0, hasMore: false, isShallow: false, rules: [], decs: [], head: "" };
+
+  function renderP11Pane(container, data, ws) {
+    var commits = p11State.commits || [];
+    var rules = p11State.rules || [];
+    var decs = p11State.decs || [];
+    var total = p11State.total || commits.length;
+
+    var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">' +
+      '<div style="font-size:12px;color:var(--text-2);">Workspace: <strong>' + escH(ws || data.workspace || "active") + '</strong>' +
+      (p11State.head ? ' · HEAD <code>' + escH(p11State.head.slice(0, 12)) + '</code>' : '') +
+      (p11State.isShallow ? ' · <span style="color:#b45309;font-weight:600;">Shallow clone (click Rescan &amp; Unshallow for full 0 → HEAD history)</span>' : ' · <span style="color:#15803d;">Full history</span>') +
+      '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '<button type="button" class="btn-secondary" onclick="loadTeamsHistoryPane(true)">↻ Rescan' + (p11State.isShallow ? ' &amp; Unshallow' : ' History') + '</button>' +
+      '<button type="button" class="btn-primary" onclick="downloadGranularReport(\'commit_history\')">Download Commit Report</button>' +
+      '</div></div>';
+
+    html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px;">' +
+      '<div class="cloud-kpi"><div class="val">' + commits.length + ' / ' + total + '</div><div class="lbl">Commits Loaded (0 → HEAD)</div></div>' +
+      '<div class="cloud-kpi"><div class="val">' + rules.length + '</div><div class="lbl">Tracked Rules</div></div>' +
+      '<div class="cloud-kpi"><div class="val">' + decs.length + '</div><div class="lbl">Extracted Decisions</div></div>' +
+      '</div>';
+
+    if (!commits.length) {
+      html += '<div style="padding:14px;border:1px solid var(--border,#e2e2da);border-radius:10px;font-size:12.5px;color:var(--text-2);">' +
+        escH((data && data.message) || "No commits found for this workspace yet. Index a Git repository URL or click Rescan History.") + '</div>';
+    } else {
+      html += '<div style="display:flex;flex-direction:column;gap:8px;">';
+      commits.forEach(function (c) {
+        var sha = (c.short_sha || c.sha || c.hash || "").slice(0, 12);
+        var subj = c.subject || c.message || "(no subject)";
+        var dt = (c.date || c.committed_at || "").slice(0, 19).replace("T", " ");
+        var author = c.author_name || c.author || "";
+        var email = c.author_email || "";
+        var authorLine = author ? (email ? author + " <" + email + ">" : author) : "omitted";
+        var files = c.files_touched || c.files || c.changed_files || [];
+        var body = (c.body || "").trim();
+
+        html += '<details style="border:1px solid var(--border,#e2e2da);border-radius:8px;padding:9px 12px;background:var(--surface,#fff);">' +
+          '<summary style="cursor:pointer;display:flex;justify-content:space-between;gap:12px;font-size:12.5px;">' +
+          '<span><code>' + escH(sha) + '</code> <strong>' + escH(subj) + '</strong></span>' +
+          '<span style="font-size:11px;color:var(--muted);white-space:nowrap;">' + escH(dt) + '</span>' +
+          '</summary>' +
+          '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border,#e2e2da);font-size:12px;color:var(--text-2);">' +
+          '<div><strong>Author:</strong> ' + escH(authorLine) + ' · <strong>Files changed:</strong> ' + files.length + '</div>' +
+          (body ? '<pre style="margin:6px 0 0;padding:8px;background:var(--bg,#f8f8f5);border-radius:6px;white-space:pre-wrap;font-size:11.5px;font-family:var(--font-mono);">' + escH(body) + '</pre>' : '') +
+          (files.length ? '<div style="margin-top:6px;font-family:var(--font-mono);font-size:11px;line-height:1.5;">' + files.slice(0, 20).map(escH).join("<br>") + (files.length > 20 ? "<br>… +" + (files.length - 20) + " more files" : "") + '</div>' : '') +
+          '</div></details>';
+      });
+      html += '</div>';
+
+      if (p11State.hasMore) {
+        var remaining = Math.max(0, total - commits.length);
+        html += '<div style="display:flex;gap:10px;justify-content:center;margin-top:14px;">' +
+          '<button type="button" class="btn-secondary" onclick="loadMoreTeamsHistory(false)">Load Next 100 Commits (' + remaining + ' remaining)</button>' +
+          '<button type="button" class="btn-secondary" onclick="loadMoreTeamsHistory(true)">Load All Commits (0 → HEAD)</button>' +
+          '</div>';
+      }
+    }
+
+    if (decs.length) {
+      html += '<div style="margin-top:16px;"><div style="font-size:12px;font-weight:600;margin-bottom:6px;">Extracted Decisions (' + decs.length + ')</div>' +
+        '<div style="display:flex;flex-direction:column;gap:6px;">';
+      decs.slice(0, 25).forEach(function (d) {
+        html += '<div style="border:1px solid var(--border,#e2e2da);border-radius:8px;padding:8px 10px;font-size:12px;background:var(--surface,#fff);">' +
+          '<strong>' + escH(d.title || d.id) + '</strong> <span style="font-size:11px;color:var(--muted);">(' + escH(d.source_kind || "commit") + ' · <code>' + escH(d.source_ref || "") + '</code>)</span>' +
+          (d.summary ? '<div style="margin-top:3px;color:var(--text-2);">' + escH(d.summary) + '</div>' : '') +
+          '</div>';
+      });
+      html += '</div></div>';
+    }
+
+    container.innerHTML = html;
+  }
+
+  window.loadTeamsHistoryPane = async function (forceRescan) {
+    var container = document.getElementById("teams-history-pane-body") || document.getElementById("teams-history-body") || document.getElementById("teams-pane-history");
+    if (!container) return;
+    var ws = activeWorkspace();
+    container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">' + (forceRescan ? 'Rescanning &amp; unshallowing commit history (0 → HEAD)…' : 'Loading commit history…') + '</div>';
+
+    var qs = new URLSearchParams();
+    if (ws) qs.set("workspace", ws);
+    qs.set("limit", "100");
+    qs.set("offset", "0");
+    qs.set("include_authors", "true");
+    if (forceRescan) qs.set("rescan", "true");
+
+    try {
+      var res = await fetch("/api/v1/dashboard/change-history?" + qs.toString(), {
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" }
+      });
+      if (res.status === 401) {
+        container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">Session expired after server restart. Refresh or <a href="/login">sign in again</a>.</div>';
+        return;
+      }
+      if (!res.ok) {
+        container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">Could not load change history (HTTP ' + res.status + ').</div>';
+        return;
+      }
+      var data = await res.json();
+      p11State = {
+        workspace: ws || data.workspace || "",
+        commits: data.commits || [],
+        total: data.total_commits || (data.commits || []).length,
+        hasMore: Boolean(data.has_more),
+        isShallow: Boolean(data.is_shallow),
+        rules: data.rule_trends || [],
+        decs: data.extracted_decisions || [],
+        head: data.head_commit || ""
+      };
+      renderP11Pane(container, data, p11State.workspace);
+    } catch (err) {
+      container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">Could not load change history (' + escH(err.message) + ').</div>';
+    }
+  };
+
+  window.loadMoreTeamsHistory = async function (loadAll) {
+    var container = document.getElementById("teams-history-pane-body") || document.getElementById("teams-history-body") || document.getElementById("teams-pane-history");
+    if (!container) return;
+    var ws = p11State.workspace || activeWorkspace();
+    var qs = new URLSearchParams();
+    if (ws) qs.set("workspace", ws);
+    qs.set("include_authors", "true");
+    if (loadAll) {
+      qs.set("limit", "all");
+      qs.set("offset", "0");
+    } else {
+      qs.set("limit", "100");
+      qs.set("offset", String(p11State.commits.length));
+    }
+    try {
+      var res = await fetch("/api/v1/dashboard/change-history?" + qs.toString(), {
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" }
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      if (loadAll) {
+        p11State.commits = data.commits || [];
+      } else {
+        p11State.commits = p11State.commits.concat(data.commits || []);
+      }
+      p11State.total = data.total_commits || p11State.commits.length;
+      p11State.hasMore = Boolean(data.has_more);
+      p11State.isShallow = Boolean(data.is_shallow);
+      renderP11Pane(container, data, ws);
+    } catch (_) {}
+  };
+
+  window.downloadGranularReport = async function (reportType) {
+    var ws = activeWorkspace();
+    var slug = (ws || "workspace").replace(/[^a-zA-Z0-9_-]/g, "_");
+    var ts = new Date().toISOString().slice(0, 10);
+
+    function triggerDownload(filename, content, mime) {
+      var blob = new Blob([content], { type: mime || "application/json;charset=utf-8" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }
+
+    if (reportType === "cloud_impact") {
+      if (window.__garudaCloudSnapshot) {
+        triggerDownload("garuda-cloud-impact-" + slug + "-" + ts + ".json", JSON.stringify(window.__garudaCloudSnapshot, null, 2));
+      } else {
+        alert("No cloud snapshot is loaded for this workspace yet. Load a Cloud Snapshot JSON first.");
+      }
+      return;
+    }
+
+    var qs = new URLSearchParams();
+    if (ws) qs.set("workspace", ws);
+    if (reportType === "commit_history") {
+      qs.set("limit", "all");
+      qs.set("include_authors", "true");
+      var r1 = await fetch("/api/v1/dashboard/change-history?" + qs.toString(), { credentials: "same-origin" });
+      if (!r1.ok) { alert("Could not export commit history (HTTP " + r1.status + ")."); return; }
+      var d1 = await r1.json();
+      triggerDownload("garuda-commit-history-" + slug + "-" + ts + ".json", JSON.stringify(d1, null, 2));
+      return;
+    }
+
+    if (reportType === "evidence_receipts") {
+      var r2 = await fetch("/api/v1/dashboard/evidence?" + qs.toString(), { credentials: "same-origin" });
+      if (!r2.ok) { alert("Could not export evidence receipts (HTTP " + r2.status + ")."); return; }
+      var d2 = await r2.json();
+      triggerDownload("garuda-evidence-pack-" + slug + "-" + ts + ".json", JSON.stringify(d2, null, 2));
+      return;
+    }
+  };
+})();

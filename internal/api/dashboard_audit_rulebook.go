@@ -844,11 +844,17 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 
 		cloneDest := filepath.Join(reposBaseDir, repoSlug)
 		if _, err := os.Stat(filepath.Join(cloneDest, ".git")); err == nil {
+			if _, shErr := os.Stat(filepath.Join(cloneDest, ".git", "shallow")); shErr == nil {
+				unsh := exec.CommandContext(ctx, "git", "-C", cloneDest, "fetch", "--unshallow", "--filter=blob:none")
+				if unsh.Run() != nil {
+					_ = exec.CommandContext(ctx, "git", "-C", cloneDest, "fetch", "--unshallow").Run()
+				}
+			}
 			pullCmd := exec.CommandContext(ctx, "git", "-C", cloneDest, "pull", "--ff-only")
 			_ = pullCmd.Run()
 			targetPath = cloneDest
 		} else {
-			cloneArgs := []string{"clone", "--depth", "200"}
+			cloneArgs := []string{"clone", "--filter=blob:none"}
 			if strings.TrimSpace(body.Branch) != "" {
 				cloneArgs = append(cloneArgs, "--branch", strings.TrimSpace(body.Branch))
 			}

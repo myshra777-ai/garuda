@@ -34,6 +34,8 @@ const (
 type Options struct {
 	RepoDir        string
 	MaxCommits     int
+	Skip           int    // optional offset for incremental pagination
+	FullHistory    bool   // when true, scan all commits from commit #0 (or SinceCommit) to HEAD
 	SinceCommit    string // optional incremental cursor (scans SinceCommit..HEAD)
 	IncludeAuthors bool   // off by default
 }
@@ -116,6 +118,10 @@ type WindowReport struct {
 	Incremental        bool                 `json:"incremental"`
 	MaxCommits         int                  `json:"max_commits"`
 	IncludeAuthors     bool                 `json:"include_authors"`
+	TotalCommits       int                  `json:"total_commits"`
+	Offset             int                  `json:"offset"`
+	HasMore            bool                 `json:"has_more"`
+	IsShallow          bool                 `json:"is_shallow"`
 	CommitCount        int                  `json:"commit_count"`
 	Commits            []CommitRecord       `json:"commits"`
 	ExtractedDecisions []HistoricalDecision `json:"extracted_decisions"`
@@ -140,11 +146,17 @@ func ScanWindow(ctx context.Context, opts Options) (*WindowReport, error) {
 	}
 
 	maxCommits := opts.MaxCommits
-	if maxCommits <= 0 {
-		maxCommits = DefaultMaxCommits
+	if !opts.FullHistory {
+		if maxCommits <= 0 {
+			maxCommits = DefaultMaxCommits
+		}
+		if maxCommits > HardMaxCommits {
+			maxCommits = HardMaxCommits
+		}
 	}
-	if maxCommits > HardMaxCommits {
-		maxCommits = HardMaxCommits
+	skip := opts.Skip
+	if skip < 0 {
+		skip = 0
 	}
 
 	headSHA, err := runGit(ctx, absRepo, "rev-parse", "HEAD")
@@ -153,22 +165,43 @@ func ScanWindow(ctx context.Context, opts Options) (*WindowReport, error) {
 	}
 	headSHA = strings.TrimSpace(headSHA)
 
-	args := []string{
-		"log",
-		"-n" + strconv.Itoa(maxCommits),
-		"--date=iso-strict",
-		"--name-only",
-		fmt.Sprintf("--format=%s%%H%s%%cI%s%%an%s%%ae%s%%s%s%%b%s", recSep, fieldSep, fieldSep, fieldSep, fieldSep, fieldSep, fieldSep),
+	isShallow := false
+	if _, shErr := os.Stat(filepath.Join(absRepo, ".git", "shallow")); shErr == nil {
+		isShallow = true
 	}
 
 	since, sinceValid := sanitizeHexSHA(opts.SinceCommit)
 	incremental := false
+	revRange := "HEAD"
 	if sinceValid && since != headSHA {
 		// Verify SinceCommit is a valid commit in this repo before using range syntax.
 		if _, vErr := runGit(ctx, absRepo, "rev-parse", "--verify", since+"^{commit}"); vErr == nil {
-			args = append(args, since+"..HEAD")
+			revRange = since + "..HEAD"
 			incremental = true
 		}
+	}
+
+	totalCommits := 0
+	if cntRaw, cErr := runGit(ctx, absRepo, "rev-list", "--count", revRange); cErr == nil {
+		if parsedCnt, pErr := strconv.Atoi(strings.TrimSpace(cntRaw)); pErr == nil && parsedCnt >= 0 {
+			totalCommits = parsedCnt
+		}
+	}
+
+	args := []string{"log"}
+	if !opts.FullHistory && maxCommits > 0 {
+		args = append(args, "-n"+strconv.Itoa(maxCommits))
+	}
+	if skip > 0 {
+		args = append(args, "--skip="+strconv.Itoa(skip))
+	}
+	args = append(args,
+		"--date=iso-strict",
+		"--name-only",
+		fmt.Sprintf("--format=%s%%H%s%%cI%s%%an%s%%ae%s%%s%s%%b%s", recSep, fieldSep, fieldSep, fieldSep, fieldSep, fieldSep, fieldSep),
+	)
+	if incremental {
+		args = append(args, revRange)
 	}
 
 	raw, err := runGit(ctx, absRepo, args...)
@@ -177,6 +210,10 @@ func ScanWindow(ctx context.Context, opts Options) (*WindowReport, error) {
 	}
 
 	commits := ParseGitLog(raw, opts.IncludeAuthors)
+	if totalCommits < skip+len(commits) {
+		totalCommits = skip + len(commits)
+	}
+	hasMore := !opts.FullHistory && (skip+len(commits) < totalCommits)
 	decisions := ExtractDecisionsFromCommits(commits)
 	docDecisions := ExtractDecisionsFromDocs(absRepo)
 	decisions = append(decisions, docDecisions...)
@@ -188,6 +225,10 @@ func ScanWindow(ctx context.Context, opts Options) (*WindowReport, error) {
 		Incremental:        incremental,
 		MaxCommits:         maxCommits,
 		IncludeAuthors:     opts.IncludeAuthors,
+		TotalCommits:       totalCommits,
+		Offset:             skip,
+		HasMore:            hasMore,
+		IsShallow:          isShallow,
 		CommitCount:        len(commits),
 		Commits:            commits,
 		ExtractedDecisions: decisions,

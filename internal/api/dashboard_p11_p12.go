@@ -37,45 +37,63 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	limit := 25
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if parsed, pErr := strconv.Atoi(raw); pErr == nil && parsed >= 1 && parsed <= 200 {
+	limit := 100
+	fullHistory := false
+	rawLimit := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("limit")))
+	if rawLimit == "all" || rawLimit == "0" {
+		fullHistory = true
+		limit = 0
+	} else if rawLimit != "" {
+		if parsed, pErr := strconv.Atoi(rawLimit); pErr == nil && parsed >= 1 {
+			if parsed > history.HardMaxCommits {
+				parsed = history.HardMaxCommits
+			}
 			limit = parsed
 		}
 	}
 
-	var repoRoot string
-	_ = pgStore.Pool().QueryRow(ctx, `
-		SELECT COALESCE(root_path, '')
-		FROM repositories
-		WHERE workspace_id = $1 AND root_path IS NOT NULL AND root_path != ''
-		ORDER BY updated_at DESC NULLS LAST, created_at DESC
-		LIMIT 1
-	`, scope.WorkspaceID).Scan(&repoRoot)
-
-	if repoRoot != "" {
-		if st, sErr := os.Stat(repoRoot); sErr != nil || !st.IsDir() {
-			repoRoot = ""
+	offset := 0
+	if rawOff := strings.TrimSpace(r.URL.Query().Get("offset")); rawOff != "" {
+		if parsed, pErr := strconv.Atoi(rawOff); pErr == nil && parsed >= 0 {
+			offset = parsed
 		}
 	}
+
+	sinceCommit := strings.TrimSpace(r.URL.Query().Get("since"))
+	includeAuthors := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("include_authors")), "true")
+	wantRescan := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("rescan")), "true")
+	wantUnshallow := wantRescan || strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("unshallow")), "true")
+
+	repoRoot := workspaceRepoRoot(ctx, pgStore, scope.WorkspaceID)
 	if repoRoot == "" {
-		repoRoot = workspaceRepoRoot(ctx, pgStore, scope.WorkspaceID)
-	}
-	if repoRoot == "" {
-		if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
-			for _, cand := range []string{
-				filepath.Join(home, ".garuda", "repos", scope.WorkspaceName),
-				filepath.Join(home, "garuda-benchmark", "repos", scope.WorkspaceName),
-			} {
-				if st, sErr := os.Stat(filepath.Join(cand, ".git")); sErr == nil && (st.IsDir() || st.Mode().IsRegular()) {
-					repoRoot = cand
-					break
-				}
+		_ = pgStore.Pool().QueryRow(ctx, `
+			SELECT COALESCE(root_path, '')
+			FROM repositories
+			WHERE workspace_id = $1 AND root_path IS NOT NULL AND root_path != ''
+			ORDER BY updated_at DESC NULLS LAST, created_at DESC
+			LIMIT 1
+		`, scope.WorkspaceID).Scan(&repoRoot)
+		if repoRoot != "" {
+			if st, sErr := os.Stat(repoRoot); sErr != nil || !st.IsDir() {
+				repoRoot = ""
 			}
 		}
 	}
-	if repoRoot != "" && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("rescan")), "true") {
-		_ = exec.CommandContext(ctx, "git", "-C", repoRoot, "fetch", "--depth", "200", "origin").Run()
+
+	// If the local clone was previously shallow (--depth 1), unshallow on request
+	// using blobless fetch so full 0 -> HEAD commit history is available immediately
+	// without re-ingesting the workspace.
+	if repoRoot != "" && wantUnshallow {
+		if _, shErr := os.Stat(filepath.Join(repoRoot, ".git", "shallow")); shErr == nil {
+			unsh := exec.CommandContext(ctx, "git", "-C", repoRoot, "fetch", "--unshallow", "--filter=blob:none")
+			if unsh.Run() != nil {
+				if exec.CommandContext(ctx, "git", "-C", repoRoot, "fetch", "--unshallow").Run() != nil {
+					_ = exec.CommandContext(ctx, "git", "-C", repoRoot, "fetch", "origin").Run()
+				}
+			}
+		} else if wantRescan {
+			_ = exec.CommandContext(ctx, "git", "-C", repoRoot, "fetch", "--quiet").Run()
+		}
 	}
 
 	// Load persisted rule violation history snapshots for this workspace.
@@ -106,6 +124,11 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 			"status":              "no_local_repo",
 			"workspace":           scope.WorkspaceName,
 			"message":             "Repository directory is not available on this host; showing recorded rule trends only.",
+			"total_commits":       0,
+			"commits_scanned":     0,
+			"offset":              0,
+			"has_more":            false,
+			"is_shallow":          false,
 			"commits":             []history.CommitRecord{},
 			"extracted_decisions": []history.HistoricalDecision{},
 			"rule_trends":         trends,
@@ -113,10 +136,12 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	includeAuthors := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("include_authors")), "true")
 	rep, scanErr := history.ScanWindow(ctx, history.Options{
 		RepoDir:        repoRoot,
 		MaxCommits:     limit,
+		Skip:           offset,
+		FullHistory:    fullHistory,
+		SinceCommit:    sinceCommit,
 		IncludeAuthors: includeAuthors,
 	})
 	if scanErr != nil {
@@ -125,6 +150,11 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 			"status":              "unavailable",
 			"workspace":           scope.WorkspaceName,
 			"message":             scanErr.Error(),
+			"total_commits":       0,
+			"commits_scanned":     0,
+			"offset":              offset,
+			"has_more":            false,
+			"is_shallow":          false,
 			"commits":             []history.CommitRecord{},
 			"extracted_decisions": []history.HistoricalDecision{},
 			"rule_trends":         trends,
@@ -137,7 +167,11 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 		"status":              "ok",
 		"workspace":           scope.WorkspaceName,
 		"head_commit":         rep.HeadCommit,
+		"total_commits":       rep.TotalCommits,
 		"commits_scanned":     rep.CommitCount,
+		"offset":              rep.Offset,
+		"has_more":            rep.HasMore,
+		"is_shallow":          rep.IsShallow,
 		"commits":             rep.Commits,
 		"extracted_decisions": rep.ExtractedDecisions,
 		"rule_trends":         trends,
