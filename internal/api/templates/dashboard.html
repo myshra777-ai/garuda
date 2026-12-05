@@ -177,7 +177,7 @@
                 </div>
             </div>
             <div style="text-align:center; font-size:12px; color:var(--about-muted); margin-bottom:56px;">
-                10 specialized working surfaces · 58 deterministic MCP tools · RFC 6962 cryptographic provenance
+                10 specialized working surfaces · 60 deterministic MCP tools · RFC 6962 cryptographic provenance
             </div>
 
             <div class="about-section-center reveal-on-scroll">
@@ -521,7 +521,7 @@
                     Every command, scannable. <span class="muted-clause">Click any command to copy.</span>
                 </h2>
                 <p class="about-section-desc">
-                    Use Garuda directly from your terminal or let Cursor, Claude Code, and Windsurf invoke its 58 deterministic MCP tools automatically.
+                    Use Garuda directly from your terminal or let Cursor, Claude Code, and Windsurf invoke its 60 deterministic MCP tools automatically.
                 </p>
                 <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:20px;" id="about-cmd-filters">
                     <button type="button" class="filter-pill active" onclick="filterAboutCommands('ALL', this)">All Commands</button>
@@ -774,7 +774,38 @@
     <div class="about-section" id="about-quickstart" style="border-bottom:none; padding-bottom:32px;">
         <div class="about-container">
             <div class="about-section-center reveal-on-scroll">
-                <div class="about-kicker">5.0 — QUICK-START WALKTHROUGH</div>
+                
+<div id="about-platform-tiers-v15" style="margin:26px auto;max-width:1060px;padding:20px 22px;background:var(--surface,#fff);border:1px solid var(--border,#e2e2da);border-radius:14px;">
+  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+    <div>
+      <div class="wb-pane-kicker">THE GARUDA PLATFORM · 4 INTEGRATED PLANES</div>
+      <h2 style="margin:3px 0 0;font-size:18px;">Code Truth, Org Governance, Cloud Intelligence &amp; Bounded Agent Orchestration</h2>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn-secondary" onclick="openExportCenterModal()">Reports &amp; Exports</button>
+      <button type="button" class="btn-primary" onclick="showView('plans')">Compare Plans →</button>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;font-size:12px;line-height:1.5;">
+    <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Engine <span style="color:#166534;font-size:10.5px;">(Free)</span></div>
+      <div style="color:var(--text-2,#4a4d48);">60 MCP tools, AST graph, P5 contract scan, P6 overview, P7 OTel reconcile, Merkle receipts, Detailed Summary PDF.</div>
+    </div>
+    <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Teams <span style="color:#854d0e;font-size:10.5px;">($35/dev/mo)</span></div>
+      <div style="color:var(--text-2,#4a4d48);">PR Change Briefs, P4 multi-repo org graph, Slack/MS Teams/Outlook alerts, P9 compliance, P11 history &amp; filtered reports.</div>
+    </div>
+    <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Cloud Intelligence <span style="color:#854d0e;font-size:10.5px;">(Paid)</span></div>
+      <div style="color:var(--text-2,#4a4d48);">Deterministic AWS/IaC graph, Code-to-IAM checks, 3-way drift, collapsible brief &amp; defensive attacker-impact analysis.</div>
+    </div>
+    <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Harness <span style="color:#334155;font-size:10.5px;">($65 Platform)</span></div>
+      <div style="color:var(--text-2,#4a4d48);">4-role leased agent orchestration, monotonic repair loops, zero-transcript RunManifest v1 &amp; human-ratified firewall.</div>
+    </div>
+  </div>
+</div>
+<div class="about-kicker">5.0 — QUICK-START WALKTHROUGH</div>
                 <h2 class="about-serif-h2">
                     How to get started <span class="muted-clause">in five minutes</span>
                 </h2>
@@ -2008,9 +2039,10 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
                         <thead>
                             <tr>
                                 <th scope="col" class="plan-col-feature"><span class="sr-only">Feature</span></th>
-                                <th scope="col"><div class="plan-col-name">Garuda</div><div class="plan-col-price">Free and open source</div><div class="plan-col-state plan-current">You have this</div></th>
-                                <th scope="col"><div class="plan-col-name">Garuda Teams</div><div class="plan-col-price">Early access, by invitation</div><div class="plan-col-state" id="plans-state-teams">Locked</div></th>
-                                <th scope="col"><div class="plan-col-name">Garuda Harness</div><div class="plan-col-price">In development, by invitation</div><div class="plan-col-state" id="plans-state-harness">Locked</div></th>
+                                <th scope="col"><div class="plan-col-name">Garuda Engine</div><div class="plan-col-price">Free · Apache-2.0</div><div class="plan-col-state plan-current">You have this</div></th>
+                                <th scope="col"><div class="plan-col-name">Garuda Teams</div><div class="plan-col-price">$35/dev/mo · Early access</div><div class="plan-col-state" id="plans-state-teams">Locked</div></th>
+                                <th scope="col"><div class="plan-col-name">Garuda Platform</div><div class="plan-col-price">$65/dev/mo · Cloud + Harness</div><div class="plan-col-state" id="plans-state-harness">Locked</div></th>
+                                <th scope="col"><div class="plan-col-name">Enterprise</div><div class="plan-col-price">Custom · 20+ seats</div><div class="plan-col-state">Air-gapped</div></th>
                             </tr>
                         </thead>
                         <tbody id="plans-table-body"></tbody>
@@ -2265,15 +2297,16 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
         </div>
         <table class="upgrade-gate-table">
             <thead>
-                <tr><th>Capability</th><th>Garuda (Free)</th><th>Teams</th><th>Harness</th></tr>
+                <tr><th>Capability</th><th>Engine (Free)</th><th>Teams ($35)</th><th>Platform ($65)</th><th>Enterprise</th></tr>
             </thead>
             <tbody>
-                <tr><td>AST Graph, Blast Radius, Talon Gate &amp; 60 MCP Tools</td><td>Included</td><td>Included</td><td>Included</td></tr>
-                <tr><td>PR Change Briefs, Reverse-AST Services &amp; Comment Feed</td><td>—</td><td>Included</td><td>Included</td></tr>
-                <tr><td>Git Change History &amp; Rule Trends (P11)</td><td>—</td><td>Included</td><td>Included</td></tr>
-                <tr><td>AI Onboarding Briefs, Draft ADRs &amp; PDF Reports (P12)</td><td>—</td><td>Included</td><td>Included</td></tr>
-                <tr><td>Slack, Microsoft Teams &amp; Outlook Manager Alerts</td><td>—</td><td>Included</td><td>Included</td></tr>
-                <tr><td>Multi-Agent Orchestration Studio, Budgets &amp; Passports</td><td>—</td><td>—</td><td>Included</td></tr>
+                <tr><td>AST Graph, Blast Radius, Talon Gate, P5/P6/P7 &amp; 60 MCP Tools</td><td>Included</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Detailed Summary PDF Report (Local Workspace)</td><td>Included</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                <tr><td>PR Change Briefs, P4 Multi-Repo Org Graph &amp; Manager Alerts</td><td>—</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Per-Panel Downloads &amp; Filtered Reports (Date, Author, Co-Author, Reviewer, Service, Function)</td><td>—</td><td>Included</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Garuda Cloud Intelligence (AWS/IaC Graph, Code-to-IAM, 3-Way Drift &amp; Attacker Impact)</td><td>—</td><td>Add-on</td><td>Included</td><td>Included</td></tr>
+                <tr><td>4-Role Leased Agent Orchestration, Monotonic Repair &amp; Human-Ratified Firewall</td><td>—</td><td>—</td><td>Included</td><td>Included</td></tr>
+                <tr><td>Air-Gapped Self-Hosting (20+ seats), SSO/SAML, RBAC &amp; SLA</td><td>—</td><td>—</td><td>—</td><td>Included</td></tr>
             </tbody>
         </table>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
