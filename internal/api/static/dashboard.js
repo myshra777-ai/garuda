@@ -6359,53 +6359,76 @@ document.addEventListener("keydown", function(e) {
     }
 });
 
-/* GARUDA_CLOUD_AND_EXPORTS_V1_1_JS */
+/* GARUDA_CLOUD_AND_EXPORTS_V1_2_JS */
 (function () {
   function isPaidUnlocked() {
-    if (window.__garudaPaidUnlocked === true) return true;
-    var tab = document.querySelector('[data-tab="teams"]');
-    if (tab && !tab.classList.contains("paid-gated")) return true;
+    try {
+      if (typeof window.licenseUnlocks === "function") {
+        if (window.licenseUnlocks("teams") || window.licenseUnlocks("harness")) return true;
+      }
+    } catch (_) {}
+    var bTeams = document.getElementById("nav-badge-teams");
+    if (bTeams && bTeams.getAttribute("data-state") === "active") return true;
+    var bHarness = document.getElementById("nav-badge-harness");
+    if (bHarness && bHarness.getAttribute("data-state") === "active") return true;
     return false;
   }
 
   function syncCloudAndExportGates() {
     var unlocked = isPaidUnlocked();
+    var bCloud = document.getElementById("nav-badge-cloud");
+    if (bCloud) {
+      bCloud.setAttribute("data-state", unlocked ? "active" : "locked");
+      bCloud.innerHTML = unlocked
+        ? 'Active'
+        : '<span class="plan-lock" aria-hidden="true"></span>Locked';
+    }
+    var navCloud = document.querySelector('.nav-btn[data-surface="cloud"]');
+    if (navCloud) navCloud.classList.toggle("paid-gated", !unlocked);
+
     document.querySelectorAll('[data-paid-feature="cloud"], [data-paid-feature="exports"]').forEach(function (el) {
       el.classList.toggle("paid-gated", !unlocked);
       el.querySelectorAll(".paid-lock-pill").forEach(function (p) {
-        p.style.display = unlocked ? "none" : "inline-block";
+        p.style.display = unlocked ? "none" : "inline-flex";
       });
     });
   }
 
   window.openCloudPanelOrGate = function () {
+    syncCloudAndExportGates();
     if (!isPaidUnlocked()) {
       if (typeof window.openUpgradeGateModal === "function") {
-        window.openUpgradeGateModal(
-          "GARUDA CLOUD INTELLIGENCE · PAID FEATURE",
-          "Unlock Cloud Intelligence with Garuda Teams",
-          "Code-to-Cloud blast radius, Code-to-IAM permission checks, and 3-way IaC drift are available exclusively on paid Teams & Harness plans."
-        );
+        window.openUpgradeGateModal("teams", "Garuda Cloud Intelligence");
       } else {
         var m = document.getElementById("upgrade-gate-modal");
-        if (m) m.style.display = "flex";
+        if (m) m.classList.add("open");
       }
       return;
     }
-    if (typeof window.showView === "function") {
-      window.showView("cloud");
+    // Hide all views and show #view-cloud cleanly
+    document.querySelectorAll('section[id^="view-"]').forEach(function (s) {
+      s.style.display = "none";
+      s.classList.remove("active");
+    });
+    var vc = document.getElementById("view-cloud");
+    if (vc) {
+      vc.style.display = "block";
+      vc.classList.add("active");
     }
+    document.querySelectorAll(".nav-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-surface") === "cloud");
+    });
   };
 
   window.openExportCenterModal = function () {
     syncCloudAndExportGates();
     var m = document.getElementById("export-center-modal");
-    if (m) m.style.display = "flex";
+    if (m) m.classList.add("open");
   };
 
   window.closeExportCenterModal = function () {
     var m = document.getElementById("export-center-modal");
-    if (m) m.style.display = "none";
+    if (m) m.classList.remove("open");
   };
 
   function collectExportFilters() {
@@ -6434,26 +6457,25 @@ document.addEventListener("keydown", function(e) {
     if (!isPaidUnlocked()) {
       window.closeExportCenterModal();
       var m = document.getElementById("upgrade-gate-modal");
-      if (m) m.style.display = "flex";
+      if (m) m.classList.add("open");
       return;
     }
     var filters = collectExportFilters();
     var ws = (window.currentWorkspace || "default");
-    var payload = {
+    triggerJSONDownload("garuda-" + reportType + "-" + ws + ".json", {
       schema_version: "1.0",
       report_type: reportType,
       workspace: ws,
       generated_at: new Date().toISOString(),
       filters: filters,
       cloud_snapshot: window.__garudaLastCloudSnapshot || null
-    };
-    triggerJSONDownload("garuda-" + reportType + "-" + ws + ".json", payload);
+    });
   };
 
   window.exportPanelReport = function (panelId) {
     if (!isPaidUnlocked()) {
       var m = document.getElementById("upgrade-gate-modal");
-      if (m) m.style.display = "flex";
+      if (m) m.classList.add("open");
       return;
     }
     var sec = document.getElementById("view-" + panelId);
@@ -6469,12 +6491,10 @@ document.addEventListener("keydown", function(e) {
   window.runCloudIaCScanFromDashboard = function () {
     if (!isPaidUnlocked()) { window.openCloudPanelOrGate(); return; }
     var el = document.getElementById("cloud-findings-list");
-    if (el) el.textContent = "Connect your Garuda Teams server URL in Settings or run `bin/garuda-cloud scan <repo>` to stream live Cloud Intelligence snapshots.";
+    if (el) el.textContent = "Connect your Garuda Teams server URL or run `bin/garuda-cloud scan <repo>` to stream live Cloud Intelligence snapshots.";
   };
 
-  // Inject per-panel Download Report button into every dashboard view section cleanly
   function attachPerPanelDownloadButtons() {
-    var unlocked = isPaidUnlocked();
     document.querySelectorAll('section[id^="view-"]').forEach(function (sec) {
       var pid = sec.id.replace(/^view-/, "");
       if (pid === "about" || pid === "cloud" || sec.querySelector(".panel-export-bar")) return;
@@ -6482,19 +6502,43 @@ document.addEventListener("keydown", function(e) {
       bar.className = "panel-export-bar";
       var btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "panel-export-btn" + (unlocked ? "" : " paid-gated");
+      btn.className = "panel-export-btn";
       btn.setAttribute("data-paid-feature", "exports");
-      btn.innerHTML = 'Download ' + pid + ' report' + (unlocked ? '' : ' <span class="paid-lock-pill">Paid</span>');
+      btn.innerHTML = 'Download ' + pid + ' report <span class="paid-lock-pill">Paid</span>';
       btn.onclick = function () { window.exportPanelReport(pid); };
       bar.appendChild(btn);
       sec.insertBefore(bar, sec.firstChild);
     });
   }
 
+  // Ensure clicking any regular sidebar view hides #view-cloud cleanly
+  var origShowView = window.showView;
+  if (typeof origShowView === "function") {
+    window.showView = function (name) {
+      var vc = document.getElementById("view-cloud");
+      if (vc && name !== "cloud") {
+        vc.style.display = "none";
+        vc.classList.remove("active");
+      }
+      return origShowView.apply(this, arguments);
+    };
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
-    setTimeout(function () {
-      attachPerPanelDownloadButtons();
-      syncCloudAndExportGates();
-    }, 350);
+    attachPerPanelDownloadButtons();
+    syncCloudAndExportGates();
+    // Re-sync automatically the instant async license check updates #nav-badge-teams or #nav-badge-harness
+    ["nav-badge-teams", "nav-badge-harness"].forEach(function (id) {
+      var target = document.getElementById(id);
+      if (target && typeof MutationObserver !== "undefined") {
+        new MutationObserver(syncCloudAndExportGates).observe(target, { attributes: true, attributeFilter: ["data-state"] });
+      }
+    });
+    setTimeout(syncCloudAndExportGates, 600);
+    setTimeout(syncCloudAndExportGates, 1500);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") window.closeExportCenterModal();
   });
 })();
