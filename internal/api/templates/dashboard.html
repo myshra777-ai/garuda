@@ -76,14 +76,14 @@
                 <span class="search-shortcut kbd-mod-k" style="cursor:pointer;" onclick="openCommandPalette()">⌘K</span> </div>
             <div class="topbar-right"> <div class="live-pill" id="honest-system-pill" style="cursor:pointer;" onclick="showView('talon')" title="Click to inspect Talon &amp; Risk Hub">
                     <span class="live-dot" id="honest-system-dot"></span> <span id="honest-system-text">Loading…</span>
-                </div> <button class="btn-secondary" id="topbar-team-btn" style="height:30px; font-size:11.5px;" onclick="openTeamInviteModal()">Team &amp; invite</button> <button class="btn-primary" style="height:30px; font-size:11.5px;" onclick="openIngestRepoModal()">Index Repo URL</button> <button class="btn-secondary" style="height:30px; font-size:11.5px;" onclick="openIngestDocModal()">Add doc or rule</button> <button class="btn-secondary" style="height:30px; font-size:11.5px;" onclick="downloadWorkspaceReport()" title="Download this workspace's report as a PDF">Download report</button>
+                </div> <button class="btn-secondary" id="topbar-team-btn" style="height:30px; font-size:11.5px;" onclick="openTeamInviteModal()">Team &amp; invite</button> <button class="btn-primary" style="height:30px; font-size:11.5px;" onclick="openIngestRepoModal()">Index Repo URL</button> <button class="btn-secondary" style="height:30px; font-size:11.5px;" onclick="openIngestDocModal()">Add doc or rule</button> <button class="btn-secondary" style="height:30px; font-size:11.5px;" onclick="openExportCenterModal()" title="Download summary or filtered paid reports">Reports &amp; Exports</button>
                 <button class="refresh-button" onclick="refreshAllWithToast()">↻ Refresh</button> </div>
         </header> <nav class="tab-strip" role="tablist">
             <button class="tab active" data-tab="about" role="tab" aria-selected="true" onclick="showView('about')">00 About Garuda</button> <button class="tab" data-tab="workspace" role="tab" aria-selected="false" onclick="showView('workspace')">01 Overview</button> <button class="tab" data-tab="search" role="tab" aria-selected="false" onclick="showView('search')">02 Explore</button>
             <button class="tab" data-tab="graph" role="tab" aria-selected="false" onclick="showView('graph')">03 Arch Map</button> <button class="tab" data-tab="docsgraph" role="tab" aria-selected="false" onclick="showView('docsgraph')">04 Docs &amp; Rules Graph</button>
             <button class="tab" data-tab="talon" role="tab" aria-selected="false" onclick="showView('talon')">05 Talon &amp; Risk Hub</button> <button class="tab" data-tab="review" role="tab" aria-selected="false" onclick="showView('review')">06 Change Review</button>
             <button class="tab" data-tab="governance" role="tab" aria-selected="false" onclick="showView('governance')">07 Evidence</button> <button class="tab" data-tab="agents" role="tab" aria-selected="false" onclick="showView('agents')">08 Agents</button>
-            <button class="tab" data-tab="audit" role="tab" aria-selected="false" onclick="showView('audit')">09 Data &amp; Logic Audit</button> <button class="tab" data-tab="decisions" role="tab" aria-selected="false" onclick="showView('decisions')">ADR Lineage</button>
+            <button class="tab" data-tab="audit" role="tab" aria-selected="false" onclick="showView('audit')">09 Data &amp; Logic Audit</button> <button class="tab" data-tab="decisions" role="tab" aria-selected="false" onclick="showView('decisions')">ADR Lineage</button> <button class="tab paid-gated" data-tab="cloud" data-paid-feature="cloud" role="tab" aria-selected="false" onclick="openCloudPanelOrGate()">Cloud Intelligence <span class="paid-lock-pill">Paid</span></button>
         </nav> <main class="content page">
                  
             <section id="view-about" class="surface active about-landing">
@@ -2000,6 +2000,103 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
     </div>
 </div>
 
+
+
+<!-- GARUDA CLOUD INTELLIGENCE PANEL (PAID TIER ONLY) -->
+<section id="view-cloud" class="view-section" style="display:none;" data-paid-feature="cloud">
+  <div class="card" style="padding:20px 22px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div class="wb-pane-kicker">GARUDA CLOUD INTELLIGENCE · PAID TIER (TEAMS &amp; HARNESS)</div>
+        <h2 style="margin:4px 0 4px;font-size:20px;">Code-to-Cloud Change Impact, IAM &amp; 3-Way Drift</h2>
+        <p style="margin:0;font-size:12.5px;color:var(--text-2);">Connects local AST &amp; contracts to deployed AWS/IaC topology without moving your code graph. Strictly paid tier (Ed25519 licensed).</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" class="btn-secondary" onclick="runCloudIaCScanFromDashboard()">Scan Local IaC</button>
+        <button type="button" class="btn-primary" onclick="exportPanelReport('cloud')">Download Cloud Report</button>
+      </div>
+    </div>
+
+    <div class="cloud-kpi-grid" id="cloud-kpis">
+      <div class="cloud-kpi"><div class="val" id="cloud-kpi-res">—</div><div class="lbl">Canonical Cloud Resources</div></div>
+      <div class="cloud-kpi"><div class="val" id="cloud-kpi-rel">—</div><div class="lbl">Verified &amp; Inferred Edges</div></div>
+      <div class="cloud-kpi"><div class="val" id="cloud-kpi-find">—</div><div class="lbl">Code-to-IAM &amp; Policy Findings</div></div>
+      <div class="cloud-kpi"><div class="val" id="cloud-kpi-cov">Mode A</div><div class="lbl">Discovery Coverage</div></div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px;">
+      <div style="border:1px solid var(--border,#d8d8d0);border-radius:10px;padding:14px;">
+        <h3 style="margin:0 0 8px;font-size:13.5px;">Code-to-IAM &amp; Serverless Policy Findings</h3>
+        <div id="cloud-findings-list" style="font-size:12px;color:var(--text-2);">Run a scan via Garuda Teams (<code>POST /api/v1/cloud/scan-iac</code>) or <code>bin/garuda-cloud scan</code> to inspect missing IAM permissions, wildcard resources, and broken handlers.</div>
+      </div>
+      <div style="border:1px solid var(--border,#d8d8d0);border-radius:10px;padding:14px;">
+        <h3 style="margin:0 0 8px;font-size:13.5px;">3-Way Drift &amp; Multi-Hop Impact</h3>
+        <div id="cloud-drift-list" style="font-size:12px;color:var(--text-2);">Compares Intended IaC, Observed AWS state, and Approved Merkle receipts while ignoring provider-managed defaults.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- REPORTS & GRANULAR EXPORTS MODAL -->
+<div id="export-center-modal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeExportCenterModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" style="max-width:720px;width:94%;padding:22px 24px;">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+      <div>
+        <div class="wb-pane-kicker">GARUDA REPORTS &amp; COMPLIANCE EXPORTS</div>
+        <h2 style="margin:3px 0 4px;font-size:18px;">Download Detailed Summary or Filtered Audit Packs</h2>
+        <p style="margin:0;font-size:12px;color:var(--text-2);">Free users can download the Detailed Summary PDF. Paid Teams &amp; Harness plans unlock granular per-panel exports, commit history, evidence packs, and custom filters.</p>
+      </div>
+      <button type="button" class="btn-secondary" onclick="closeExportCenterModal()" style="height:28px;">✕</button>
+    </div>
+
+    <div id="export-paid-filters" data-paid-feature="exports" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border,#d8d8d0);">
+      <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Fine-Grained Report Filters <span class="paid-lock-pill">Teams / Harness</span></div>
+      <div class="export-filter-grid">
+        <label>Date From<input type="date" id="exp-date-from"></label>
+        <label>Date To<input type="date" id="exp-date-to"></label>
+        <label>Sort By
+          <select id="exp-sort-by">
+            <option value="date_desc">Date (Newest First)</option>
+            <option value="date_asc">Date (Oldest First)</option>
+            <option value="severity">Severity (Critical First)</option>
+            <option value="reviewer">Reviewer</option>
+            <option value="author">Author / Co-Author</option>
+            <option value="service">Service</option>
+          </select>
+        </label>
+        <label>Author / Co-Author<input type="text" id="exp-author" placeholder="e.g. @rohit or email"></label>
+        <label>Reviewer<input type="text" id="exp-reviewer" placeholder="e.g. @payments-lead"></label>
+        <label>Service / Function<input type="text" id="exp-service-func" placeholder="e.g. payments / ChargeCard"></label>
+      </div>
+    </div>
+
+    <div class="export-actions-grid">
+      <div class="export-option-card">
+        <h4><span>Detailed Summary Report</span><span style="font-size:10.5px;color:#166534;font-weight:600;">Free</span></h4>
+        <p>Full workspace architecture, blast-radius summary, and rulebook status (PDF).</p>
+        <button type="button" class="btn-primary" onclick="downloadWorkspaceReport()" style="margin-top:4px;">Download Detailed Summary</button>
+      </div>
+
+      <div class="export-option-card" data-paid-feature="exports">
+        <h4><span>Commit History &amp; Attribution</span><span class="paid-lock-pill">Paid</span></h4>
+        <p>Filtered commit-level rule violations, authors, co-authors, and introducing SHAs (JSON/CSV).</p>
+        <button type="button" class="btn-secondary" onclick="downloadGranularReport('commit_history')" style="margin-top:4px;">Download Commit History</button>
+      </div>
+
+      <div class="export-option-card" data-paid-feature="exports">
+        <h4><span>Evidence &amp; Merkle Receipts</span><span class="paid-lock-pill">Paid</span></h4>
+        <p>RFC 6962 receipts, human-ratified corrections, and reviewer approvals with SHA-256 digest.</p>
+        <button type="button" class="btn-secondary" onclick="downloadGranularReport('evidence_receipts')" style="margin-top:4px;">Download Evidence Pack</button>
+      </div>
+
+      <div class="export-option-card" data-paid-feature="exports">
+        <h4><span>Cloud Intelligence &amp; Drift</span><span class="paid-lock-pill">Paid</span></h4>
+        <p>Code-to-IAM findings, serverless topology, and 3-way IaC drift report.</p>
+        <button type="button" class="btn-secondary" onclick="downloadGranularReport('cloud_impact')" style="margin-top:4px;">Download Cloud Report</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div id="upgrade-gate-modal" class="modal-backdrop" onclick="if(event.target===this) closeUpgradeGateModal()">
     <div class="modal-card upgrade-gate-card" role="dialog" aria-modal="true" aria-labelledby="upgrade-gate-title">
