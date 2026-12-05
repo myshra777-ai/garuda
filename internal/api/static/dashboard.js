@@ -6862,3 +6862,235 @@ document.addEventListener("keydown", function(e) {
     setTimeout(renderFullFourTierPlansTable, 450);
   });
 })();
+
+/* GARUDA_CLOUD_GRAPH_V1_3_JS */
+(function () {
+  var THREAT_MAP = {
+    "CLOUD-IAM-RESOURCE-WILDCARD": {
+      vector: "Lateral Privilege Escalation & Blast-Radius Expansion",
+      how: "Because the IAM statement grants actions on Resource: \"*\", any attacker who compromises one Lambda function or steals its temporary STS credentials can invoke arbitrary Bedrock models, trigger unrelated Glue jobs, or overwrite S3 objects across the entire AWS account.",
+      mitigation: "Scope every IAM statement's Resource field to explicit ARN prefixes and enforce least-privilege conditions."
+    },
+    "CLOUD-IAM-WILDCARD": {
+      vector: "Account-Wide Privilege Escalation",
+      how: "Wildcard IAM actions ('*' or 'service:*') allow an attacker with code-execution inside a single workload to pivot into administrative or destructive API calls.",
+      mitigation: "Replace wildcard actions with the exact AWS SDK actions observed in source code."
+    },
+    "CLOUD-IAM-MISSING-PERM": {
+      vector: "Runtime Failure / Silent Data Drop (Availability & Integrity)",
+      how: "Application code invokes an AWS SDK operation that is missing from discovered IAM policies. Under production load or adversarial traffic spikes, writes fail with AccessDeniedException—causing dropped telemetry/events or broken recovery paths.",
+      mitigation: "Add a least-privilege IAM grant scoped to the exact target resource ARN and verify in staging."
+    },
+    "CLOUD-LAMBDA-MISSING-HANDLER": {
+      vector: "Broken Deployment & Pipeline Denial of Service",
+      how: "The Serverless manifest points to a handler module that does not exist on disk. Invocations fail immediately with Runtime.ImportModuleError, halting downstream Step Functions orchestration.",
+      mitigation: "Correct the handler path or deploy from the service directory containing the handler module."
+    },
+    "CLOUD-IAC-EMPTY-STUB": {
+      vector: "Shadow Infrastructure & Unaudited Drift",
+      how: "Empty 0-byte Terraform or state-machine files signal that live AWS resources were provisioned manually in the console outside version control, bypassing peer review, IAM checks, and disaster-recovery reproducibility.",
+      mitigation: "Import live resource definitions into Terraform or remove retired placeholder files."
+    },
+    "CLOUD-SQS-VISIBILITY-TIMEOUT": {
+      vector: "Duplicate Processing & Financial/State Corruption",
+      how: "When SQS VisibilityTimeout is below 6x the Lambda timeout, slow or attacker-crafted heavy messages become visible again before execution finishes, causing duplicate downstream writes or double-charging.",
+      mitigation: "Set visibility_timeout_seconds >= 6x Lambda timeout and enforce idempotency keys."
+    },
+    "CLOUD-SQS-MISSING-DLQ": {
+      vector: "Poison-Message Loop & Cloud Cost Exhaustion (DoS)",
+      how: "An attacker sending a single malformed event triggers infinite Lambda retries until queue retention expires—spiking AWS compute bills and starving valid traffic.",
+      mitigation: "Attach a redrive_policy pointing to a dedicated DLQ with maxReceiveCount <= 3."
+    }
+  };
+
+  function esc(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function classifyColumn(r) {
+    var rt = (r.resource_type || "").toLowerCase();
+    if (rt.indexOf("code.") === 0) return 0;
+    if (rt.indexOf("lambda") >= 0 || rt.indexOf("serverless") >= 0 || rt.indexOf("ecs") >= 0) return 1;
+    if (rt.indexOf("stepfunctions") >= 0 || rt.indexOf("sqs") >= 0 || rt.indexOf("sns") >= 0 || rt.indexOf("eventbridge") >= 0 || rt.indexOf("apigateway") >= 0 || rt.indexOf("kinesis") >= 0) return 2;
+    return 3; // Data, Glue, S3, DynamoDB, Redshift, IAM
+  }
+
+  function renderCloudSnapshot(snap) {
+    window.__garudaLastCloudSnapshot = snap;
+    var resources = snap.resources || [];
+    var rels = snap.relationships || [];
+    var findings = snap.findings || [];
+
+    var setVal = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
+    setVal("cloud-kpi-res", String(resources.length));
+    setVal("cloud-kpi-rel", String(rels.length));
+    setVal("cloud-kpi-find", String(findings.length));
+    var hasCrit = findings.some(function (f) { return f.severity === "CRITICAL"; });
+    setVal("cloud-kpi-verdict", hasCrit ? "BLOCK" : (findings.length > 0 ? "REVIEW" : "ALLOW"));
+    setVal("cloud-graph-title", (snap.snapshot_id || "snapshot") + " · " + resources.length + " nodes · " + rels.length + " edges");
+
+    // 1. Build clean 4-column SVG graph (capped at 6 nodes/col for crisp legibility)
+    var cols = [[], [], [], []];
+    resources.forEach(function (r) { cols[classifyColumn(r)].push(r); });
+    var colTitles = ["1. SOURCE CODE", "2. COMPUTE & FUNCTIONS", "3. ORCHESTRATION", "4. DATA, GLUE & IAM"];
+    var colX = [16, 232, 448, 664];
+    var nodePos = {};
+    var maxRows = Math.max(1, cols[0].length, cols[1].length, cols[2].length, cols[3].length);
+    if (maxRows > 7) maxRows = 7;
+    var svgH = Math.max(250, 56 + maxRows * 58);
+
+    var svgParts = ['<svg viewBox="0 0 864 ' + svgH + '" width="100%" role="img" aria-label="Deterministic Code-to-Cloud Graph">'];
+    for (var c = 0; c < 4; c++) {
+      svgParts.push('<text x="' + (colX[c] + 4) + '" y="24" font-family="JetBrains Mono,monospace" font-size="10" font-weight="600" fill="#767a72">' + colTitles[c] + ' (' + cols[c].length + ')</text>');
+      cols[c].slice(0, 7).forEach(function (r, idx) {
+        var x = colX[c];
+        var y = 38 + idx * 56;
+        nodePos[r.id] = { x: x, y: y, w: 184, h: 44, r: r };
+      });
+    }
+
+    // Draw smooth bezier edges first
+    rels.forEach(function (rel) {
+      var a = nodePos[rel.source_id];
+      var b = nodePos[rel.destination_id];
+      if (!a || !b) return;
+      var x1 = a.x <= b.x ? a.x + a.w : a.x;
+      var y1 = a.y + a.h / 2;
+      var x2 = a.x <= b.x ? b.x : b.x + b.w;
+      var y2 = b.y + b.h / 2;
+      var mx = (x1 + x2) / 2;
+      var stroke = rel.confidence === "OBSERVED" ? "#166534" : "#854d0e";
+      var dash = rel.confidence === "OBSERVED" ? "" : ' stroke-dasharray="4 3"';
+      svgParts.push('<path d="M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ', ' + mx + ' ' + y2 + ', ' + x2 + ' ' + y2 + '" fill="none" stroke="' + stroke + '" stroke-width="1.35" opacity="0.72"' + dash + '><title>' + esc(rel.relationship + " (" + rel.confidence + ")") + '</title></path>');
+    });
+
+    // Draw nodes
+    var findByRes = {};
+    findings.forEach(function (f) { findByRes[f.resource_id] = f.severity; });
+    Object.keys(nodePos).forEach(function (id) {
+      var np = nodePos[id];
+      var r = np.r;
+      var sev = findByRes[id];
+      var fill = sev === "CRITICAL" ? "#fdecec" : (sev === "HIGH" ? "#fef7e6" : "#ffffff");
+      var border = sev === "CRITICAL" ? "#991b1b" : (sev === "HIGH" ? "#854d0e" : (r.provider === "code" ? "#166534" : "#cbd5e1"));
+      var shortName = (r.name || r.native_id || id);
+      if (shortName.length > 23) shortName = shortName.slice(0, 21) + "..";
+      var subType = (r.resource_type || "").replace(/^aws\./, "").replace(/^code\./, "");
+      svgParts.push(
+        '<g class="cloud-node-box" data-node-id="' + esc(id) + '" onclick="inspectCloudNode(this.getAttribute(\'data-node-id\'))">' +
+        '<rect x="' + np.x + '" y="' + np.y + '" width="' + np.w + '" height="' + np.h + '" rx="8" fill="' + fill + '" stroke="' + border + '" stroke-width="1.4"/>' +
+        '<text x="' + (np.x + 10) + '" y="' + (np.y + 18) + '" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#191b19">' + esc(shortName) + '</text>' +
+        '<text x="' + (np.x + 10) + '" y="' + (np.y + 34) + '" font-family="JetBrains Mono,monospace" font-size="9.5" fill="#4a4d48">' + esc(subType) + (sev ? ' · ' + sev : '') + '</text>' +
+        '</g>'
+      );
+    });
+    svgParts.push('</svg>');
+    var wrap = document.getElementById("cloud-graph-svg-wrap");
+    if (wrap) wrap.innerHTML = svgParts.join("");
+
+    // 2. Plain-Language Interaction Brief
+    var resById = {};
+    resources.forEach(function (r) { resById[r.id] = r; });
+    var intHtml = '<p style="margin:0 0 8px;"><strong>System Overview:</strong> Garuda deterministically mapped <strong>' + resources.length + '</strong> cloud and code entities connected by <strong>' + rels.length + '</strong> verified/inferred interactions (0 LLM tokens used).</p><ul style="margin:0;padding-left:18px;">';
+    rels.slice(0, 18).forEach(function (rel) {
+      var s = resById[rel.source_id];
+      var d = resById[rel.destination_id];
+      if (!s || !d) return;
+      intHtml += '<li><strong>' + esc(s.name) + '</strong> (<code>' + esc(s.resource_type) + '</code>) <em>' + esc(rel.relationship.replace(/_/g, " ")) + '</em> <strong>' + esc(d.name) + '</strong> (<code>' + esc(d.resource_type) + '</code>) — <span style="font-family:var(--font-mono);font-size:11px;">' + esc(rel.confidence) + '</span></li>';
+    });
+    intHtml += '</ul>';
+    var intEl = document.getElementById("cloud-brief-interactions");
+    if (intEl) intEl.innerHTML = intHtml;
+
+    // 3. Bugs, Broken Links & Exact Fixes
+    var bugsCount = document.getElementById("cloud-bugs-count");
+    if (bugsCount) bugsCount.textContent = findings.length + " finding(s)";
+    var findEl = document.getElementById("cloud-brief-findings");
+    if (findEl) {
+      if (!findings.length) {
+        findEl.innerHTML = "<p>Zero deterministic policy or IAM findings detected in this snapshot.</p>";
+      } else {
+        findEl.innerHTML = findings.map(function (f) {
+          return '<div class="cloud-finding-row">' +
+            '<div><span class="cloud-sev-pill cloud-sev-' + esc(f.severity) + '">' + esc(f.severity) + '</span><strong>' + esc(f.rule_id) + '</strong> — ' + esc(f.title) + '</div>' +
+            '<div style="margin-top:4px;">' + esc(f.detail) + '</div>' +
+            '<div style="margin-top:4px;color:#166534;"><strong>Fix:</strong> ' + esc(f.recommendation) + '</div>' +
+            '</div>';
+        }).join("");
+      }
+    }
+
+    // 4. Defensive Exploitability & Attacker Impact Analysis
+    var expEl = document.getElementById("cloud-brief-exploitability");
+    if (expEl) {
+      var seenRules = {};
+      var expRows = [];
+      findings.forEach(function (f) {
+        if (seenRules[f.rule_id]) return;
+        seenRules[f.rule_id] = true;
+        var tm = THREAT_MAP[f.rule_id];
+        if (!tm) return;
+        expRows.push(
+          '<div class="cloud-finding-row">' +
+          '<div><span class="cloud-sev-pill cloud-sev-' + esc(f.severity) + '">' + esc(f.rule_id) + '</span><strong>' + esc(tm.vector) + '</strong></div>' +
+          '<div style="margin-top:4px;"><strong>How an attacker or fault exploits this:</strong> ' + esc(tm.how) + '</div>' +
+          '<div style="margin-top:4px;color:#166534;"><strong>Defensive Fix:</strong> ' + esc(tm.mitigation) + '</div>' +
+          '</div>'
+        );
+      });
+      expEl.innerHTML = expRows.length ? expRows.join("") : "<p>No mapped exploitable architectural patterns detected in this snapshot.</p>";
+    }
+  }
+
+  window.inspectCloudNode = function (id) {
+    var snap = window.__garudaLastCloudSnapshot;
+    if (!snap) return;
+    var r = (snap.resources || []).find(function (x) { return x.id === id; });
+    var box = document.getElementById("cloud-node-inspector");
+    if (!r || !box) return;
+    var edges = (snap.relationships || []).filter(function (rel) { return rel.source_id === id || rel.destination_id === id; });
+    box.style.display = "block";
+    box.innerHTML = '<strong>Selected Node:</strong> ' + esc(r.name) + ' (<code>' + esc(r.resource_type) + '</code> · region: <code>' + esc(r.region || "local") + '</code> · state: <code>' + esc(r.lifecycle_state) + '</code>) — Connected edges: <strong>' + edges.length + '</strong>';
+  };
+
+  window.handleCloudSnapshotFile = function (ev) {
+    var file = ev && ev.target && ev.target.files && ev.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var snap = JSON.parse(String(reader.result || "{}"));
+        renderCloudSnapshot(snap);
+      } catch (err) {
+        alert("Could not parse cloud snapshot JSON: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  window.downloadCloudBriefHTML = function () {
+    var snap = window.__garudaLastCloudSnapshot;
+    if (!snap) {
+      alert("Load a Cloud Snapshot JSON first (generated by bin/garuda-cloud scan --json).");
+      return;
+    }
+    var intHtml = (document.getElementById("cloud-brief-interactions") || {}).innerHTML || "";
+    var findHtml = (document.getElementById("cloud-brief-findings") || {}).innerHTML || "";
+    var expHtml = (document.getElementById("cloud-brief-exploitability") || {}).innerHTML || "";
+    var doc = '<!doctype html><html><head><meta charset="utf-8"><title>Garuda Cloud Intelligence Brief — ' + esc(snap.snapshot_id) + '</title>' +
+      '<style>body{font-family:Inter,system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#191b19;line-height:1.55;}h1,h2{color:#0f172a;}code{background:#f4f4ee;padding:1px 4px;border-radius:3px;}.cloud-finding-row{border:1px solid #d4d4cc;border-radius:8px;padding:10px 12px;margin:8px 0;}.cloud-sev-pill{font-family:monospace;font-size:11px;font-weight:700;padding:2px 6px;border-radius:999px;margin-right:6px;background:#fef7e6;}</style>' +
+      '</head><body><h1>Garuda Cloud Intelligence Brief</h1><p>Snapshot: <code>' + esc(snap.snapshot_id) + '</code> · Resources: <strong>' + (snap.resources || []).length + '</strong> · Relationships: <strong>' + (snap.relationships || []).length + '</strong> · Findings: <strong>' + (snap.findings || []).length + '</strong> · 0 LLM Tokens</p>' +
+      '<h2>1. How Everything Interacts</h2>' + intHtml +
+      '<h2>2. Bugs, Broken Links &amp; Exact Fixes</h2>' + findHtml +
+      '<h2>3. Attacker Impact &amp; Defensive Exploitability Analysis</h2>' + expHtml +
+      '</body></html>';
+    var blob = new Blob([doc], { type: "text/html" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "garuda-cloud-brief-" + (snap.snapshot_id || "snapshot") + ".html";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 150);
+  };
+})();
