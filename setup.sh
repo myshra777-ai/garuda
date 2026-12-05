@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ===========================================================================
-# GARUDA ZERO-DEPENDENCY UNIVERSAL SETUP (setup.sh)
+# GARUDA ZERO-CGO UNIVERSAL SETUP (setup.sh — PostgreSQL required)
 # ===========================================================================
 # Supports macOS (Intel & Apple Silicon), Linux, Windows WSL2, ChromeOS
 # (Crostini Linux container) and Android (Termux).
@@ -184,7 +184,7 @@ export HOMEBREW_NO_INSTALL_CLEANUP=1
 export HOMEBREW_NO_ENV_HINTS=1
 
 echo "==================================================================="
-echo "GARUDA ${GARUDA_VERSION_LABEL} + TALON ZERO-DEPENDENCY SETUP (${PLATFORM_OS}/${PLATFORM_ARCH})"
+echo "GARUDA ${GARUDA_VERSION_LABEL} + TALON ZERO-CGO SETUP (${PLATFORM_OS}/${PLATFORM_ARCH} · PostgreSQL)"
 echo "==================================================================="
 echo "  * Owner:              ${OWNER_EMAIL}"
 echo "  * Workspace:          ${WORKSPACE}"
@@ -683,9 +683,16 @@ fi
 echo "  [OK] Garuda API Gateway online at http://localhost:${API_PORT}"
 
 # ---------------------------------------------------------------------------
-# [6/8] Index repositories
+# [6/8] Talon contract + IDE / git hooks (installed BEFORE final receipt seal)
 # ---------------------------------------------------------------------------
-echo "[6/8] Indexing repositories into workspace '${WORKSPACE}'..."
+POLICY_DIR="policies"
+echo "[6/8] Activating Garuda Talon Harness (Contract + Cursor/Claude/Agents/Git Hooks)..."
+./bin/garuda talon init . --workspace "$WORKSPACE" --policies "$POLICY_DIR"
+
+# ---------------------------------------------------------------------------
+# [7/8] Index repositories & seal cryptographic build receipt
+# ---------------------------------------------------------------------------
+echo "[7/8] Indexing repositories into workspace '${WORKSPACE}'..."
 if [[ $# -gt 0 ]]; then
     for repo_path in "$@"; do
         if [[ -d "$repo_path" ]]; then
@@ -698,13 +705,6 @@ else
     ./bin/garuda analyze . --workspace "$WORKSPACE" --save
 fi
 ./bin/garuda docs ingest docs/adr --workspace "$WORKSPACE" >/dev/null 2>&1 || true
-
-# ---------------------------------------------------------------------------
-# [7/8] Talon contract + IDE / git hooks
-# ---------------------------------------------------------------------------
-POLICY_DIR="policies"
-echo "[7/8] Activating Garuda Talon Harness (Contract + Cursor/Claude/Agents/Git Hooks)..."
-./bin/garuda talon init . --workspace "$WORKSPACE" --policies "$POLICY_DIR"
 
 # ---------------------------------------------------------------------------
 # [8/8] Summary, change-control check, Talon guard, doctor, MCP verification

@@ -196,6 +196,8 @@ func (c *EvidenceCoverage) SummaryLines() []string {
 	head := fmt.Sprintf("%s (%d of %d changed file(s) analyzed", c.Verdict, c.ChangedFilesAnalyzed, c.ChangedFilesTotal)
 	if len(c.LanguagesAnalyzed) > 0 {
 		head += ": " + strings.Join(c.LanguagesAnalyzed, ", ")
+	} else if c.Verdict == CoverageComplete && c.ChangedFilesAnalyzed == 0 && c.ChangedFilesTotal > 0 {
+		head += " — docs/config only"
 	}
 	head += ")"
 	lines := []string{head}

@@ -16,7 +16,7 @@ when:
     params:
       claim_type: IMPORTS
       from_name_pattern: ".*(store|repository|repo|dal).*"
-      to_name_pattern: ".*(api|handler|controller|transport|ui|payment).*"
+      to_name_pattern: "(^|/)(api|handler|handlers|controller|controllers|transport|ui|payment)(/|$)"
 then:
   decision: BLOCK
   reason: |
