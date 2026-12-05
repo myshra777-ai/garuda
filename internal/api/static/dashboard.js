@@ -7247,3 +7247,72 @@ document.addEventListener("keydown", function(e) {
     };
   }
 })();
+
+/* GARUDA_TEAMS_P11_ENHANCED_V1_7_JS */
+(function () {
+  function escH(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  window.loadTeamsHistoryPane = async function (forceRescan) {
+    var container = document.getElementById("teams-history-body") || document.getElementById("teams-pane-history");
+    if (!container) return;
+    var ws = (window.state && window.state.workspace) || (document.getElementById("workspace-select") || {}).value || "default";
+    var url = "/api/v1/dashboard/change-history?workspace=" + encodeURIComponent(ws) + "&limit=100&include_authors=true" + (forceRescan ? "&rescan=true" : "");
+    try {
+      var res = await fetch(url, { credentials: "same-origin", headers: { "Accept": "application/json" } });
+      if (res.status === 401) {
+        container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">Session expired after server restart. Refresh the page or <a href="/login">sign in again</a> to load live commit history.</div>';
+        return;
+      }
+      if (!res.ok) {
+        container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">Could not load change history (HTTP ' + res.status + ').</div>';
+        return;
+      }
+      var data = await res.json();
+      var commits = data.commits || [];
+      var rules = data.rule_trends || [];
+      var decs = data.extracted_decisions || [];
+
+      var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">' +
+        '<div style="font-size:12px;color:var(--text-2);">Workspace: <strong>' + escH(ws) + '</strong> · Status: <code>' + escH(data.status || "ok") + '</code></div>' +
+        '<div style="display:flex;gap:8px;">' +
+        '<button type="button" class="btn-secondary" onclick="loadTeamsHistoryPane(true)">↻ Rescan History</button>' +
+        '<button type="button" class="btn-primary" onclick="downloadGranularReport(\'commit_history\')">Download Commit Report</button>' +
+        '</div></div>';
+
+      html += '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px;">' +
+        '<div class="cloud-kpi"><div class="val">' + commits.length + '</div><div class="lbl">Commits Scanned</div></div>' +
+        '<div class="cloud-kpi"><div class="val">' + rules.length + '</div><div class="lbl">Tracked Rules</div></div>' +
+        '<div class="cloud-kpi"><div class="val">' + decs.length + '</div><div class="lbl">Extracted Decisions</div></div>' +
+        '</div>';
+
+      if (!commits.length) {
+        html += '<div style="padding:14px;border:1px solid var(--border,#e2e2da);border-radius:10px;font-size:12.5px;color:var(--text-2);">' +
+          escH(data.message || "No commits found for this workspace yet. Index a git repository URL or click Rescan History.") + '</div>';
+      } else {
+        html += '<div style="display:flex;flex-direction:column;gap:8px;">';
+        commits.forEach(function (c) {
+          var sha = (c.sha || c.hash || "").slice(0, 12);
+          var subj = c.subject || c.message || "(no subject)";
+          var dt = c.date || c.committed_at || "";
+          var author = c.author || c.author_name || "omitted";
+          var files = c.files || c.changed_files || [];
+          html += '<details style="border:1px solid var(--border,#e2e2da);border-radius:8px;padding:9px 12px;background:var(--surface,#fff);">' +
+            '<summary style="cursor:pointer;display:flex;justify-content:space-between;gap:12px;font-size:12.5px;">' +
+            '<span><code>' + escH(sha) + '</code> <strong>' + escH(subj) + '</strong></span>' +
+            '<span style="font-size:11px;color:var(--muted);white-space:nowrap;">' + escH(dt.slice(0, 19).replace("T", " ")) + '</span>' +
+            '</summary>' +
+            '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border,#e2e2da);font-size:12px;color:var(--text-2);">' +
+            '<div><strong>Author:</strong> ' + escH(author) + (files.length ? ' · <strong>Files changed:</strong> ' + files.length : '') + '</div>' +
+            (files.length ? '<div style="margin-top:4px;font-family:var(--font-mono);font-size:11px;">' + files.slice(0, 10).map(escH).join(", ") + (files.length > 10 ? " …" : "") + '</div>' : '') +
+            '</div></details>';
+        });
+        html += '</div>';
+      }
+      container.innerHTML = html;
+    } catch (err) {
+      container.innerHTML = '<div style="padding:14px;font-size:12.5px;color:var(--text-2);">Could not load change history (' + escH(err.message) + ').</div>';
+    }
+  };
+})();
