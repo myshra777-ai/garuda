@@ -6358,3 +6358,143 @@ document.addEventListener("keydown", function(e) {
         if (sec && sec.classList.contains("harness-focus-mode")) toggleHarnessFocusWindow();
     }
 });
+
+/* GARUDA_CLOUD_AND_EXPORTS_V1_1_JS */
+(function () {
+  function isPaidUnlocked() {
+    if (window.__garudaPaidUnlocked === true) return true;
+    var tab = document.querySelector('[data-tab="teams"]');
+    if (tab && !tab.classList.contains("paid-gated")) return true;
+    return false;
+  }
+
+  function syncCloudAndExportGates() {
+    var unlocked = isPaidUnlocked();
+    document.querySelectorAll('[data-paid-feature="cloud"], [data-paid-feature="exports"]').forEach(function (el) {
+      el.classList.toggle("paid-gated", !unlocked);
+      el.querySelectorAll(".paid-lock-pill").forEach(function (p) {
+        p.style.display = unlocked ? "none" : "inline-block";
+      });
+    });
+  }
+
+  window.openCloudPanelOrGate = function () {
+    if (!isPaidUnlocked()) {
+      if (typeof window.openUpgradeGateModal === "function") {
+        window.openUpgradeGateModal(
+          "GARUDA CLOUD INTELLIGENCE · PAID FEATURE",
+          "Unlock Cloud Intelligence with Garuda Teams",
+          "Code-to-Cloud blast radius, Code-to-IAM permission checks, and 3-way IaC drift are available exclusively on paid Teams & Harness plans."
+        );
+      } else {
+        var m = document.getElementById("upgrade-gate-modal");
+        if (m) m.style.display = "flex";
+      }
+      return;
+    }
+    if (typeof window.showView === "function") {
+      window.showView("cloud");
+    }
+  };
+
+  window.openExportCenterModal = function () {
+    syncCloudAndExportGates();
+    var m = document.getElementById("export-center-modal");
+    if (m) m.style.display = "flex";
+  };
+
+  window.closeExportCenterModal = function () {
+    var m = document.getElementById("export-center-modal");
+    if (m) m.style.display = "none";
+  };
+
+  function collectExportFilters() {
+    return {
+      date_from: (document.getElementById("exp-date-from") || {}).value || "",
+      date_to: (document.getElementById("exp-date-to") || {}).value || "",
+      sort_by: (document.getElementById("exp-sort-by") || {}).value || "date_desc",
+      author: (document.getElementById("exp-author") || {}).value || "",
+      reviewer: (document.getElementById("exp-reviewer") || {}).value || "",
+      service_or_function: (document.getElementById("exp-service-func") || {}).value || ""
+    };
+  }
+
+  function triggerJSONDownload(filename, data) {
+    var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 150);
+  }
+
+  window.downloadGranularReport = function (reportType) {
+    if (!isPaidUnlocked()) {
+      window.closeExportCenterModal();
+      var m = document.getElementById("upgrade-gate-modal");
+      if (m) m.style.display = "flex";
+      return;
+    }
+    var filters = collectExportFilters();
+    var ws = (window.currentWorkspace || "default");
+    var payload = {
+      schema_version: "1.0",
+      report_type: reportType,
+      workspace: ws,
+      generated_at: new Date().toISOString(),
+      filters: filters,
+      cloud_snapshot: window.__garudaLastCloudSnapshot || null
+    };
+    triggerJSONDownload("garuda-" + reportType + "-" + ws + ".json", payload);
+  };
+
+  window.exportPanelReport = function (panelId) {
+    if (!isPaidUnlocked()) {
+      var m = document.getElementById("upgrade-gate-modal");
+      if (m) m.style.display = "flex";
+      return;
+    }
+    var sec = document.getElementById("view-" + panelId);
+    var textSummary = sec ? (sec.innerText || "").slice(0, 8000) : "";
+    triggerJSONDownload("garuda-panel-" + panelId + ".json", {
+      panel: panelId,
+      exported_at: new Date().toISOString(),
+      filters: collectExportFilters(),
+      summary_excerpt: textSummary
+    });
+  };
+
+  window.runCloudIaCScanFromDashboard = function () {
+    if (!isPaidUnlocked()) { window.openCloudPanelOrGate(); return; }
+    var el = document.getElementById("cloud-findings-list");
+    if (el) el.textContent = "Connect your Garuda Teams server URL in Settings or run `bin/garuda-cloud scan <repo>` to stream live Cloud Intelligence snapshots.";
+  };
+
+  // Inject per-panel Download Report button into every dashboard view section cleanly
+  function attachPerPanelDownloadButtons() {
+    var unlocked = isPaidUnlocked();
+    document.querySelectorAll('section[id^="view-"]').forEach(function (sec) {
+      var pid = sec.id.replace(/^view-/, "");
+      if (pid === "about" || pid === "cloud" || sec.querySelector(".panel-export-bar")) return;
+      var bar = document.createElement("div");
+      bar.className = "panel-export-bar";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "panel-export-btn" + (unlocked ? "" : " paid-gated");
+      btn.setAttribute("data-paid-feature", "exports");
+      btn.innerHTML = 'Download ' + pid + ' report' + (unlocked ? '' : ' <span class="paid-lock-pill">Paid</span>');
+      btn.onclick = function () { window.exportPanelReport(pid); };
+      bar.appendChild(btn);
+      sec.insertBefore(bar, sec.firstChild);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    setTimeout(function () {
+      attachPerPanelDownloadButtons();
+      syncCloudAndExportGates();
+    }, 350);
+  });
+})();
