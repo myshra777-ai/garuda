@@ -1301,7 +1301,7 @@
                     </div></div>
                 <div class="card" style="margin-bottom:16px;">
                     <div class="sub-header"> <div>
-                            <div class="sub-title">Anchored Ledger Entries</div> <div class="sub-subtitle">Click any entry to inspect its Decision &amp; Evidence Record below.</div></div>
+                            <div class="sub-title">Ledger &amp; Activity Entries</div> <div class="sub-subtitle">Merkle-anchored decisions show their block height; indexing and document ingests are recorded events. Click any row to inspect.</div></div>
                         <div class="pill-group"> <button class="filter-pill active" onclick="filterAuditEntries('ALL', this)">Result: All</button>
                             <button class="filter-pill" onclick="filterAuditEntries('ALLOW', this)">Allow / Supported</button> <button class="filter-pill" onclick="filterAuditEntries('WARN', this)">Warn / Unverified</button>
                             <button class="filter-pill" onclick="filterAuditEntries('BLOCK', this)">Block / Contradicted</button> </div></div>
@@ -1917,7 +1917,7 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
                             <div class="wb-pane-kicker">PLAIN-LANGUAGE ARCHITECTURE BRIEF</div>
                             <h3>How Everything Interacts</h3>
                         </div>
-                        <p id="cloud-side-summary-text">Load a deterministic Cloud Snapshot JSON (for example from <code>bin/garuda-cloud scan --json /tmp/aws-netflix-streaming-pipeline</code>) to see a plain-English summary of how your source files, Lambdas, Step Functions, queues, IAM roles, and data stores connect—and where silent failures or IAM gaps exist.</p>
+                        <p id="cloud-side-summary-text"><strong>No cloud services or infrastructure integrations found in this workspace yet.</strong> If you believe this repository contains cloud infrastructure (Terraform, CloudFormation/SAM, or Serverless), re-run the scan via <code>garuda-cloud scan --json &lt;repo&gt;</code> and load the snapshot JSON above.</p>
                         <ul class="cloud-legend-list">
                             <li><span class="cloud-dot" style="background:#166534;"></span><span><strong>Observed (Green solid):</strong> Verified directly from handler paths on disk or live AWS API configuration.</span></li>
                             <li><span class="cloud-dot" style="background:#854d0e;"></span><span><strong>Inferred (Amber dashed):</strong> Derived deterministically from Terraform, SAM, Serverless v3, or AST SDK calls.</span></li>
@@ -1929,9 +1929,7 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
                 <!-- COLLAPSIBLE PLAIN-LANGUAGE BRIEF REPORT -->
                 <details class="cloud-brief-acc" open>
                     <summary><span>1. Plain-Language System Brief — How Everything Interacts</span><span style="font-size:11.5px;color:var(--muted);">Collapse / Expand</span></summary>
-                    <div class="cloud-brief-body" id="cloud-brief-interactions">
-                        No cloud snapshot loaded yet. Run <code>~/garuda-teams/bin/garuda-cloud scan --json /tmp/aws-netflix-streaming-pipeline &gt; /tmp/netflix_cloud.json</code> and click <strong>Load Cloud Snapshot JSON</strong> to generate the deterministic interaction brief.
-                    </div>
+                    <div class="cloud-brief-body" id="cloud-brief-interactions">No cloud services or infrastructure integrations found in this workspace. If you believe Garuda missed cloud definitions, re-run <code>garuda-cloud scan --json &lt;repo&gt;</code> and load the resulting snapshot JSON.</div>
                 </details>
 
                 <details class="cloud-brief-acc" open>
@@ -2023,9 +2021,7 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
                 <!-- COLLAPSIBLE PLAIN-LANGUAGE BRIEF REPORT -->
                 <details class="cloud-brief-acc" open>
                     <summary><span>1. Plain-Language System Brief — How Everything Interacts</span><span style="font-size:11.5px;color:var(--muted);">Collapse / Expand</span></summary>
-                    <div class="cloud-brief-body" id="cloud-brief-interactions">
-                        No cloud snapshot loaded yet. Run <code>~/garuda-teams/bin/garuda-cloud scan --json /tmp/aws-netflix-streaming-pipeline &gt; /tmp/netflix_cloud.json</code> and click <strong>Load Cloud Snapshot JSON</strong> to generate the deterministic interaction brief.
-                    </div>
+                    <div class="cloud-brief-body" id="cloud-brief-interactions">No cloud services or infrastructure integrations found in this workspace. If you believe Garuda missed cloud definitions, re-run <code>garuda-cloud scan --json &lt;repo&gt;</code> and load the resulting snapshot JSON.</div>
                 </details>
 
                 <details class="cloud-brief-acc" open>

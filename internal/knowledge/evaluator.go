@@ -352,14 +352,21 @@ func ruleScopeDir(docPath string) string {
 	if dir == "." || dir == "/" {
 		return ""
 	}
-	for _, seg := range strings.Split(dir, "/") {
+	segs := strings.Split(dir, "/")
+	for i, seg := range segs {
 		low := strings.ToLower(seg)
 		if strings.HasPrefix(seg, ".") {
-			return ""
+			if i == 0 {
+				return ""
+			}
+			return strings.Join(segs[:i], "/")
 		}
 		switch low {
 		case "docs", "doc", "documentation", "adr", "adrs", "decisions", "architecture", "rfcs", "rfc", "design":
-			return ""
+			if i == 0 {
+				return ""
+			}
+			return strings.Join(segs[:i], "/")
 		}
 	}
 	return dir

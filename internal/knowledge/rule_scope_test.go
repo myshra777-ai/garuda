@@ -14,6 +14,7 @@ func TestRuleScopeDir(t *testing.T) {
 		"server/polar/backoffice/AGENTS.md": "server/polar/backoffice",
 		".agents/skills/e2e/SKILL.md":       "",
 		".claude/CLAUDE.md":                 "",
+		"sandboxes/data-apps/template/.claude/skills/reusable-visualization/SKILL.md": "sandboxes/data-apps/template",
 		"docs/adr/0001-x.md":                "",
 		"adr/0006-migration.md":             "",
 		"api/spec/AGENTS.md":                "api/spec",

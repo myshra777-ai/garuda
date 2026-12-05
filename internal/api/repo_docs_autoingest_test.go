@@ -111,7 +111,7 @@ func TestDiscoverRepoRuleDocs_DefaultLimitAndDepth(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeDoc(t, root, "AGENTS.md", "# Root\n")
-	writeDoc(t, root, "a/b/c/d/e/f/g/h/i/AGENTS.md", "# Deep\n")
+	writeDoc(t, root, "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/AGENTS.md", "# Too Deep\n")
 	got, cov := discoverRepoRuleDocs(root)
 	if len(got) != 1 || cov.Eligible != 2 || cov.TooDeep != 1 {
 		t.Errorf("got %d documents, coverage %+v; want the deep file counted as too deep", len(got), cov)

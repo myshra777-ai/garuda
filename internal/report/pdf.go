@@ -102,18 +102,30 @@ func wrap(s string, size, width float64, bold bool) []string {
 		line := ""
 		for _, w := range words {
 			for textWidth(w, size, bold) > width && len([]rune(w)) > 1 {
-				// A single word longer than the line: split it.
+				// A single word longer than the line: prefer splitting on '/' or '-' boundaries
+				// so file paths wrap cleanly instead of tearing extensions like '.t' / 's'.
 				rs := []rune(w)
 				n := len(rs)
 				for n > 1 && textWidth(string(rs[:n]), size, bold) > width {
 					n--
 				}
+				splitAt := n
+				minBreak := n / 2
+				if minBreak < 4 {
+					minBreak = 4
+				}
+				for k := n; k >= minBreak; k-- {
+					if rs[k-1] == '/' || rs[k-1] == '-' || rs[k-1] == '_' {
+						splitAt = k
+						break
+					}
+				}
 				if line != "" {
 					lines = append(lines, line)
 					line = ""
 				}
-				lines = append(lines, string(rs[:n]))
-				w = string(rs[n:])
+				lines = append(lines, string(rs[:splitAt]))
+				w = string(rs[splitAt:])
 			}
 			try := w
 			if line != "" {

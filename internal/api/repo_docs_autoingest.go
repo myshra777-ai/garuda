@@ -28,7 +28,7 @@ import (
 const (
 	defaultMaxAutoDocs = 200
 	maxAutoDocBytes    = 256 << 10
-	maxAutoDocDepth    = 8
+	maxAutoDocDepth    = 16
 	maxOmittedListed   = 25
 )
 
@@ -152,14 +152,21 @@ func discoverRepoRuleDocs(root string) ([]repoRuleDoc, docCoverage) {
 			return nil
 		}
 		docType := ""
+		lowerRel := strings.ToLower(rel)
 		switch {
+		case strings.HasSuffix(lowerName, ".mdc") || lowerName == ".cursorrules" || strings.Contains(lowerRel, ".cursor/rules/"):
+			docType = "POLICY"
 		case markdown.IsAgentInstructionFile(d.Name()):
 			docType = "AGENT_RULES"
 		case strings.HasSuffix(lowerName, ".md") && lowerName != "readme.md" && inADRDir(rel):
 			docType = "ADR"
 		case adrFileName.MatchString(d.Name()) && !datedFileName.MatchString(d.Name()) &&
-			strings.Contains(strings.ToLower(rel), "docs/") && !inNonDecisionDir(rel):
+			strings.Contains(lowerRel, "docs/") && !inNonDecisionDir(rel):
 			docType = "ADR"
+		case strings.HasSuffix(lowerName, ".md") && lowerName != "readme.md" &&
+			(strings.Contains(lowerRel, "/specs/") || strings.HasPrefix(lowerRel, "specs/") ||
+				strings.HasSuffix(lowerName, "-spec.md") || strings.HasSuffix(lowerName, "_spec.md")):
+			docType = "SPEC"
 		}
 		if docType == "" {
 			return nil
