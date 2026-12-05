@@ -6657,7 +6657,7 @@ document.addEventListener("keydown", function(e) {
       if (shortName.length > 23) shortName = shortName.slice(0, 21) + "..";
       var subType = (r.resource_type || "").replace(/^aws\./, "").replace(/^code\./, "");
       svgParts.push(
-        '<g class="cloud-node-box" onclick="inspectCloudNode(\'' + esc(id).replace(/'/g, "\\'") + '\')">' +
+        '<g class="cloud-node-box" data-node-id="' + esc(id) + '" onclick="inspectCloudNode(this.getAttribute(\'data-node-id\'))">' +
         '<rect x="' + np.x + '" y="' + np.y + '" width="' + np.w + '" height="' + np.h + '" rx="8" fill="' + fill + '" stroke="' + border + '" stroke-width="1.4"/>' +
         '<text x="' + (np.x + 10) + '" y="' + (np.y + 18) + '" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" fill="#191b19">' + esc(shortName) + '</text>' +
         '<text x="' + (np.x + 10) + '" y="' + (np.y + 34) + '" font-family="JetBrains Mono,monospace" font-size="9.5" fill="#4a4d48">' + esc(subType) + (sev ? ' · ' + sev : '') + '</text>' +
