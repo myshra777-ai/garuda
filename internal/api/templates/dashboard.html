@@ -57,6 +57,8 @@
                 <span class="nav-badge plan-badge" id="nav-badge-teams" data-state="locked"><span class="plan-lock" aria-hidden="true"></span>Locked</span> </button>
             <button class="nav-btn" data-surface="harness" onclick="showView('harness')"> <span class="nav-btn-left"><span class="nav-num">H</span><span>Garuda Harness</span></span>
                 <span class="nav-badge plan-badge" id="nav-badge-harness" data-state="locked"><span class="plan-lock" aria-hidden="true"></span>Locked</span> </button>
+            <button class="nav-btn" data-surface="cloud" onclick="openCloudPanelOrGate()"> <span class="nav-btn-left"><span class="nav-num">C</span><span>Cloud Intelligence</span></span>
+                <span class="nav-badge plan-badge" id="nav-badge-cloud" data-state="locked"><span class="plan-lock" aria-hidden="true"></span>Locked</span> </button>
             <button class="nav-btn" data-surface="plans" onclick="showView('plans')"> <span class="nav-btn-left"><span class="nav-num">+</span><span>Compare plans</span></span> </button>
         </nav> <div class="sidebar-footer">
             <div class="trust-mini"> <span class="trust-dot"></span>
@@ -2038,7 +2040,7 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
 </section>
 
 <!-- REPORTS & GRANULAR EXPORTS MODAL -->
-<div id="export-center-modal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeExportCenterModal()">
+<div id="export-center-modal" class="modal-backdrop" onclick="if(event.target===this) closeExportCenterModal()">
   <div class="modal-card" role="dialog" aria-modal="true" style="max-width:720px;width:94%;padding:22px 24px;">
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
       <div>
