@@ -6774,3 +6774,91 @@ document.addEventListener("keydown", function(e) {
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 150);
   };
 })();
+
+
+/* GARUDA_PLANS_AND_BREADCRUMB_V1_5_JS */
+(function () {
+  var FULL_PLAN_ROWS = [
+    { group: "Understand and protect your code (Engine · Free)" },
+    { label: "Deterministic AST graph, blast radius & 60 MCP tools (47 read-only, 13 mutating)", free: true, teams: true, platform: true, ent: true },
+    { label: "Active Talon pre-edit & post-edit guardrails for Claude Code, Cursor, Codex & Windsurf", free: true, teams: true, platform: true, ent: true },
+    { label: "P5 Contract Intelligence (OpenAPI, TSOA, FastAPI, Next.js), P6 Overview & P7 OTel Reconcile", free: true, teams: true, platform: true, ent: true },
+    { label: "RFC 6962 cryptographic Merkle receipts & Detailed Summary PDF report", free: true, teams: true, platform: true, ent: true },
+
+    { group: "For engineering organisations (Garuda Teams · $35/dev/mo)" },
+    { label: "Idempotent GitHub PR Change Briefs, reverse-AST service paths & CODEOWNERS routing", free: false, teams: true, platform: true, ent: true },
+    { label: "P4 Multi-repo org dependency graph & downstream repository impact", free: false, teams: true, platform: true, ent: true },
+    { label: "Slack, Microsoft Teams & Outlook manager alerts", free: false, teams: true, platform: true, ent: true },
+    { label: "P11 Commit-history rule violation attribution & P12 AI onboarding briefs / draft ADRs", free: false, teams: true, platform: true, ent: true },
+
+    { group: "Granular Reports & Compliance Exports (Paid)" },
+    { label: "Per-panel report downloads across every dashboard view", free: false, teams: true, platform: true, ent: true },
+    { label: "Fine-grained report filters (Date Range, Author, Co-Author, Reviewer, Service & Function)", free: false, teams: true, platform: true, ent: true },
+    { label: "Commit History, Evidence & Merkle Receipts & P9 SHA-256 Compliance Exports", free: false, teams: true, platform: true, ent: true },
+
+    { group: "Garuda Cloud Intelligence (Paid · AWS Serverless + Offline IaC)" },
+    { label: "Mode A zero-credential IaC graph (Terraform, CloudFormation/SAM, Serverless v3)", free: false, teams: "Add-on", platform: true, ent: true },
+    { label: "Code-to-IAM AST permission checker & Serverless Operational Policy Pack", free: false, teams: "Add-on", platform: true, ent: true },
+    { label: "3-Way Drift (Intended vs Observed vs Approved), Collapsible Brief & Attacker-Impact Map", free: false, teams: "Add-on", platform: true, ent: true },
+
+    { group: "Bounded AI Agent Orchestration (Garuda Harness) & Enterprise" },
+    { label: "4-Role fail-closed ToolBroker (planner, implementer, tester, reviewer) & auto_merge: false", free: false, teams: false, platform: true, ent: true },
+    { label: "ExecutionLease (git HEAD + cloud_snapshot_id), Monotonic Repair & RunManifest v1 handoff", free: false, teams: false, platform: true, ent: true },
+    { label: "Two-Lane Epistemic Firewall (human ratified_by required for any correction)", free: false, teams: false, platform: true, ent: true },
+    { label: "Air-gapped self-hosting (20+ seats), SSO/SAML, RBAC, custom retention & SLA", free: false, teams: false, platform: false, ent: true }
+  ];
+
+  function renderFullFourTierPlansTable() {
+    var body = document.getElementById("plans-table-body");
+    if (!body) return;
+    var cell = function (val) {
+      if (val === true) return '<td><span class="plan-yes" aria-hidden="true"></span><span class="sr-only">Included</span></td>';
+      if (typeof val === "string") return '<td style="font-size:11.5px;font-weight:600;color:var(--amber,#854d0e);text-align:center;">' + val + '</td>';
+      return '<td><span class="plan-no" aria-hidden="true">—</span><span class="sr-only">Not included</span></td>';
+    };
+    var out = "";
+    FULL_PLAN_ROWS.forEach(function (r) {
+      if (r.group) {
+        out += '<tr class="plan-group"><td colspan="5">' + r.group + '</td></tr>';
+        return;
+      }
+      out += '<tr><th scope="row" style="font-weight:450;">' + r.label + '</th>' + cell(r.free) + cell(r.teams) + cell(r.platform) + cell(r.ent) + '</tr>';
+    });
+    body.innerHTML = out;
+    body.setAttribute("data-rendered", "1");
+  }
+
+  window.renderPlansTable = renderFullFourTierPlansTable;
+
+  var origOpenCloud = window.openCloudPanelOrGate;
+  if (typeof origOpenCloud === "function") {
+    window.openCloudPanelOrGate = function () {
+      origOpenCloud();
+      var vc = document.getElementById("view-cloud");
+      if (vc && vc.style.display === "block") {
+        var crumb = document.getElementById("topbar-surface-name");
+        if (crumb) crumb.textContent = "C — Cloud Intelligence";
+        try {
+          var u = new URL(window.location.href);
+          u.searchParams.set("tab", "cloud");
+          window.history.replaceState({}, "", u.toString());
+        } catch (_) {}
+      }
+    };
+  }
+
+  document.addEventListener("click", function (ev) {
+    var paidZone = ev.target && ev.target.closest ? ev.target.closest('#export-paid-filters.paid-gated') : null;
+    if (paidZone) {
+      ev.preventDefault();
+      if (typeof window.closeExportCenterModal === "function") window.closeExportCenterModal();
+      var m = document.getElementById("upgrade-gate-modal");
+      if (m) m.classList.add("open");
+    }
+  });
+
+  document.addEventListener("DOMContentLoaded", function () {
+    renderFullFourTierPlansTable();
+    setTimeout(renderFullFourTierPlansTable, 450);
+  });
+})();
