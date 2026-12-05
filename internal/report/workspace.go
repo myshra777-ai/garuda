@@ -342,9 +342,10 @@ func RenderWorkspace(in WorkspaceInputs) ([]byte, error) {
 	}
 
 	d.Heading("About this report", 2)
-	d.Paragraph("Garuda builds this report from a static analysis of the code and the documents it found in the repository. Calls made through dependency injection, reflection or framework hooks may not appear in a static graph, so dependent counts are a floor. A rule \"not decided from code\" needs a person or runtime evidence to judge.")
+	aboutText := "Garuda builds this report from a static analysis of the code and the documents it found in the repository. Calls made through dependency injection, reflection or framework hooks may not appear in a static graph, so dependent counts are a floor. A rule \"not decided from code\" needs a person or runtime evidence to judge."
 	if st.Build.Commit != "" {
-		d.Note("Garuda build " + short(st.Build.Commit, 12) + ".")
+		aboutText += " Garuda build " + short(st.Build.Commit, 12) + "."
 	}
+	d.Paragraph(aboutText)
 	return d.Bytes(), nil
 }

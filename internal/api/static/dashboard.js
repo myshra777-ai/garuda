@@ -1548,14 +1548,19 @@ function renderDocsGraphAndTables() {
     setText("dg-stat-broken", formatNumber(brokenCount));
     var dgBadge = document.getElementById("dg-stat-verdict-badge");
     if (dgBadge) {
+        var unverifiedCount = Math.max(0, compsArr.length - holdCount - brokenCount);
+        var omittedCount = (dg.document_coverage && dg.document_coverage.omitted) ? dg.document_coverage.omitted.length : 0;
         if (brokenCount > 0) {
             dgBadge.textContent = brokenCount + (brokenCount === 1 ? " RULE BROKEN" : " RULES BROKEN");
             dgBadge.className = "badge-pill critical";
-        } else if (holdCount > 0) {
-            dgBadge.textContent = "CHECKED RULES HOLD";
+        } else if (holdCount > 0 && unverifiedCount === 0 && omittedCount === 0) {
+            dgBadge.textContent = "ALL RULES HOLD";
             dgBadge.className = "badge-pill success";
+        } else if (holdCount > 0) {
+            dgBadge.textContent = "PARTIAL (" + holdCount + " HOLD · " + unverifiedCount + " UNVERIFIED)";
+            dgBadge.className = "badge-pill warn";
         } else {
-            dgBadge.textContent = compsArr.length > 0 ? "NOT CHECKABLE YET" : "NO RULES YET";
+            dgBadge.textContent = compsArr.length > 0 ? ("UNVERIFIED (" + compsArr.length + " NOT DECIDED)") : "NO RULES YET";
             dgBadge.className = "badge-pill neutral";
         }
     }
@@ -7535,5 +7540,78 @@ document.addEventListener("keydown", function(e) {
       triggerDownload("garuda-evidence-pack-" + slug + "-" + ts + ".json", JSON.stringify(d2, null, 2));
       return;
     }
+  };
+})();
+
+/* GARUDA_STRUCTURED_PANEL_EXPORT_V1_9_JS */
+(function () {
+  function activeWorkspace() {
+    try {
+      if (typeof WORKSPACE === "string" && WORKSPACE.trim()) return WORKSPACE.trim();
+    } catch (_) {}
+    try {
+      var u = new URLSearchParams(window.location.search).get("workspace");
+      if (u && u.trim()) return u.trim();
+    } catch (_) {}
+    var sel = document.getElementById("workspace-selector") || document.getElementById("workspace-select");
+    if (sel && sel.value) return String(sel.value).trim();
+    return "";
+  }
+
+  async function fetchJsonSafe(url) {
+    try {
+      var res = await fetch(url, { credentials: "same-origin", headers: { "Accept": "application/json" } });
+      if (!res.ok) return { error: "HTTP " + res.status, url: url };
+      return await res.json();
+    } catch (e) {
+      return { error: String(e && e.message ? e.message : e), url: url };
+    }
+  }
+
+  // Override innerText-scraping downloadPanelReport with full structured JSON API exports
+  window.downloadPanelReport = async function (panelName) {
+    var ws = activeWorkspace();
+    var qs = ws ? ("?workspace=" + encodeURIComponent(ws)) : "";
+    var ts = new Date().toISOString();
+    var slug = (ws || "workspace").replace(/[^a-zA-Z0-9_-]/g, "_");
+    var payload = {
+      schema_version: "garuda.panel_export.v2",
+      panel: panelName,
+      workspace: ws,
+      exported_at: ts,
+      data: {}
+    };
+
+    if (panelName === "docs-graph") {
+      payload.data = await fetchJsonSafe("/api/v1/dashboard/docs-graph" + qs);
+    } else if (panelName === "trust") {
+      payload.data = {
+        overview: await fetchJsonSafe("/api/v1/dashboard/overview" + qs),
+        trust: await fetchJsonSafe("/api/v1/dashboard/trust" + qs),
+        change_history: await fetchJsonSafe("/api/v1/dashboard/change-history" + (qs ? qs + "&limit=100&include_authors=true" : "?limit=100&include_authors=true"))
+      };
+    } else if (panelName === "overview") {
+      payload.data = {
+        overview: await fetchJsonSafe("/api/v1/dashboard/overview" + qs),
+        docs_graph_summary: await fetchJsonSafe("/api/v1/dashboard/docs-graph" + qs)
+      };
+    } else if (panelName === "teams") {
+      payload.data = {
+        change_history: await fetchJsonSafe("/api/v1/dashboard/change-history" + (qs ? qs + "&limit=all&include_authors=true" : "?limit=all&include_authors=true")),
+        docs_graph: await fetchJsonSafe("/api/v1/dashboard/docs-graph" + qs)
+      };
+    } else if (panelName === "cloud") {
+      payload.data = window.__garudaCloudSnapshot || { status: "no_snapshot_loaded" };
+    } else {
+      payload.data = await fetchJsonSafe("/api/v1/dashboard/overview" + qs);
+    }
+
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "garuda-panel-" + panelName + "-" + slug + "-" + ts.slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   };
 })();
