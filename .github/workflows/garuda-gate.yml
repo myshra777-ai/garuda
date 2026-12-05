@@ -103,7 +103,7 @@ jobs:
         id: garuda_app_token
         if: github.event_name == 'pull_request' && hashFiles('garuda-pr-report.md') != '' && secrets.GARUDA_APP_ID != '' && secrets.GARUDA_APP_PRIVATE_KEY != ''
         continue-on-error: true
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.GARUDA_APP_ID }}
           private-key: ${{ secrets.GARUDA_APP_PRIVATE_KEY }}
