@@ -7094,3 +7094,156 @@ document.addEventListener("keydown", function(e) {
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 150);
   };
 })();
+
+/* GARUDA_LIVE_EXPORTS_V1_6_JS */
+(function () {
+  function activeWorkspaceName() {
+    var sel = document.getElementById("workspace-select");
+    if (sel && sel.value) return sel.value;
+    if (window.state && window.state.workspace) return window.state.workspace;
+    return window.currentWorkspace || "default";
+  }
+
+  function showExportToast(msg) {
+    if (typeof window.showToast === "function") { window.showToast(msg); return; }
+    alert(msg);
+  }
+
+  function readFilters() {
+    return {
+      date_from: (document.getElementById("exp-date-from") || {}).value || "",
+      date_to: (document.getElementById("exp-date-to") || {}).value || "",
+      sort_by: (document.getElementById("exp-sort-by") || {}).value || "date_desc",
+      author: ((document.getElementById("exp-author") || {}).value || "").trim().toLowerCase(),
+      reviewer: ((document.getElementById("exp-reviewer") || {}).value || "").trim().toLowerCase(),
+      service_or_function: ((document.getElementById("exp-service-func") || {}).value || "").trim().toLowerCase()
+    };
+  }
+
+  function saveJSONFile(filename, obj) {
+    var blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 150);
+  }
+
+  // Override downloadGranularReport with REAL live API calls (zero stubs!)
+  window.downloadGranularReport = async function (reportType) {
+    var bTeams = document.getElementById("nav-badge-teams");
+    var bHarness = document.getElementById("nav-badge-harness");
+    var unlocked = (bTeams && bTeams.getAttribute("data-state") === "active") ||
+                   (bHarness && bHarness.getAttribute("data-state") === "active");
+    if (!unlocked) {
+      if (typeof window.closeExportCenterModal === "function") window.closeExportCenterModal();
+      var m = document.getElementById("upgrade-gate-modal");
+      if (m) m.classList.add("open");
+      return;
+    }
+
+    var ws = activeWorkspaceName();
+    var filters = readFilters();
+
+    if (reportType === "cloud_impact") {
+      if (!window.__garudaLastCloudSnapshot) {
+        showExportToast("Load a Cloud Snapshot JSON first (`bin/garuda-cloud scan --json <repo> > cloud.json`) — refusing to download an empty stub.");
+        return;
+      }
+      var snap = window.__garudaLastCloudSnapshot;
+      var findings = (snap.findings || []).filter(function (f) {
+        if (!filters.service_or_function) return true;
+        return JSON.stringify(f).toLowerCase().indexOf(filters.service_or_function) >= 0;
+      });
+      saveJSONFile("garuda-cloud-intelligence-" + (snap.snapshot_id || ws) + ".json", {
+        schema_version: "1.0",
+        report_type: "cloud_intelligence",
+        workspace: ws,
+        generated_at: new Date().toISOString(),
+        filters: filters,
+        snapshot_id: snap.snapshot_id,
+        resources_count: (snap.resources || []).length,
+        relationships_count: (snap.relationships || []).length,
+        filtered_findings_count: findings.length,
+        resources: snap.resources,
+        relationships: snap.relationships,
+        findings: findings,
+        coverage: snap.coverage
+      });
+      return;
+    }
+
+    if (reportType === "commit_history") {
+      try {
+        var resp = await fetch("/api/v1/dashboard/change-history?workspace=" + encodeURIComponent(ws) + "&limit=200&include_authors=true&rescan=true");
+        var data = await resp.json();
+        var commits = (data.commits || []).filter(function (c) {
+          var dt = (c.date || c.committed_at || "").slice(0, 10);
+          if (filters.date_from && dt && dt < filters.date_from) return false;
+          if (filters.date_to && dt && dt > filters.date_to) return false;
+          if (filters.author && JSON.stringify(c).toLowerCase().indexOf(filters.author) < 0) return false;
+          if (filters.reviewer && JSON.stringify(c).toLowerCase().indexOf(filters.reviewer) < 0) return false;
+          if (filters.service_or_function && JSON.stringify(c).toLowerCase().indexOf(filters.service_or_function) < 0) return false;
+          return true;
+        });
+        if (filters.sort_by === "date_asc") commits.reverse();
+        saveJSONFile("garuda-commit-history-" + ws + ".json", {
+          schema_version: "1.0",
+          report_type: "commit_history",
+          workspace: ws,
+          generated_at: new Date().toISOString(),
+          filters: filters,
+          status: data.status,
+          total_commits_matched: commits.length,
+          commits: commits,
+          extracted_decisions: data.extracted_decisions || [],
+          rule_trends: data.rule_trends || []
+        });
+      } catch (err) {
+        showExportToast("Failed to fetch live commit history: " + err.message);
+      }
+      return;
+    }
+
+    if (reportType === "evidence_receipts") {
+      try {
+        var [ovRes, decRes] = await Promise.all([
+          fetch("/api/v1/dashboard/overview?workspace=" + encodeURIComponent(ws)),
+          fetch("/api/v1/dashboard/decisions?workspace=" + encodeURIComponent(ws))
+        ]);
+        var ov = ovRes.ok ? await ovRes.json() : {};
+        var dec = decRes.ok ? await decRes.json() : {};
+        saveJSONFile("garuda-evidence-receipts-" + ws + ".json", {
+          schema_version: "1.0",
+          report_type: "evidence_receipts",
+          workspace: ws,
+          generated_at: new Date().toISOString(),
+          filters: filters,
+          overview: ov,
+          decisions_and_receipts: dec
+        });
+      } catch (err) {
+        showExportToast("Failed to fetch live evidence pack: " + err.message);
+      }
+    }
+  };
+
+  // Sync right-hand plain-language summary card when a Cloud snapshot loads
+  var origFileHandler = window.handleCloudSnapshotFile;
+  if (typeof origFileHandler === "function") {
+    window.handleCloudSnapshotFile = function (ev) {
+      origFileHandler(ev);
+      setTimeout(function () {
+        var snap = window.__garudaLastCloudSnapshot;
+        var el = document.getElementById("cloud-side-summary-text");
+        if (snap && el) {
+          var crits = (snap.findings || []).filter(function (f) { return f.severity === "CRITICAL"; }).length;
+          var highs = (snap.findings || []).filter(function (f) { return f.severity === "HIGH"; }).length;
+          el.innerHTML = "Garuda mapped <strong>" + (snap.resources || []).length + " resources</strong> and <strong>" + (snap.relationships || []).length + " interactions</strong> across your code and AWS IaC with <strong>0 LLM tokens</strong>. Found <strong>" + crits + " CRITICAL</strong> and <strong>" + highs + " HIGH</strong> risks—click any node in the graph or expand the collapsible sections below for exact fixes and attacker impact.";
+        }
+      }, 250);
+    };
+  }
+})();

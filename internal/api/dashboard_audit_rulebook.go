@@ -848,7 +848,7 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 			_ = pullCmd.Run()
 			targetPath = cloneDest
 		} else {
-			cloneArgs := []string{"clone", "--depth", "1"}
+			cloneArgs := []string{"clone", "--depth", "200"}
 			if strings.TrimSpace(body.Branch) != "" {
 				cloneArgs = append(cloneArgs, "--branch", strings.TrimSpace(body.Branch))
 			}

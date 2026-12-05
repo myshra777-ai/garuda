@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +39,7 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 
 	limit := 25
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if parsed, pErr := strconv.Atoi(raw); pErr == nil && parsed >= 1 && parsed <= 100 {
+		if parsed, pErr := strconv.Atoi(raw); pErr == nil && parsed >= 1 && parsed <= 200 {
 			limit = parsed
 		}
 	}
@@ -55,6 +57,25 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 		if st, sErr := os.Stat(repoRoot); sErr != nil || !st.IsDir() {
 			repoRoot = ""
 		}
+	}
+	if repoRoot == "" {
+		repoRoot = workspaceRepoRoot(ctx, pgStore, scope.WorkspaceID)
+	}
+	if repoRoot == "" {
+		if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
+			for _, cand := range []string{
+				filepath.Join(home, ".garuda", "repos", scope.WorkspaceName),
+				filepath.Join(home, "garuda-benchmark", "repos", scope.WorkspaceName),
+			} {
+				if st, sErr := os.Stat(filepath.Join(cand, ".git")); sErr == nil && (st.IsDir() || st.Mode().IsRegular()) {
+					repoRoot = cand
+					break
+				}
+			}
+		}
+	}
+	if repoRoot != "" && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("rescan")), "true") {
+		_ = exec.CommandContext(ctx, "git", "-C", repoRoot, "fetch", "--depth", "200", "origin").Run()
 	}
 
 	// Load persisted rule violation history snapshots for this workspace.
@@ -92,10 +113,11 @@ func (s *Server) HandleDashboardChangeHistory(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	includeAuthors := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("include_authors")), "true")
 	rep, scanErr := history.ScanWindow(ctx, history.Options{
 		RepoDir:        repoRoot,
 		MaxCommits:     limit,
-		IncludeAuthors: false,
+		IncludeAuthors: includeAuthors,
 	})
 	if scanErr != nil {
 		w.Header().Set("Content-Type", "application/json")
