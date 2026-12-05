@@ -1808,7 +1808,195 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
                 <p class="plan-footnote">Your model API keys stay on your own machines. <button type="button" class="plan-link" onclick="showView('plans')">Compare plans</button></p>
             </section>
 
-            <section id="view-plans" class="surface plan-surface" style="display:none;">
+                        <section id="view-cloud" class="surface plan-surface" style="display:none;" data-paid-feature="cloud">
+                <div class="plan-hero plan-hero-compact" style="padding-bottom:20px;margin-bottom:18px;">
+                    <div class="plan-hero-text">
+                        <p class="plan-eyebrow">Garuda Cloud Intelligence · Paid Tier (Teams &amp; Harness)</p>
+                        <h1 class="plan-title">Cloud Intelligence</h1>
+                        <p class="plan-lede">Deterministic Code-to-Cloud interaction graph, plain-language system brief, Code-to-IAM permission checks, 3-way drift, and defensive attacker-impact analysis—100% locally verified with zero LLM guesswork.</p>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                            <input type="file" id="cloud-snapshot-file" accept=".json" style="display:none;" onchange="handleCloudSnapshotFile(event)">
+                            <button type="button" class="btn-primary" onclick="document.getElementById('cloud-snapshot-file').click()">Load Cloud Snapshot JSON</button>
+                            <button type="button" class="btn-secondary" onclick="downloadCloudBriefHTML()">Download Brief Report</button>
+                            <button type="button" class="btn-secondary" onclick="downloadGranularReport('cloud_impact')">Download JSON</button>
+                        </div>
+                        <span style="font-size:11.5px;color:var(--muted);">Generate via: <code>~/garuda-teams/bin/garuda-cloud scan --json &lt;repo&gt; &gt; cloud.json</code></span>
+                    </div>
+                </div>
+
+                <div class="cloud-kpi-grid" id="cloud-kpis">
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-res">0</div><div class="lbl">Canonical Cloud Resources</div></div>
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-rel">0</div><div class="lbl">Verified &amp; Inferred Edges</div></div>
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-find">0</div><div class="lbl">Bugs &amp; IAM Findings</div></div>
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-verdict">READY</div><div class="lbl">Deterministic Gate Status</div></div>
+                </div>
+
+                <!-- CLEAN APPLE/LINEAR CODE-TO-CLOUD INTERACTION GRAPH -->
+                <div class="cloud-graph-frame">
+                    <div class="cloud-graph-topbar">
+                        <div class="cloud-graph-dots"><i></i><i></i><i></i><span id="cloud-graph-title" style="margin-left:6px;">Code-to-Cloud Topology · Awaiting Snapshot</span></div>
+                        <div style="display:flex;gap:8px;align-items:center;font-size:11.5px;">
+                            <span id="cloud-graph-status-pill" style="padding:2px 9px;border-radius:999px;background:#eaf5ee;color:#166534;border:1px solid #b8dec6;font-family:var(--font-mono,monospace);font-size:11px;">● DETERMINISTIC · 0 LLM TOKENS</span>
+                        </div>
+                    </div>
+                    <div class="cloud-graph-canvas" id="cloud-graph-svg-wrap">
+                        <svg viewBox="0 0 860 270" width="100%" role="img" aria-label="Code-to-Cloud interaction graph">
+                            <rect x="20" y="96" width="175" height="68" rx="10" fill="#ffffff" stroke="#d4d4cc" stroke-width="1.4"/>
+                            <text x="36" y="120" font-family="JetBrains Mono,monospace" font-size="10" fill="#767a72">1. SOURCE CODE</text>
+                            <text x="36" y="142" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">App &amp; SDK Calls</text>
+
+                            <rect x="235" y="96" width="175" height="68" rx="10" fill="#eaf5ee" stroke="#166534" stroke-width="1.4"/>
+                            <text x="251" y="120" font-family="JetBrains Mono,monospace" font-size="10" fill="#166534">2. COMPUTE</text>
+                            <text x="251" y="142" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">Lambda / Services</text>
+
+                            <rect x="450" y="96" width="175" height="68" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="1.4"/>
+                            <text x="466" y="120" font-family="JetBrains Mono,monospace" font-size="10" fill="#334155">3. ORCHESTRATION</text>
+                            <text x="466" y="142" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">Step Functions / SQS</text>
+
+                            <rect x="665" y="42" width="175" height="68" rx="10" fill="#fef7e6" stroke="#854d0e" stroke-width="1.4"/>
+                            <text x="681" y="66" font-family="JetBrains Mono,monospace" font-size="10" fill="#854d0e">4. DATA &amp; STORAGE</text>
+                            <text x="681" y="88" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">S3 · Glue · DynamoDB</text>
+
+                            <rect x="665" y="150" width="175" height="68" rx="10" fill="#ffffff" stroke="#191b19" stroke-width="1.4"/>
+                            <text x="681" y="174" font-family="JetBrains Mono,monospace" font-size="10" fill="#4a4d48">5. SECURITY GATE</text>
+                            <text x="681" y="196" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">IAM &amp; 3-Way Drift</text>
+
+                            <path d="M195 130 C215 130, 215 130, 235 130" fill="none" stroke="#4a4d48" stroke-width="1.5"/>
+                            <path d="M410 130 C430 130, 430 130, 450 130" fill="none" stroke="#166534" stroke-width="1.6"/>
+                            <path d="M625 120 C645 110, 645 85, 665 76" fill="none" stroke="#854d0e" stroke-width="1.5"/>
+                            <path d="M625 140 C645 150, 645 175, 665 184" fill="none" stroke="#191b19" stroke-width="1.5"/>
+                            <text x="430" y="250" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" fill="#4a4d48">Click "Load Cloud Snapshot JSON" above to render your repository's live deterministic cloud graph.</text>
+                        </svg>
+                    </div>
+                    <div id="cloud-node-inspector" style="display:none;padding:10px 16px;border-top:1px solid var(--border,#e2e2da);background:#fafaf7;font-size:12px;color:var(--text);"></div>
+                    <div class="cloud-graph-footer">
+                        <div class="cloud-stage-cell"><strong>1. Source &amp; SDK</strong>Maps Go/Python/TS handlers &amp; AWS SDK calls</div>
+                        <div class="cloud-stage-cell"><strong>2. Compute &amp; IaC</strong>Links Terraform, SAM &amp; Serverless functions</div>
+                        <div class="cloud-stage-cell"><strong>3. Policy &amp; IAM</strong>Detects missing perms, wildcards &amp; broken handlers</div>
+                        <div class="cloud-stage-cell"><strong>4. Defensive Brief</strong>Plain-English fixes &amp; attacker-impact analysis</div>
+                    </div>
+                </div>
+
+                <!-- COLLAPSIBLE PLAIN-LANGUAGE BRIEF REPORT -->
+                <details class="cloud-brief-acc" open>
+                    <summary><span>1. Plain-Language System Brief — How Everything Interacts</span><span style="font-size:11.5px;color:var(--muted);">Collapse / Expand</span></summary>
+                    <div class="cloud-brief-body" id="cloud-brief-interactions">
+                        No cloud snapshot loaded yet. Run <code>~/garuda-teams/bin/garuda-cloud scan --json /tmp/aws-netflix-streaming-pipeline &gt; /tmp/netflix_cloud.json</code> and click <strong>Load Cloud Snapshot JSON</strong> to generate the deterministic interaction brief.
+                    </div>
+                </details>
+
+                <details class="cloud-brief-acc" open>
+                    <summary><span>2. Verified Bugs, Broken Links &amp; Exact Fixes</span><span id="cloud-bugs-count" style="font-size:11.5px;color:var(--muted);">0 findings</span></summary>
+                    <div class="cloud-brief-body" id="cloud-brief-findings">
+                        Findings will appear here grouped by severity (CRITICAL → HIGH → MEDIUM) with exact file/resource paths and remediation steps.
+                    </div>
+                </details>
+
+                <details class="cloud-brief-acc">
+                    <summary><span>3. Attacker Impact &amp; Defensive Exploitability Analysis (Deterministic)</span><span style="font-size:11.5px;color:var(--muted);">Defensive Risk Mapping</span></summary>
+                    <div class="cloud-brief-body" id="cloud-brief-exploitability">
+                        Maps each verified architectural or IAM finding to its defensive threat class (e.g., Lateral Privilege Escalation via wildcard IAM, Runtime Denial of Service via missing handler, Silent Data Loss via unpermitted SDK calls, or Poison-Message Exhaustion via missing DLQ) without generating weaponized payloads.
+                    </div>
+                </details>
+            </section>
+
+            <section id="view-cloud" class="surface plan-surface" style="display:none;" data-paid-feature="cloud">
+                <div class="plan-hero plan-hero-compact" style="padding-bottom:20px;margin-bottom:18px;">
+                    <div class="plan-hero-text">
+                        <p class="plan-eyebrow">Garuda Cloud Intelligence · Paid Tier (Teams &amp; Harness)</p>
+                        <h1 class="plan-title">Cloud Intelligence</h1>
+                        <p class="plan-lede">Deterministic Code-to-Cloud interaction graph, plain-language system brief, Code-to-IAM permission checks, 3-way drift, and defensive attacker-impact analysis—100% locally verified with zero LLM guesswork.</p>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                            <input type="file" id="cloud-snapshot-file" accept=".json" style="display:none;" onchange="handleCloudSnapshotFile(event)">
+                            <button type="button" class="btn-primary" onclick="document.getElementById('cloud-snapshot-file').click()">Load Cloud Snapshot JSON</button>
+                            <button type="button" class="btn-secondary" onclick="downloadCloudBriefHTML()">Download Brief Report</button>
+                            <button type="button" class="btn-secondary" onclick="downloadGranularReport('cloud_impact')">Download JSON</button>
+                        </div>
+                        <span style="font-size:11.5px;color:var(--muted);">Generate via: <code>~/garuda-teams/bin/garuda-cloud scan --json &lt;repo&gt; &gt; cloud.json</code></span>
+                    </div>
+                </div>
+
+                <div class="cloud-kpi-grid" id="cloud-kpis">
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-res">0</div><div class="lbl">Canonical Cloud Resources</div></div>
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-rel">0</div><div class="lbl">Verified &amp; Inferred Edges</div></div>
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-find">0</div><div class="lbl">Bugs &amp; IAM Findings</div></div>
+                    <div class="cloud-kpi"><div class="val" id="cloud-kpi-verdict">READY</div><div class="lbl">Deterministic Gate Status</div></div>
+                </div>
+
+                <!-- CLEAN APPLE/LINEAR CODE-TO-CLOUD INTERACTION GRAPH -->
+                <div class="cloud-graph-frame">
+                    <div class="cloud-graph-topbar">
+                        <div class="cloud-graph-dots"><i></i><i></i><i></i><span id="cloud-graph-title" style="margin-left:6px;">Code-to-Cloud Topology · Awaiting Snapshot</span></div>
+                        <div style="display:flex;gap:8px;align-items:center;font-size:11.5px;">
+                            <span id="cloud-graph-status-pill" style="padding:2px 9px;border-radius:999px;background:#eaf5ee;color:#166534;border:1px solid #b8dec6;font-family:var(--font-mono,monospace);font-size:11px;">● DETERMINISTIC · 0 LLM TOKENS</span>
+                        </div>
+                    </div>
+                    <div class="cloud-graph-canvas" id="cloud-graph-svg-wrap">
+                        <svg viewBox="0 0 860 270" width="100%" role="img" aria-label="Code-to-Cloud interaction graph">
+                            <rect x="20" y="96" width="175" height="68" rx="10" fill="#ffffff" stroke="#d4d4cc" stroke-width="1.4"/>
+                            <text x="36" y="120" font-family="JetBrains Mono,monospace" font-size="10" fill="#767a72">1. SOURCE CODE</text>
+                            <text x="36" y="142" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">App &amp; SDK Calls</text>
+
+                            <rect x="235" y="96" width="175" height="68" rx="10" fill="#eaf5ee" stroke="#166534" stroke-width="1.4"/>
+                            <text x="251" y="120" font-family="JetBrains Mono,monospace" font-size="10" fill="#166534">2. COMPUTE</text>
+                            <text x="251" y="142" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">Lambda / Services</text>
+
+                            <rect x="450" y="96" width="175" height="68" rx="10" fill="#f1f5f9" stroke="#334155" stroke-width="1.4"/>
+                            <text x="466" y="120" font-family="JetBrains Mono,monospace" font-size="10" fill="#334155">3. ORCHESTRATION</text>
+                            <text x="466" y="142" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">Step Functions / SQS</text>
+
+                            <rect x="665" y="42" width="175" height="68" rx="10" fill="#fef7e6" stroke="#854d0e" stroke-width="1.4"/>
+                            <text x="681" y="66" font-family="JetBrains Mono,monospace" font-size="10" fill="#854d0e">4. DATA &amp; STORAGE</text>
+                            <text x="681" y="88" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">S3 · Glue · DynamoDB</text>
+
+                            <rect x="665" y="150" width="175" height="68" rx="10" fill="#ffffff" stroke="#191b19" stroke-width="1.4"/>
+                            <text x="681" y="174" font-family="JetBrains Mono,monospace" font-size="10" fill="#4a4d48">5. SECURITY GATE</text>
+                            <text x="681" y="196" font-family="Inter,sans-serif" font-size="13" font-weight="600" fill="#191b19">IAM &amp; 3-Way Drift</text>
+
+                            <path d="M195 130 C215 130, 215 130, 235 130" fill="none" stroke="#4a4d48" stroke-width="1.5"/>
+                            <path d="M410 130 C430 130, 430 130, 450 130" fill="none" stroke="#166534" stroke-width="1.6"/>
+                            <path d="M625 120 C645 110, 645 85, 665 76" fill="none" stroke="#854d0e" stroke-width="1.5"/>
+                            <path d="M625 140 C645 150, 645 175, 665 184" fill="none" stroke="#191b19" stroke-width="1.5"/>
+                            <text x="430" y="250" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" fill="#4a4d48">Click "Load Cloud Snapshot JSON" above to render your repository's live deterministic cloud graph.</text>
+                        </svg>
+                    </div>
+                    <div id="cloud-node-inspector" style="display:none;padding:10px 16px;border-top:1px solid var(--border,#e2e2da);background:#fafaf7;font-size:12px;color:var(--text);"></div>
+                    <div class="cloud-graph-footer">
+                        <div class="cloud-stage-cell"><strong>1. Source &amp; SDK</strong>Maps Go/Python/TS handlers &amp; AWS SDK calls</div>
+                        <div class="cloud-stage-cell"><strong>2. Compute &amp; IaC</strong>Links Terraform, SAM &amp; Serverless functions</div>
+                        <div class="cloud-stage-cell"><strong>3. Policy &amp; IAM</strong>Detects missing perms, wildcards &amp; broken handlers</div>
+                        <div class="cloud-stage-cell"><strong>4. Defensive Brief</strong>Plain-English fixes &amp; attacker-impact analysis</div>
+                    </div>
+                </div>
+
+                <!-- COLLAPSIBLE PLAIN-LANGUAGE BRIEF REPORT -->
+                <details class="cloud-brief-acc" open>
+                    <summary><span>1. Plain-Language System Brief — How Everything Interacts</span><span style="font-size:11.5px;color:var(--muted);">Collapse / Expand</span></summary>
+                    <div class="cloud-brief-body" id="cloud-brief-interactions">
+                        No cloud snapshot loaded yet. Run <code>~/garuda-teams/bin/garuda-cloud scan --json /tmp/aws-netflix-streaming-pipeline &gt; /tmp/netflix_cloud.json</code> and click <strong>Load Cloud Snapshot JSON</strong> to generate the deterministic interaction brief.
+                    </div>
+                </details>
+
+                <details class="cloud-brief-acc" open>
+                    <summary><span>2. Verified Bugs, Broken Links &amp; Exact Fixes</span><span id="cloud-bugs-count" style="font-size:11.5px;color:var(--muted);">0 findings</span></summary>
+                    <div class="cloud-brief-body" id="cloud-brief-findings">
+                        Findings will appear here grouped by severity (CRITICAL → HIGH → MEDIUM) with exact file/resource paths and remediation steps.
+                    </div>
+                </details>
+
+                <details class="cloud-brief-acc">
+                    <summary><span>3. Attacker Impact &amp; Defensive Exploitability Analysis (Deterministic)</span><span style="font-size:11.5px;color:var(--muted);">Defensive Risk Mapping</span></summary>
+                    <div class="cloud-brief-body" id="cloud-brief-exploitability">
+                        Maps each verified architectural or IAM finding to its defensive threat class (e.g., Lateral Privilege Escalation via wildcard IAM, Runtime Denial of Service via missing handler, Silent Data Loss via unpermitted SDK calls, or Poison-Message Exhaustion via missing DLQ) without generating weaponized payloads.
+                    </div>
+                </details>
+            </section>
+
+<section id="view-plans" class="surface plan-surface" style="display:none;">
                 <div class="plan-hero plan-hero-compact">
                     <div class="plan-hero-text">
                         <h1 class="plan-title">Compare plans</h1>
@@ -2003,41 +2191,6 @@ garuda-mcp keys create --workspace <span id="teams-mcp-ws-2">default</span></pre
 </div>
 
 
-
-<!-- GARUDA CLOUD INTELLIGENCE PANEL (PAID TIER ONLY) -->
-<section id="view-cloud" class="view-section" style="display:none;" data-paid-feature="cloud">
-  <div class="card" style="padding:20px 22px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-      <div>
-        <div class="wb-pane-kicker">GARUDA CLOUD INTELLIGENCE · PAID TIER (TEAMS &amp; HARNESS)</div>
-        <h2 style="margin:4px 0 4px;font-size:20px;">Code-to-Cloud Change Impact, IAM &amp; 3-Way Drift</h2>
-        <p style="margin:0;font-size:12.5px;color:var(--text-2);">Connects local AST &amp; contracts to deployed AWS/IaC topology without moving your code graph. Strictly paid tier (Ed25519 licensed).</p>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button type="button" class="btn-secondary" onclick="runCloudIaCScanFromDashboard()">Scan Local IaC</button>
-        <button type="button" class="btn-primary" onclick="exportPanelReport('cloud')">Download Cloud Report</button>
-      </div>
-    </div>
-
-    <div class="cloud-kpi-grid" id="cloud-kpis">
-      <div class="cloud-kpi"><div class="val" id="cloud-kpi-res">—</div><div class="lbl">Canonical Cloud Resources</div></div>
-      <div class="cloud-kpi"><div class="val" id="cloud-kpi-rel">—</div><div class="lbl">Verified &amp; Inferred Edges</div></div>
-      <div class="cloud-kpi"><div class="val" id="cloud-kpi-find">—</div><div class="lbl">Code-to-IAM &amp; Policy Findings</div></div>
-      <div class="cloud-kpi"><div class="val" id="cloud-kpi-cov">Mode A</div><div class="lbl">Discovery Coverage</div></div>
-    </div>
-
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px;">
-      <div style="border:1px solid var(--border,#d8d8d0);border-radius:10px;padding:14px;">
-        <h3 style="margin:0 0 8px;font-size:13.5px;">Code-to-IAM &amp; Serverless Policy Findings</h3>
-        <div id="cloud-findings-list" style="font-size:12px;color:var(--text-2);">Run a scan via Garuda Teams (<code>POST /api/v1/cloud/scan-iac</code>) or <code>bin/garuda-cloud scan</code> to inspect missing IAM permissions, wildcard resources, and broken handlers.</div>
-      </div>
-      <div style="border:1px solid var(--border,#d8d8d0);border-radius:10px;padding:14px;">
-        <h3 style="margin:0 0 8px;font-size:13.5px;">3-Way Drift &amp; Multi-Hop Impact</h3>
-        <div id="cloud-drift-list" style="font-size:12px;color:var(--text-2);">Compares Intended IaC, Observed AWS state, and Approved Merkle receipts while ignoring provider-managed defaults.</div>
-      </div>
-    </div>
-  </div>
-</section>
 
 <!-- REPORTS & GRANULAR EXPORTS MODAL -->
 <div id="export-center-modal" class="modal-backdrop" onclick="if(event.target===this) closeExportCenterModal()">
