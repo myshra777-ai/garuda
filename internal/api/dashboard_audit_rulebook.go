@@ -842,15 +842,29 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 			repoSlug = "ingested-repo"
 		}
 
-		cloneDest := filepath.Join(reposBaseDir, repoSlug)
+		absBase, bErr := filepath.Abs(reposBaseDir)
+		cleanSlug := filepath.Base(filepath.Clean(repoSlug))
+		if bErr != nil || cleanSlug == "." || cleanSlug == ".." || cleanSlug == string(filepath.Separator) || strings.Contains(cleanSlug, "..") {
+			writeJSONError(w, http.StatusBadRequest, "invalid repository slug", nil)
+			return
+		}
+		cloneDest := filepath.Clean(filepath.Join(absBase, cleanSlug))
+		if !strings.HasPrefix(cloneDest, absBase+string(filepath.Separator)) {
+			writeJSONError(w, http.StatusBadRequest, "invalid repository destination path", nil)
+			return
+		}
 		if _, err := os.Stat(filepath.Join(cloneDest, ".git")); err == nil {
 			if _, shErr := os.Stat(filepath.Join(cloneDest, ".git", "shallow")); shErr == nil {
-				unsh := exec.CommandContext(ctx, "git", "-C", cloneDest, "fetch", "--unshallow", "--filter=blob:none")
+				unsh := exec.CommandContext(ctx, "git", "fetch", "--unshallow", "--filter=blob:none")
+				unsh.Dir = cloneDest
 				if unsh.Run() != nil {
-					_ = exec.CommandContext(ctx, "git", "-C", cloneDest, "fetch", "--unshallow").Run()
+					fb := exec.CommandContext(ctx, "git", "fetch", "--unshallow")
+					fb.Dir = cloneDest
+					_ = fb.Run()
 				}
 			}
-			pullCmd := exec.CommandContext(ctx, "git", "-C", cloneDest, "pull", "--ff-only")
+			pullCmd := exec.CommandContext(ctx, "git", "pull", "--ff-only")
+			pullCmd.Dir = cloneDest
 			_ = pullCmd.Run()
 			targetPath = cloneDest
 		} else {
