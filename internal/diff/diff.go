@@ -378,6 +378,22 @@ func ResolveTouchedEntities(
 		return res.TouchedEntities[i].LineStart < res.TouchedEntities[j].LineStart
 	})
 
+	// Include package directories for touched source files that declare no
+	// functions/types (e.g. import-only files), so package-level IMPORTS
+	// violations in that directory are always classified as Net-New.
+	for _, tf := range res.TouchedFiles {
+		switch strings.ToLower(filepath.Ext(tf)) {
+		case ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".java":
+			dir := filepath.ToSlash(filepath.Dir(strings.TrimPrefix(tf, "./")))
+			if dir != "" && dir != "." {
+				pkgSet[dir] = true
+				if base := filepath.Base(dir); base != "" && base != "." {
+					pkgSet[base] = true
+				}
+			}
+		}
+	}
+
 	for pkg := range pkgSet {
 		res.TouchedPackages = append(res.TouchedPackages, pkg)
 	}
