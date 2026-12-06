@@ -255,6 +255,21 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		modulePaths = append(modulePaths, p)
 	}
 	sort.Strings(modulePaths)
+
+	// Build an O(1) dotted-suffix index once so resolving external/third-party
+	// imports never scans all workspace modules (eliminates O(Calls * Imports * Modules)).
+	suffixIndex := buildPythonModuleSuffixIndex(moduleIDs)
+	importResolveCache := make(map[string]string, len(parsedModules)*4)
+	resolveModCached := func(curMod, rawImp string) string {
+		key := curMod + "\x00" + rawImp
+		if v, ok := importResolveCache[key]; ok {
+			return v
+		}
+		v := resolvePythonModuleNameIndexed(curMod, rawImp, moduleIDs, suffixIndex)
+		importResolveCache[key] = v
+		return v
+	}
+
 	for round := 0; round < 8; round++ {
 		changed := false
 		// A sorted snapshot of the names, to find a class's methods by
@@ -268,7 +283,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		for _, p := range modulePaths {
 			m := parsedModules[p]
 			for _, imp := range m.Imports {
-				targetMod := resolvePythonModuleName(m.Module, imp.Module, moduleIDs)
+				targetMod := resolveModCached(m.Module, imp.Module)
 				aliases := make([]string, 0, len(imp.NameAliases))
 				for a := range imp.NameAliases {
 					aliases = append(aliases, a)
@@ -313,7 +328,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		importedSymbols := make(map[string]string)
 
 		for _, imp := range m.Imports {
-			targetModule := resolvePythonModuleName(moduleName, imp.Module, moduleIDs)
+			targetModule := resolveModCached(moduleName, imp.Module)
 			if targetID, ok := moduleIDs[targetModule]; ok {
 				result.Relationships = append(result.Relationships, RelationRecord{
 					FromID:           moduleID,
@@ -497,6 +512,16 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 			return ""
 		}
 
+		internalImportedMods := make([]string, 0, len(m.Imports))
+		seenImpMod := make(map[string]bool, len(m.Imports))
+		for _, imp := range m.Imports {
+			tm := resolveModCached(moduleName, imp.Module)
+			if _, isInternal := moduleIDs[tm]; isInternal && !seenImpMod[tm] {
+				seenImpMod[tm] = true
+				internalImportedMods = append(internalImportedMods, tm)
+			}
+		}
+
 		resolvePyTarget := func(callerClass string, localTypes map[string]string, rawCallee string) (string, float64, string) {
 			// 0. Chained call: `self.get_repo().fetch_order` or `get_repo().fetch_order`
 			if strings.Contains(rawCallee, "().") {
@@ -592,9 +617,8 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 				return tid, 0.95, "AST_EXACT"
 			}
 
-			// 6. Fallback scan across imported modules
-			for _, imp := range m.Imports {
-				targetMod := resolvePythonModuleName(moduleName, imp.Module, moduleIDs)
+			// 6. Fallback scan across pre-resolved, deduplicated internal imported modules
+			for _, targetMod := range internalImportedMods {
 				if tid, ok := qualifiedIDs[targetMod+"."+rawCallee]; ok {
 					return tid, 0.90, "PYTHON_IMPORT"
 				}
@@ -855,4 +879,68 @@ func computeFingerprint(r *Result) string {
 	}
 	h := sha256.Sum256([]byte(b.String()))
 	return fmt.Sprintf("%x", h[:16])
+}
+
+func buildPythonModuleSuffixIndex(moduleIDs map[string]string) map[string][]string {
+	idx := make(map[string][]string, len(moduleIDs)*2)
+	for mod := range moduleIDs {
+		for i := 0; i < len(mod); i++ {
+			if mod[i] == '.' && i+1 < len(mod) {
+				suf := mod[i+1:]
+				idx[suf] = append(idx[suf], mod)
+			}
+		}
+	}
+	for suf := range idx {
+		sort.Strings(idx[suf])
+	}
+	return idx
+}
+
+func resolvePythonModuleNameIndexed(currentModule, rawImport string, moduleIDs map[string]string, suffixIndex map[string][]string) string {
+	if strings.HasPrefix(rawImport, ".") {
+		level := 0
+		for level < len(rawImport) && rawImport[level] == '.' {
+			level++
+		}
+		rest := rawImport[level:]
+		parts := strings.Split(currentModule, ".")
+		if len(parts) > 0 {
+			parts = parts[:len(parts)-1]
+		}
+		for i := 1; i < level && len(parts) > 0; i++ {
+			parts = parts[:len(parts)-1]
+		}
+		if rest != "" {
+			parts = append(parts, rest)
+		}
+		candidate := strings.Join(parts, ".")
+		if _, ok := moduleIDs[candidate]; ok {
+			return candidate
+		}
+	}
+	if _, ok := moduleIDs[rawImport]; ok {
+		return rawImport
+	}
+	if _, ok := moduleIDs["src."+rawImport]; ok {
+		return "src." + rawImport
+	}
+	candidates := suffixIndex[rawImport]
+	if len(candidates) == 0 {
+		return rawImport
+	}
+	best := ""
+	bestShared, bestParts := -1, 0
+	for _, mod := range candidates {
+		shared := sharedPrefixParts(currentModule, mod)
+		parts := strings.Count(mod, ".")
+		if best == "" || shared > bestShared ||
+			(shared == bestShared && (parts < bestParts || (parts == bestParts && mod < best))) {
+			best, bestShared, bestParts = mod, shared, parts
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return rawImport
 }
