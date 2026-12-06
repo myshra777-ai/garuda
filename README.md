@@ -5,9 +5,9 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Understand every system. Govern every change. Orchestrate every agent.</strong><br>
-  <em>The control plane for AI-driven software change.</em><br>
-  Deterministic AST graphs, contract (<code>P5</code>) and live OTel (<code>P7</code>) verification, and Merkle-sealed receipts—running inside your own CI so source code never leaves your network.
+  <strong>Deterministic Software Governance</strong><br>
+  <em>Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.</em><br>
+  <strong>Understand</strong> the full graph &middot; <strong>Anticipate</strong> what changes affect &middot; <strong>Build</strong> with deterministic, zero-token verification and RFC 6962 Merkle receipts.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ## What Garuda does for you
 
-- **Maps the whole codebase in minutes.** Every function, type and class, and every call and type use between them, across packages and services. 12.8 million lines in 11.5 minutes on an 8 GB laptop.
+- **Maps the whole codebase in minutes.** Every function, type and class, and every call and type use between them, across packages and services. 13.4 million lines across 12 production codebases in 9 min 53 s (36/36 byte-identical repeats, 12/12 identical across machines, 0 LLM tokens).
 - **Shows what a change breaks.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists every place the code breaks them, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, in about 2,500 tokens instead of hundreds of thousands.
@@ -49,7 +49,7 @@
 
 ## The Garuda Platform: Engine · Teams · Harness
 
-Garuda is a **Software Change Control & Agent Orchestration** platform built around one open-source engine and two commercial control-plane layers. We keep what is available today distinct from what is in early access or development:
+Garuda is a **Deterministic Software Governance** platform spanning all three domains of software engineering—code-heavy repositories, cloud-heavy architectures, and agentic execution—built around one open-source engine and two commercial control-plane layers. We keep what is available today distinct from what is in early access or development:
 
 | Product | Status | Responsibility | Where it runs |
 | :--- | :--- | :--- | :--- |
