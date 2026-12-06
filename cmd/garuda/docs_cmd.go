@@ -201,7 +201,7 @@ func collectFiles(targetPath string) ([]string, error) {
 			}
 			if f.IsDir() {
 				base := filepath.Base(path)
-				if strings.HasPrefix(base, ".") || base == "node_modules" || base == "vendor" {
+				if path != targetPath && (strings.HasPrefix(base, ".") || base == "node_modules" || base == "vendor") {
 					return filepath.SkipDir
 				}
 				return nil
@@ -469,7 +469,13 @@ func getDocsDBURL() string {
 	return url
 }
 
+// docsWorkspaceFlag is the --workspace flag shared by the docs subcommands.
+var docsWorkspaceFlag string
+
 func getDocsWorkspace() string {
+	if docsWorkspaceFlag != "" {
+		return docsWorkspaceFlag
+	}
 	return getWorkspaceName()
 }
 
@@ -508,6 +514,7 @@ var docsGraphCmd = &cobra.Command{
 }
 
 func init() {
+	docsCmd.PersistentFlags().StringVarP(&docsWorkspaceFlag, "workspace", "w", "", "workspace name (default: GARUDA_WORKSPACE)")
 	docsCmd.AddCommand(docsIngestCmd)
 	docsCmd.AddCommand(docsGraphCmd)
 	docsCmd.AddCommand(docsSyncCmd)
