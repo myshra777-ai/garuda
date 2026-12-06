@@ -53,29 +53,32 @@ var (
 // software state, blast radius, runtime/intent evidence, build-context receipt,
 // and policy evaluation.
 type ChangeControlDecision struct {
-	Workspace              string                           `json:"workspace"`
-	TargetSymbol           string                           `json:"target_symbol"`
-	DiffMode               string                           `json:"diff_mode,omitempty"`
-	TouchedFiles           []string                         `json:"touched_files,omitempty"`
-	TouchedSymbols         []string                         `json:"touched_symbols,omitempty"`
-	TouchedPackages        []string                         `json:"touched_packages,omitempty"`
-	AffectedEntities       int                              `json:"affected_entities"`
-	BySeverity             map[string]int                   `json:"by_severity"`
-	EvidenceState          map[string]int64                 `json:"evidence_state"`
-	ADRContradictions      int                              `json:"adr_contradictions"`
-	PoliciesEvaluated      int                              `json:"policies_evaluated"`
-	NetNewViolations       int                              `json:"net_new_violations"`
-	BaselineViolations     int                              `json:"baseline_violations"`
-	Violations             []string                         `json:"violations,omitempty"`
-	SelfRepairInstructions []string                         `json:"self_repair_instructions,omitempty"`
-	BlockedBy              *string                          `json:"blocked_by,omitempty"`
-	BlockedByPolicy        string                           `json:"blocked_by_policy,omitempty"`
-	GovernanceOutcome      string                           `json:"governance_outcome"`
-	MerkleBlockHeight      *int64                           `json:"merkle_block_height,omitempty"`
-	BuildContext           *analyzer.BuildContext           `json:"build_context,omitempty"`
-	EnvironmentDrift       *analyzer.EnvironmentDriftReport `json:"environment_drift,omitempty"`
-	MatrixResults          []talon.MatrixTargetVerdict      `json:"matrix_results,omitempty"`
-	ReproduceCommand       string                           `json:"reproduce_command,omitempty"`
+	Workspace         string           `json:"workspace"`
+	TargetSymbol      string           `json:"target_symbol"`
+	DiffMode          string           `json:"diff_mode,omitempty"`
+	TouchedFiles      []string         `json:"touched_files,omitempty"`
+	TouchedSymbols    []string         `json:"touched_symbols,omitempty"`
+	TouchedPackages   []string         `json:"touched_packages,omitempty"`
+	AffectedEntities  int              `json:"affected_entities"`
+	BySeverity        map[string]int   `json:"by_severity"`
+	EvidenceState     map[string]int64 `json:"evidence_state"`
+	ADRContradictions int              `json:"adr_contradictions"`
+	// ProtectedPathViolations are changed files the repository's own rules
+	// say no change may touch (diff, staged or --files mode only).
+	ProtectedPathViolations []knowledge.PathViolation        `json:"protected_path_violations,omitempty"`
+	PoliciesEvaluated       int                              `json:"policies_evaluated"`
+	NetNewViolations        int                              `json:"net_new_violations"`
+	BaselineViolations      int                              `json:"baseline_violations"`
+	Violations              []string                         `json:"violations,omitempty"`
+	SelfRepairInstructions  []string                         `json:"self_repair_instructions,omitempty"`
+	BlockedBy               *string                          `json:"blocked_by,omitempty"`
+	BlockedByPolicy         string                           `json:"blocked_by_policy,omitempty"`
+	GovernanceOutcome       string                           `json:"governance_outcome"`
+	MerkleBlockHeight       *int64                           `json:"merkle_block_height,omitempty"`
+	BuildContext            *analyzer.BuildContext           `json:"build_context,omitempty"`
+	EnvironmentDrift        *analyzer.EnvironmentDriftReport `json:"environment_drift,omitempty"`
+	MatrixResults           []talon.MatrixTargetVerdict      `json:"matrix_results,omitempty"`
+	ReproduceCommand        string                           `json:"reproduce_command,omitempty"`
 	// EvidenceCoverage is set in diff mode (--staged, --diff, --files). It says
 	// how much of the change was analyzed, so an ALLOW on a partly analyzed
 	// change is not read as "safe".
@@ -329,6 +332,25 @@ var checkCmd = &cobra.Command{
 			}
 		}
 
+		// Protected paths ("Never edit `sdk/python/` directly"), checked
+		// against the changed files themselves.
+		var pathViolations []knowledge.PathViolation
+		var pathRepairs []string
+		advisoryPaths := 0
+		if covIn != nil && covIn.DiffError == nil && len(covIn.ChangedFiles) > 0 {
+			pathViolations, _ = knowledge.ProtectedPathViolations(ctx, st.Pool(), tenantID, wsID, covIn.ChangedFiles)
+			for _, v := range pathViolations {
+				adrViolations = append(adrViolations, v.Message())
+				if v.Advisory {
+					advisoryPaths++
+					pathRepairs = append(pathRepairs, fmt.Sprintf("Review the change to %s: the skill in %s says not to touch `%s`.", v.File, v.DocumentPath, v.Pattern))
+					continue
+				}
+				adrContradictions++
+				pathRepairs = append(pathRepairs, fmt.Sprintf("Revert the change to %s: %s (line %d) says no change may modify `%s`. Change the source it is generated from instead.", v.File, v.DocumentPath, v.DocumentLine, v.Pattern))
+			}
+		}
+
 		// 3. Build DiffScopeFilter if diff mode or net-new-only is requested
 		var scopeFilter *policy.DiffScopeFilter
 		if checkNetNewOnlyFlag || isDiffMode {
@@ -396,7 +418,7 @@ var checkCmd = &cobra.Command{
 		outcome := string(runRes.FinalDecision)
 		if adrContradictions > 0 {
 			outcome = string(policy.DecisionBlock)
-		} else if outcome == "ALLOW" && (evState["CONTRADICTED"] > 0 || sevMap["CRITICAL"] > 5) {
+		} else if outcome == "ALLOW" && (evState["CONTRADICTED"] > 0 || sevMap["CRITICAL"] > 5 || advisoryPaths > 0) {
 			outcome = "REVIEW"
 		}
 
@@ -404,9 +426,10 @@ var checkCmd = &cobra.Command{
 		var violations []string
 		var repairs []string
 		violations = append(violations, adrViolations...)
-		for _, v := range adrViolations {
+		for _, v := range adrViolations[:len(adrViolations)-len(pathViolations)] {
 			repairs = append(repairs, "Refactor code to satisfy ADR rule: "+v)
 		}
+		repairs = append(repairs, pathRepairs...)
 
 		for _, ev := range runRes.Evaluations {
 			if ev.MerkleBlockHeight != nil {
@@ -432,25 +455,26 @@ var checkCmd = &cobra.Command{
 		}
 
 		decision := ChangeControlDecision{
-			Workspace:              wsName,
-			TargetSymbol:           targetDisplay,
-			AffectedEntities:       affectedCount,
-			BySeverity:             sevMap,
-			EvidenceState:          evState,
-			ADRContradictions:      adrContradictions,
-			PoliciesEvaluated:      len(runRes.Evaluations),
-			NetNewViolations:       runRes.NetNewViolationsCount + adrContradictions,
-			BaselineViolations:     runRes.BaselineViolationsCount,
-			Violations:             violations,
-			SelfRepairInstructions: repairs,
-			BlockedBy:              blockedByStr,
-			BlockedByPolicy:        runRes.BlockedByPolicyID,
-			GovernanceOutcome:      outcome,
-			MerkleBlockHeight:      latestBlock,
-			BuildContext:           runRes.BuildContext,
-			EnvironmentDrift:       runRes.EnvironmentDrift,
-			MatrixResults:          matrixResults,
-			DurationMs:             time.Since(start).Milliseconds(),
+			Workspace:               wsName,
+			TargetSymbol:            targetDisplay,
+			AffectedEntities:        affectedCount,
+			BySeverity:              sevMap,
+			EvidenceState:           evState,
+			ADRContradictions:       adrContradictions,
+			ProtectedPathViolations: pathViolations,
+			PoliciesEvaluated:       len(runRes.Evaluations),
+			NetNewViolations:        runRes.NetNewViolationsCount + adrContradictions,
+			BaselineViolations:      runRes.BaselineViolationsCount,
+			Violations:              violations,
+			SelfRepairInstructions:  repairs,
+			BlockedBy:               blockedByStr,
+			BlockedByPolicy:         runRes.BlockedByPolicyID,
+			GovernanceOutcome:       outcome,
+			MerkleBlockHeight:       latestBlock,
+			BuildContext:            runRes.BuildContext,
+			EnvironmentDrift:        runRes.EnvironmentDrift,
+			MatrixResults:           matrixResults,
+			DurationMs:              time.Since(start).Milliseconds(),
 		}
 		if runRes.BuildContext != nil {
 			decision.ReproduceCommand = runRes.BuildContext.ReproduceCommand

@@ -32,7 +32,7 @@ func TestGuardVerdictJSONContract(t *testing.T) {
 		"tenant_id", "workspace", "workspace_id", "outcome", "agent_should_proceed",
 		"save_to_ledger", "side_effects", "touched_files", "touched_symbols", "touched_packages",
 		"blast_radius_affected", "by_severity", "net_new_violations_count",
-		"baseline_violations_count", "adr_contradictions_count", "baseline_id", "violations",
+		"baseline_violations_count", "adr_contradictions_count", "protected_path_violations", "baseline_id", "violations",
 		"baseline_violations", "self_repair_instructions", "self_repair_prompt",
 		"merkle_block_height", "build_context", "environment_drift", "matrix_results",
 		"reproduce_command", "evidence_coverage", "policy_outcome", "coverage_gate", "duration_ms",

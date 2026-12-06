@@ -561,6 +561,23 @@ func BuildPreEditBriefingWithOpts(
 		return brief, nil
 	}
 
+	// A file the team's rules say no change may touch is refused before
+	// the edit, not only caught after it.
+	if pool != nil && strings.ContainsAny(target, "/.") {
+		if pv, pErr := knowledge.ProtectedPathViolations(ctx, pool, tenantID, workspaceID, []string{target}); pErr == nil {
+			for _, v := range pv {
+				brief.Violations = append(brief.Violations, v.Message())
+				if v.Advisory {
+					if brief.PolicyDecision == "ALLOW" {
+						brief.PolicyDecision = "REVIEW"
+					}
+					continue
+				}
+				brief.PolicyDecision = "BLOCK"
+			}
+		}
+	}
+
 	var matchedLang string
 	if pool != nil && workspaceID != uuid.Nil {
 		scopeSQL := store.ProductionEntityScopeSQL
@@ -705,21 +722,25 @@ type GuardOptions struct {
 
 // GuardVerdict is the structured outcome of `garuda talon guard` or `garuda.talon_verify_edit` (BUG-17 & B-13).
 type GuardVerdict struct {
-	TenantID                string                           `json:"tenant_id"`
-	Workspace               string                           `json:"workspace"`
-	WorkspaceID             string                           `json:"workspace_id"`
-	Outcome                 string                           `json:"outcome"`
-	AgentShouldProceed      bool                             `json:"agent_should_proceed"`
-	SaveToLedger            bool                             `json:"save_to_ledger"`
-	SideEffects             []string                         `json:"side_effects"`
-	TouchedFiles            []string                         `json:"touched_files"`
-	TouchedSymbols          []string                         `json:"touched_symbols"`
-	TouchedPackages         []string                         `json:"touched_packages"`
-	BlastRadiusAffected     int                              `json:"blast_radius_affected"`
-	BySeverity              map[string]int                   `json:"by_severity"`
-	NetNewViolationsCount   int                              `json:"net_new_violations_count"`
-	BaselineViolationsCount int                              `json:"baseline_violations_count"`
-	ADRContradictionsCount  int                              `json:"adr_contradictions_count"`
+	TenantID                string         `json:"tenant_id"`
+	Workspace               string         `json:"workspace"`
+	WorkspaceID             string         `json:"workspace_id"`
+	Outcome                 string         `json:"outcome"`
+	AgentShouldProceed      bool           `json:"agent_should_proceed"`
+	SaveToLedger            bool           `json:"save_to_ledger"`
+	SideEffects             []string       `json:"side_effects"`
+	TouchedFiles            []string       `json:"touched_files"`
+	TouchedSymbols          []string       `json:"touched_symbols"`
+	TouchedPackages         []string       `json:"touched_packages"`
+	BlastRadiusAffected     int            `json:"blast_radius_affected"`
+	BySeverity              map[string]int `json:"by_severity"`
+	NetNewViolationsCount   int            `json:"net_new_violations_count"`
+	BaselineViolationsCount int            `json:"baseline_violations_count"`
+	ADRContradictionsCount  int            `json:"adr_contradictions_count"`
+	// ProtectedPathViolations are changed files the team's own rules say
+	// no change may touch ("Never edit `sdk/python/` directly"). A rule
+	// from an instruction file or ADR blocks; one from a skill is advisory.
+	ProtectedPathViolations []knowledge.PathViolation        `json:"protected_path_violations,omitempty"`
 	BaselineID              string                           `json:"baseline_id"`
 	Violations              []string                         `json:"violations"`
 	BaselineViolations      []string                         `json:"baseline_violations"`
@@ -877,6 +898,29 @@ func RunGuard(
 		}
 	}
 
+	// Protected paths: checked against the changed files themselves, so
+	// they hold even where the code graph cannot see the change (generated
+	// SDKs, migrations, config).
+	var pathViolations []knowledge.PathViolation
+	advisoryPaths := 0
+	if pool != nil && deltaErr == nil && len(deltas) > 0 {
+		changed := make([]string, 0, len(deltas))
+		for _, d := range deltas {
+			changed = append(changed, d.FilePath)
+		}
+		pathViolations, _ = knowledge.ProtectedPathViolations(ctx, pool, tenantID, workspaceID, changed)
+		for _, v := range pathViolations {
+			violations = append(violations, v.Message())
+			if v.Advisory {
+				advisoryPaths++
+				repairs = append(repairs, fmt.Sprintf("Review the change to %s: the skill in %s says not to touch `%s`.", v.File, v.DocumentPath, v.Pattern))
+				continue
+			}
+			adrContradictions++
+			repairs = append(repairs, fmt.Sprintf("Revert the change to %s: %s (line %d) says no change may modify `%s`. Change the source it is generated from instead.", v.File, v.DocumentPath, v.DocumentLine, v.Pattern))
+		}
+	}
+
 	eng := policy.NewEngine(pool)
 	runRes, err := eng.Run(
 		ctx,
@@ -917,6 +961,8 @@ func RunGuard(
 	outcome := string(runRes.FinalDecision)
 	if adrContradictions > 0 {
 		outcome = string(policy.DecisionBlock)
+	} else if advisoryPaths > 0 && (outcome == string(policy.DecisionAllow) || outcome == string(policy.DecisionWarn) || outcome == "") {
+		outcome = string(policy.DecisionReview)
 	}
 
 	var matrixResults []MatrixTargetVerdict
@@ -950,6 +996,7 @@ func RunGuard(
 		NetNewViolationsCount:   runRes.NetNewViolationsCount + adrContradictions,
 		BaselineViolationsCount: len(baselineViolations),
 		ADRContradictionsCount:  adrContradictions,
+		ProtectedPathViolations: pathViolations,
 		BaselineID:              baselineID,
 		Violations:              violations,
 		BaselineViolations:      baselineViolations,

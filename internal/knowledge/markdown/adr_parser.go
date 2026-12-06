@@ -231,6 +231,15 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 	}
 
 	for _, sentence := range splitSentences(stripEmphasis(text)) {
+		// "Never edit `sdk/python/` directly": a path no change may touch.
+		if paths := protectedPaths(sentence); len(paths) > 0 {
+			for _, p := range paths {
+				add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, knowledge.PredicateModifies, p,
+					knowledge.ProvenanceExtracted, 0.90, sentence)
+			}
+			continue
+		}
+
 		// "Do not call `X`", "Never use `X` in non-test code": any code.
 		if pred, objs := subjectlessProhibition(sentence); len(objs) > 0 {
 			for _, obj := range objs {

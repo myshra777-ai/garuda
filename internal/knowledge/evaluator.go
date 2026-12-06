@@ -24,10 +24,14 @@ func NewEvaluator(pool *pgxpool.Pool) *Evaluator {
 }
 
 type HealthStats struct {
-	TotalClaims                  int `json:"total_claims"`
-	Supported                    int `json:"supported"`
-	Unverified                   int `json:"unverified"`
-	Contradicted                 int `json:"contradicted"`
+	TotalClaims  int `json:"total_claims"`
+	Supported    int `json:"supported"`
+	Unverified   int `json:"unverified"`
+	Contradicted int `json:"contradicted"`
+	// ChangeRules are rules about what a change may touch ("never edit
+	// sdk/"). They are checked on each diff, not against the code, and are
+	// not counted as unverified.
+	ChangeRules                  int `json:"change_rules"`
 	TotalEntities                int `json:"total_entities"`
 	ExportedEntities             int `json:"exported_entities"`
 	ASTRelationships             int `json:"ast_relationships"`
@@ -110,6 +114,12 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	stats := &HealthStats{TotalClaims: len(claims)}
 
 	for _, c := range claims {
+		if c.Predicate == PredicateModifies {
+			stats.ChangeRules++
+			e.updateClaim(ctx, c.ID, nil, StatusUnverified,
+				fmt.Sprintf("CHANGE_RULE: no change may modify '%s'; checked on every diff Garuda judges (garuda check --diff, --staged or --files, and talon_verify_edit)", c.Object))
+			continue
+		}
 		if c.Subject == SubjectAnyCode {
 			status, reason, offender := e.evaluateAnyCodeRule(ctx, tenantID, workspaceID, c)
 			switch status {
