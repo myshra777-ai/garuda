@@ -294,6 +294,7 @@ func handleAnalyze(path string) {
 	// ─────────────────────────────────────────────────────────────
 	isJSONRequested := jsonFlag || jsonOutputFlag
 	if outputFlag != "" || isJSONRequested {
+		analyzer.CanonicalOrder(result)
 		data, err := json.MarshalIndent(result, "", "  ")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "⚠️ Failed to marshal JSON snapshot: %v\n", err)

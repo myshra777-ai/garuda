@@ -44,6 +44,7 @@ func MergeResults(primary, secondary *Result) *Result {
 	s.TypeErrors += o.TypeErrors
 	s.AnalysisComplete = s.AnalysisComplete && o.AnalysisComplete
 
+	CanonicalOrder(primary)
 	if secondary.Fingerprint != "" {
 		sum := sha256.Sum256([]byte(primary.Fingerprint + "+" + secondary.Fingerprint))
 		primary.Fingerprint = hex.EncodeToString(sum[:])
