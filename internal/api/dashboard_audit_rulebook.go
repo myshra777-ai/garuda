@@ -926,7 +926,7 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		}
 		if workspaceID != uuid.Nil {
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM repositories WHERE workspace_id = $1`, workspaceID).Scan(&reposCount)
-			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE kind != 'external')::int, COUNT(DISTINCT package)::int FROM entities WHERE workspace_id = $1`, workspaceID).Scan(&entitiesCount, &packagesCount)
+			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE kind != 'external')::int, COUNT(DISTINCT package) FILTER (WHERE kind != 'external')::int FROM entities WHERE workspace_id = $1`, workspaceID).Scan(&entitiesCount, &packagesCount)
 			_ = pg.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM claims WHERE workspace_id = $1`, workspaceID).Scan(&relsCount)
 			counted = true
 		}
@@ -946,6 +946,18 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 	var docCov docCoverage
 	if pg, ok := s.store.(*store.PostgresStore); ok {
 		docsIngested, rulesExtracted, docCov = ingestRepoRuleDocs(ctx, pg, tenantID, workspaceID, wsName, targetPath)
+		if pg != nil && pg.Pool() != nil && workspaceID != uuid.Nil {
+			var persistedDocs, persistedRules int
+			if qErr := pg.Pool().QueryRow(ctx, `
+				SELECT COUNT(DISTINCT document_path)::int,
+				       COUNT(*) FILTER (WHERE NULLIF(TRIM(COALESCE(object, '')), '') IS NOT NULL)::int
+				FROM document_claims
+				WHERE workspace_id = $1
+			`, workspaceID).Scan(&persistedDocs, &persistedRules); qErr == nil && persistedDocs > 0 {
+				docsIngested = persistedDocs
+				rulesExtracted = persistedRules
+			}
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

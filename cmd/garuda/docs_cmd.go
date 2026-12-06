@@ -213,7 +213,7 @@ func collectFiles(targetPath string) ([]string, error) {
 			}
 			if f.IsDir() {
 				base := filepath.Base(path)
-				if path != targetPath && (strings.HasPrefix(base, ".") || markdown.SkipRuleDocDir(base)) {
+				if path != targetPath && ((strings.HasPrefix(base, ".") && !isAllowedHiddenRuleDir(base)) || markdown.SkipRuleDocDir(base)) {
 					return filepath.SkipDir
 				}
 				return nil
@@ -558,5 +558,17 @@ func repoRelativeDocPath(file string) string {
 		if parent := filepath.Dir(dir); parent == dir {
 			return file
 		}
+	}
+}
+
+// isAllowedHiddenRuleDir returns true for hidden directories that hold
+// repository agent/rule instructions (.claude, .cursor, .agents, .github,
+// .windsurf, .codex) so default ingest does not skip protected-path rules.
+func isAllowedHiddenRuleDir(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case ".claude", ".cursor", ".agents", ".github", ".windsurf", ".codex":
+		return true
+	default:
+		return false
 	}
 }
