@@ -454,6 +454,14 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		  AND NOT COALESCE(ef.is_generated, false)
 		  AND ` + anyCodeTargetSQL + testPathFilter + `
 		  AND ($5 = '' OR ef.file_path ~ ('(^|/repos/[^/]+/)' || $5 || '/'))`
+	// A rule written for test code (a testing guide, a README under
+	// tests/) cannot be checked by a check that reads production code
+	// only; counting it against production code reported net.Listen in a
+	// server as a breach of formance's "don't use a test bubble for
+	// network I/O".
+	if isTestCodeDoc(c.DocumentPath) {
+		return StatusUnverified, fmt.Sprintf("TEST_CODE_RULE: %s is about test code, and Garuda checks this rule against production code only", c.DocumentPath), nil
+	}
 	scope := ruleScopeDir(c.DocumentPath)
 	scopeRe := regexp.QuoteMeta(scope)
 	if scope != "" {
@@ -521,4 +529,25 @@ func repoRelativePath(p string) string {
 		}
 	}
 	return p
+}
+
+// isTestCodeDoc reports whether a rule document is about test code: it
+// lives under a test directory, or it is a testing guide (testing.md,
+// test-guidelines.md).
+func isTestCodeDoc(docPath string) bool {
+	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(docPath)))
+	if p == "" {
+		return false
+	}
+	segs := strings.Split(p, "/")
+	for _, seg := range segs[:len(segs)-1] {
+		switch seg {
+		case "test", "tests", "testing", "__tests__", "e2e", "integration-tests", "testdata":
+			return true
+		}
+	}
+	base := strings.TrimSuffix(segs[len(segs)-1], path.Ext(segs[len(segs)-1]))
+	return base == "testing" || base == "tests" || base == "test" ||
+		strings.HasPrefix(base, "testing-") || strings.HasPrefix(base, "testing_") ||
+		strings.HasPrefix(base, "test-") || strings.HasPrefix(base, "test_")
 }

@@ -28,8 +28,11 @@ func SkipRuleDocDir(name string) bool {
 // Files that record what changed, not what must hold: a changelog quotes old
 // rules and bug reports as history.
 var (
-	nonRuleDocPrefixes = []string{"changelog", "release_notes", "release-notes", "releasenotes", "relnotes"}
-	nonRuleDocNames    = map[string]bool{"changes": true, "history": true, "news": true}
+	nonRuleDocPrefixes = []string{"changelog", "release_notes", "release-notes", "releasenotes", "relnotes",
+		// llms.txt / llms-full.txt: the docs site concatenated for LLMs,
+		// generated from pages that are read on their own.
+		"llms.", "llms-"}
+	nonRuleDocNames = map[string]bool{"changes": true, "history": true, "news": true}
 )
 
 // IsNonRuleDoc reports whether a document (slash-separated path relative to
