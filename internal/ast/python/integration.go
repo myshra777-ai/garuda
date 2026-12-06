@@ -67,6 +67,9 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		}
 		if info.IsDir() {
 			base := info.Name()
+			if path == rootPath {
+				return nil // never skip the directory being analyzed, even "." or a hidden one
+			}
 			if strings.HasPrefix(base, ".") || base == "__pycache__" ||
 				base == "venv" || base == ".venv" || base == "env" ||
 				base == "node_modules" || base == "site-packages" ||
