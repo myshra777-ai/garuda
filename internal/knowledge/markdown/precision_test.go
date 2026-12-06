@@ -128,10 +128,14 @@ func TestProhibitionNamesMustBeWhatTheVerbTakes(t *testing.T) {
 		// "on the `t` of the bubble" limits where the call is forbidden.
 		"Do not call `Parallel`, `Run`, or `Deadline` on the `t` of the bubble.": false,
 		// Still rules.
-		"Never use `panic` in non-test code.":                                                        true,
-		"Do not use Django signals (e.g. `post_save`, `pre_delete`, `@receiver`).":                   true,
-		"Never use `@trigger.dev/sdk/v3` or deprecated `client.defineJob` pattern":                   true,
+		"Never use `panic` in non-test code.":                                      true,
+		"Do not use Django signals (e.g. `post_save`, `pre_delete`, `@receiver`).": true,
+		"Never use `@trigger.dev/sdk/v3` or deprecated `client.defineJob` pattern": true,
+		// A purpose clause does not limit a ban: introducing either call
+		// is what bypasses propagation.
 		"Do not introduce `context.Background()` or `context.TODO()` to bypass context propagation.": true,
+		"Never use `time.Sleep` in tests - use `require.Eventually`":                                 false,
+		"Do not use `tentative` as an Appointment status;":                                           false,
 	}
 	for sentence, want := range cases {
 		_, objs := subjectlessProhibition(sentence)

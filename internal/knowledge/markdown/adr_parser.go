@@ -239,6 +239,7 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 		out = append(out, c)
 	}
 
+	conditionalSection := conditionalSectionRegex.MatchString(strings.TrimSpace(section))
 	for _, sentence := range splitSentences(stripEmphasis(text)) {
 		// "Never edit `sdk/python/` directly": a path no change may touch.
 		if paths := protectedPaths(sentence); len(paths) > 0 {
@@ -251,9 +252,12 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 
 		// "Do not call `X`", "Never use `X` in non-test code": any code.
 		if pred, objs := subjectlessProhibition(sentence); len(objs) > 0 {
-			for _, obj := range objs {
-				add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, pred, obj,
-					knowledge.ProvenanceExtracted, 0.90, sentence)
+			// Under "When you need to allow JWT", a ban holds only then.
+			if !conditionalSection {
+				for _, obj := range objs {
+					add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, pred, obj,
+						knowledge.ProvenanceExtracted, 0.90, sentence)
+				}
 			}
 			continue
 		}
@@ -572,7 +576,12 @@ var (
 	// listJoinRegex is the text between two names of one list.
 	parentheticalRegex   = regexp.MustCompile(`^\s*\([^)]*\)`)
 	listJoinRegex        = regexp.MustCompile(`(?i)^\s*(?:\([^)]*\))?\s*(?:,|/|\bor\b|\band\b|,\s*(?:or|and)\b)\s*$`)
-	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,)]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for|on the|on a|on an)\b`)
+	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,)]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for|on|as|in (?:unit |integration |e2e )?tests?|in test code|in specs?)\b`)
+	// conditionalSectionRegex is a heading that makes the rules under it
+	// apply only in a situation: "When you genuinely need to allow
+	// JWT/anonymous" (lightdash) followed by "Don't use
+	// `assertRegisteredAccount`".
+	conditionalSectionRegex = regexp.MustCompile(`(?i)^(?:when|whenever|if|unless|for (?:a|an|the)?\s*\w+ (?:that|which|who)|in case)\b`)
 	// leadInRegex is what may stand between a prohibition's verb and the
 	// first name it forbids: nothing, or a few determiners and adjectives.
 	leadInRegex = regexp.MustCompile("(?i)^\\s*(?:(?:the|a|an|any|raw|direct|bare|global|deprecated|legacy|built-in|standard|library|helper|function|method|functions|methods|calls? to|either|both|or|and|,|`[^`]*`)\\s*)*(?:[a-z][\\w-]*(?:\\s+[a-z][\\w-]*){0,3}\\s*\\((?:e\\.g\\.|eg\\.?|i\\.e\\.|such as|for example|like)[,:]?\\s*)?$")
