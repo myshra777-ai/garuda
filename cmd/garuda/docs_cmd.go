@@ -172,6 +172,11 @@ func ingestOneFile(
 	}
 
 	if len(claims) == 0 {
+		// The document may have had rules last time: clear them, so the
+		// stored rules always match what the documents say now.
+		if err := claimStore.ClearDocument(ctx, tenantID, workspace, repoRelativeDocPath(file)); err != nil {
+			return 0, fmt.Errorf("clear old claims: %w", err)
+		}
 		return 0, nil
 	}
 
