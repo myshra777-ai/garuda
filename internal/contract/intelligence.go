@@ -91,8 +91,12 @@ type ContractMismatch struct {
 
 // ContractReport is the full output of P5 repository contract analysis.
 type ContractReport struct {
-	RepoPath      string             `json:"repo_path"`
-	SpecsFound    []string           `json:"specs_found"`
+	RepoPath   string   `json:"repo_path"`
+	SpecsFound []string `json:"specs_found"`
+	// SpecErrors lists files that look like specs but could not be parsed.
+	// They are reported, never silently dropped, so "0 specs" is not claimed
+	// for a repository whose spec is merely broken.
+	SpecErrors    []SpecParseError   `json:"spec_errors,omitempty"`
 	SpecEndpoints []SpecEndpoint     `json:"spec_endpoints"`
 	CodeRoutes    []CodeRoute        `json:"code_routes"`
 	ClientCalls   []ClientCall       `json:"client_calls"`
@@ -101,9 +105,16 @@ type ContractReport struct {
 	Summary       ContractSummary    `json:"summary"`
 }
 
+// SpecParseError is a spec-like file that failed to parse.
+type SpecParseError struct {
+	File  string `json:"file"`
+	Error string `json:"error"`
+}
+
 // ContractSummary aggregates counts for quick CLI/MCP/CI consumption.
 type ContractSummary struct {
 	SpecFiles             int `json:"spec_files"`
+	SpecParseErrors       int `json:"spec_parse_errors"`
 	SpecEndpoints         int `json:"spec_endpoints"`
 	CodeRoutes            int `json:"code_routes"`
 	ClientCalls           int `json:"client_calls"`
@@ -248,6 +259,9 @@ func AnalyzeRepository(repoPath string) (*ContractReport, error) {
 				return nil
 			}
 			eps, pErr := ParseOpenAPISpec(data, rel)
+			if pErr != nil && looksLikeOpenAPI(data) {
+				report.SpecErrors = append(report.SpecErrors, SpecParseError{File: rel, Error: pErr.Error()})
+			}
 			if pErr == nil && len(eps) > 0 {
 				report.SpecsFound = append(report.SpecsFound, rel)
 				report.SpecEndpoints = append(report.SpecEndpoints, eps...)
@@ -569,15 +583,21 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 		lineNum := idx + 1
 		switch lang {
 		case "go":
+			if strings.HasPrefix(strings.TrimSpace(line), "//") {
+				continue // route examples in comments are not routes
+			}
 			if m := goMuxRouteRe.FindStringSubmatch(line); m != nil {
-				method := strings.ToUpper(strings.TrimSpace(m[1]))
-				if method == "" {
-					method = "ANY"
+				methods := []string{strings.ToUpper(strings.TrimSpace(m[1]))}
+				if methods[0] == "" {
+					// gorilla/mux: r.HandleFunc("/x", h).Methods(http.MethodGet, "POST")
+					methods = goMuxMethods(line)
 				}
-				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
-					Method: method, Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
-					Language: lang, File: relPath, Line: lineNum,
-				})
+				for _, method := range methods {
+					report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
+						Method: method, Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
+						Language: lang, File: relPath, Line: lineNum,
+					})
+				}
 			}
 			if m := goRouterRouteRe.FindStringSubmatch(line); m != nil {
 				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
@@ -773,10 +793,11 @@ func reconcileContracts(report *ContractReport) {
 
 	// Populate summary counts
 	s := ContractSummary{
-		SpecFiles:     len(report.SpecsFound),
-		SpecEndpoints: len(report.SpecEndpoints),
-		CodeRoutes:    len(report.CodeRoutes),
-		ClientCalls:   len(report.ClientCalls),
+		SpecFiles:       len(report.SpecsFound),
+		SpecParseErrors: len(report.SpecErrors),
+		SpecEndpoints:   len(report.SpecEndpoints),
+		CodeRoutes:      len(report.CodeRoutes),
+		ClientCalls:     len(report.ClientCalls),
 	}
 	for _, m := range report.Mismatches {
 		switch m.Kind {
@@ -918,6 +939,9 @@ func FormatReportMarkdown(r *ContractReport) string {
 	var b strings.Builder
 	b.WriteString("## Garuda P5 Contract Intelligence Report\n\n")
 	fmt.Fprintf(&b, "- **Specs found:** %d (%d endpoints)\n", r.Summary.SpecFiles, r.Summary.SpecEndpoints)
+	for _, e := range r.SpecErrors {
+		fmt.Fprintf(&b, "- **Spec not readable:** `%s`: %s (its endpoints are not checked)\n", e.File, e.Error)
+	}
 	fmt.Fprintf(&b, "- **Code routes:** %d | **Internal client calls:** %d\n", r.Summary.CodeRoutes, r.Summary.ClientCalls)
 	fmt.Fprintf(&b, "- **Mismatches:** %d total (%d contractual holes, %d undocumented endpoints, %d ghost dependencies)\n\n",
 		r.Summary.TotalMismatches, r.Summary.ContractualHoles, r.Summary.UndocumentedEndpoints, r.Summary.GhostDependencies)
@@ -958,4 +982,39 @@ func FormatDiffMarkdown(r *ContractDiffReport) string {
 		fmt.Fprintf(&b, "- **[%s]** `%s` (`%s %s`): %s\n", tag, c.Kind, c.Method, c.Path, c.Detail)
 	}
 	return b.String()
+}
+
+// looksLikeOpenAPI reports whether a file declares itself an OpenAPI or
+// Swagger document near its top, so only real specs that fail to parse are
+// reported (not every YAML file whose name mentions openapi).
+func looksLikeOpenAPI(data []byte) bool {
+	head := data
+	if len(head) > 2048 {
+		head = head[:2048]
+	}
+	h := strings.ToLower(string(head))
+	return strings.Contains(h, "openapi:") || strings.Contains(h, "swagger:") ||
+		strings.Contains(h, "\"openapi\"") || strings.Contains(h, "\"swagger\"")
+}
+
+var goMethodsCallRe = regexp.MustCompile(`\.Methods\(([^)]*)\)`)
+
+// goMuxMethods reads gorilla/mux .Methods(...) on a route line; ANY when absent.
+func goMuxMethods(line string) []string {
+	mm := goMethodsCallRe.FindStringSubmatch(line)
+	if mm == nil {
+		return []string{"ANY"}
+	}
+	var out []string
+	for _, part := range strings.Split(mm[1], ",") {
+		p := strings.Trim(strings.TrimSpace(part), `"`)
+		p = strings.ToUpper(strings.TrimPrefix(p, "http.Method"))
+		if httpMethods[p] {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"ANY"}
+	}
+	return out
 }

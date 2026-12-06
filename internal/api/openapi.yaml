@@ -311,52 +311,6 @@ paths:
                 code: 400
                 message: "Missing required field 'title'"
                 timestamp: "2026-08-06T10:00:00Z"
-
-  /decisions/{id}/lineage:
-    get:
-      summary: Get full decision lineage DAG
-      tags: [Decisions]
-      x-mcp-tool: true
-      security: [{ BearerAuth: [] }]
-      description: Returns a recursive depth-guarded DAG with parent/child edges and handoff links.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-            example: "47a3a136-4018-4200-88a2-244820f3167e"
-      responses:
-        '200':
-          description: Lineage DAG
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LineageDAGResponse'
-              example:
-                task_id: "47a3a136-4018-4200-88a2-244820f3167e"
-                edges:
-                  - source_task_id: "47a3a136-4018-4200-88a2-244820f3167e"
-                    target_task_id: "def456..."
-                    edge_type: "depends_on"
-                    depth: 1
-                total: 1
-        '404':
-          description: Decision not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetails'
-              example:
-                code: 404
-                message: "Decision not found"
-                timestamp: "2026-08-06T10:00:00Z"
-
-  # ============================================================
-  # Decisions List (Pagination) – future-proof
-  # ============================================================
-  /decisions:
     get:
       summary: List decisions with pagination
       tags: [Decisions]
@@ -415,6 +369,48 @@ paths:
   # ============================================================
   # Agents
   # ============================================================
+
+  /decisions/{id}/lineage:
+    get:
+      summary: Get full decision lineage DAG
+      tags: [Decisions]
+      x-mcp-tool: true
+      security: [{ BearerAuth: [] }]
+      description: Returns a recursive depth-guarded DAG with parent/child edges and handoff links.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+            example: "47a3a136-4018-4200-88a2-244820f3167e"
+      responses:
+        '200':
+          description: Lineage DAG
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LineageDAGResponse'
+              example:
+                task_id: "47a3a136-4018-4200-88a2-244820f3167e"
+                edges:
+                  - source_task_id: "47a3a136-4018-4200-88a2-244820f3167e"
+                    target_task_id: "def456..."
+                    edge_type: "depends_on"
+                    depth: 1
+                total: 1
+        '404':
+          description: Decision not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                code: 404
+                message: "Decision not found"
+                timestamp: "2026-08-06T10:00:00Z"
+
   /agents/handoff:
     post:
       summary: Execute atomic inter-agent task handoff
