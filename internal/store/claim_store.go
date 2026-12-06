@@ -103,6 +103,23 @@ func EnsureWorkspaceID(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UU
 	return resolvedID, wsName, nil
 }
 
+// ClearDocument removes the claims stored for one document (any spelling
+// of its path), for a document that no longer yields any: without it a
+// rule deleted from AGENTS.md stayed in force after re-ingesting.
+func (s *ClaimStore) ClearDocument(ctx context.Context, tenantID uuid.UUID, workspace, docPath string) error {
+	workspaceID, err := ResolveWorkspaceID(ctx, s.pool, tenantID, workspace)
+	if err != nil {
+		return err
+	}
+	docPath = normalizeClaimDocPath(docPath)
+	_, err = s.pool.Exec(ctx, `
+		DELETE FROM document_claims
+		WHERE tenant_id = $1 AND workspace_id = $2
+		  AND `+knowledge.SameDocumentSQL("document_path", "$3")+`
+	`, tenantID, workspaceID, docPath)
+	return err
+}
+
 // SaveClaims clears existing claims for the target document path (both relative and absolute forms)
 // and persists the fresh deduplicated batch atomically.
 func (s *ClaimStore) SaveClaims(ctx context.Context, claims []knowledge.ClaimIR) error {
