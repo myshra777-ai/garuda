@@ -244,3 +244,16 @@ If none of those apply and the claim still does not appear, run `garuda docs ing
 4. **`UNVERIFIED` is not failure.** It means the claim exists but the verifier has not been able to check it. The most common reason is that the subject does not match any entity in the workspace. Fix the claim or analyze the repository it refers to.
 
 5. **The graph is scoped to a workspace.** A claim about `SQLModel` only verifies if the workspace you ingest into contains the sqlmodel repository.
+
+---
+
+## Layering rules, hidden agent folders & approved-helper exemptions
+
+In addition to single-symbol `CALLS` rules, Garuda deterministically extracts and verifies:
+
+- **Package/directory layering rules** using backticked paths:
+  - ``- `internal/store` must not import `internal/api`.``
+  - ``- Never import `internal/api` from `internal/store`.``
+  - ``- `controllers/` should not depend on `repository/`.``
+- **Approved-helper exemptions:** When a prohibition rule names a recommended wrapper (for example, ``Never call `ui.box` directly; use `renderBox()` instead``), calls inside the approved helper itself are exempt so legitimate wrapper implementations do not trigger false positives.
+- **Hidden agent/rule folders:** Default `garuda docs ingest` walks `.claude/`, `.cursor/`, `.agents/`, `.github/`, `.windsurf/`, and `.codex/` while continuing to skip `.git/`, `.venv/`, `node_modules/`, and `vendor/`.

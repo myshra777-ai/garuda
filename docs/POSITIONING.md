@@ -1,4 +1,4 @@
-> **Category:** Software Change Control & Agent Orchestration · **Tagline:** *Understand every system. Govern every change. Orchestrate every agent.* — *The control plane for AI-driven software change.*
+> **Category:** Deterministic Software Governance · **Tagline:** *Understand · Anticipate · Build.* — *Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.*
 
 # Garuda Positioning
 
@@ -8,11 +8,15 @@
 
 ## The one-sentence pitch
 
-Garuda is the distributable engineering governance and operational continuity platform that keeps AI coding agents, software architecture, and business logic aligned as software evolves.
+Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.
 
-## The shorter pitch
+- **Understand:** Map the relationships across code, cloud infrastructure, and written docs into one deterministic graph.
+- **Anticipate:** Know the exact blast radius, rule impacts, and IAM consequences of a change before editing.
+- **Build:** Give humans and AI agents verified confidence to make safe changes—not just telling developers what not to break, but helping them understand what they can safely build next.
 
-Garuda gives everyone working on a software system — developers, reviewers, CI/CD pipelines, and concurrent AI agents — one shared, verifiable model of what the software is, which rules govern it, and how work moves between agents.
+## The shorter pitch (16 words)
+
+Garuda maps your code, cloud, and docs so teams and AI agents never guess what breaks.
 
 ## The problem
 
