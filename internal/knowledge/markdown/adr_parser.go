@@ -250,6 +250,14 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 			continue
 		}
 
+		// "`internal/store` must not import `internal/api`" or "Never import `X` from `Y`".
+		if subj, mod, pred, obj, ok := extractLayeringRule(sentence); ok {
+			if !conditionalSection {
+				add(subj, mod, pred, obj, knowledge.ProvenanceExtracted, 0.95, sentence)
+			}
+			continue
+		}
+
 		// "Do not call `X`", "Never use `X` in non-test code": any code.
 		if pred, objs := subjectlessProhibition(sentence); len(objs) > 0 {
 			// Under "When you need to allow JWT", a ban holds only then.
