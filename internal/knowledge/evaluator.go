@@ -85,6 +85,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		  AND dc1.modality = dc2.modality
 		  AND dc1.predicate = dc2.predicate
 		  AND dc1.object = dc2.object
+		  AND `+SameDocumentSQL("dc1.document_path", "dc2.document_path")+`
 		  AND dc1.ctid < dc2.ctid
 	`, tenantID, workspaceID)
 
@@ -550,4 +551,15 @@ func isTestCodeDoc(docPath string) bool {
 	return base == "testing" || base == "tests" || base == "test" ||
 		strings.HasPrefix(base, "testing-") || strings.HasPrefix(base, "testing_") ||
 		strings.HasPrefix(base, "test-") || strings.HasPrefix(base, "test_")
+}
+
+// SameDocumentSQL is a condition true when two stored document paths name
+// the same file: equal, or an absolute path ending in the other, relative
+// one ("/home/me/repo/server/AGENTS.md" and "server/AGENTS.md"). Two
+// relative paths match only when equal: "AGENTS.md" and
+// "api/spec/AGENTS.md" are different files of one repository.
+func SameDocumentSQL(a, b string) string {
+	return "(" + a + " = " + b +
+		" OR (left(" + a + ", 1) = '/' AND left(" + b + ", 1) <> '/' AND right(" + a + ", length(" + b + ") + 1) = ('/' || " + b + "))" +
+		" OR (left(" + b + ", 1) = '/' AND left(" + a + ", 1) <> '/' AND right(" + b + ", length(" + a + ") + 1) = ('/' || " + a + ")))"
 }
