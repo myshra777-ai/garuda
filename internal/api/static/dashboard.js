@@ -7497,7 +7497,27 @@ document.addEventListener("keydown", function(e) {
     } catch (_) {}
   };
 
+  // This is the definition the page uses (it replaces the two earlier
+  // ones), so it carries their upgrade gate: granular exports are part of
+  // Garuda Teams / Harness.
   window.downloadGranularReport = async function (reportType) {
+    var unlocked = false;
+    try {
+      unlocked = typeof window.licenseUnlocks === "function" &&
+        (window.licenseUnlocks("teams") || window.licenseUnlocks("harness"));
+    } catch (_) {}
+    if (!unlocked) {
+      ["nav-badge-teams", "nav-badge-harness"].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (b && b.getAttribute("data-state") === "active") unlocked = true;
+      });
+    }
+    if (!unlocked) {
+      if (typeof window.closeExportCenterModal === "function") window.closeExportCenterModal();
+      var gate = document.getElementById("upgrade-gate-modal");
+      if (gate) gate.classList.add("open");
+      return;
+    }
     var ws = activeWorkspace();
     var slug = (ws || "workspace").replace(/[^a-zA-Z0-9_-]/g, "_");
     var ts = new Date().toISOString().slice(0, 10);
@@ -7525,7 +7545,9 @@ document.addEventListener("keydown", function(e) {
     if (ws) qs.set("workspace", ws);
     if (reportType === "commit_history") {
       qs.set("limit", "all");
-      qs.set("include_authors", "true");
+      // Author names and emails are personal data: an export leaves them
+      // out unless the person asks for them.
+      if (window.__garudaExportIncludeAuthors === true) qs.set("include_authors", "true");
       var r1 = await fetch("/api/v1/dashboard/change-history?" + qs.toString(), { credentials: "same-origin" });
       if (!r1.ok) { alert("Could not export commit history (HTTP " + r1.status + ")."); return; }
       var d1 = await r1.json();
