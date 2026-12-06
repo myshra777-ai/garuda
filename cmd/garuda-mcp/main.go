@@ -1760,6 +1760,14 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 		}
 	}
 
+	// A workspace named in the call that does not exist is an error, not
+	// an empty workspace: tools ignored the resolution error and answered
+	// with zero entities and a success status, so a typo looked like an
+	// empty graph.
+	if msg := s.unknownWorkspaceError(toolName, args); msg != "" {
+		return s.errorResponse(req.ID, -32602, msg)
+	}
+
 	start := time.Now()
 	var result interface{}
 	var err error
@@ -2460,4 +2468,28 @@ func (s *MCPServer) errorResponse(id interface{}, code int, message string) MCPR
 func mustJSON(v interface{}) string {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return SanitizeGlobalJSONString(string(b))
+}
+
+// workspaceOptionalTools may be called with a workspace that does not exist
+// yet: they create it or do not read it.
+var workspaceOptionalTools = map[string]bool{
+	"garuda.create_workspace": true,
+	"garuda.doctor_diagnose":  true,
+}
+
+// unknownWorkspaceError returns a message when the call names a workspace
+// (in its arguments) that the database does not have.
+func (s *MCPServer) unknownWorkspaceError(toolName string, args map[string]interface{}) string {
+	if workspaceOptionalTools[toolName] || s == nil || s.store == nil || s.safePool() == nil {
+		return ""
+	}
+	name, _ := args["workspace"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	if _, _, err := s.resolveTenantAndWorkspace(args); err != nil {
+		return fmt.Sprintf("%v. List workspaces with `garuda workspace list`, or create one with garuda.create_workspace.", err)
+	}
+	return ""
 }
