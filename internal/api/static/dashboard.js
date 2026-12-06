@@ -7534,9 +7534,21 @@ document.addEventListener("keydown", function(e) {
     }
 
     if (reportType === "evidence_receipts") {
-      var r2 = await fetch("/api/v1/dashboard/evidence?" + qs.toString(), { credentials: "same-origin" });
-      if (!r2.ok) { alert("Could not export evidence receipts (HTTP " + r2.status + ")."); return; }
-      var d2 = await r2.json();
+      // There is no /evidence endpoint: assemble the pack from the decision
+      // ledger (receipts) and the latest change check.
+      var opts = { credentials: "same-origin" };
+      var [rd, rc] = await Promise.all([
+        fetch("/api/v1/dashboard/decisions?" + qs.toString(), opts),
+        fetch("/api/v1/dashboard/checks/latest?" + qs.toString(), opts)
+      ]);
+      if (!rd.ok) { alert("Could not export evidence receipts (HTTP " + rd.status + ")."); return; }
+      var d2 = {
+        report_type: "evidence_receipts",
+        workspace: ws,
+        generated_at: new Date().toISOString(),
+        decisions_and_receipts: await rd.json(),
+        latest_check: rc.ok ? await rc.json() : null
+      };
       triggerDownload("garuda-evidence-pack-" + slug + "-" + ts + ".json", JSON.stringify(d2, null, 2));
       return;
     }
