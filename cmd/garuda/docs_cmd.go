@@ -201,7 +201,7 @@ func collectFiles(targetPath string) ([]string, error) {
 			}
 			if f.IsDir() {
 				base := filepath.Base(path)
-				if path != targetPath && (strings.HasPrefix(base, ".") || markdown.SkipRuleDocDir(base)) {
+				if path != targetPath && (strings.HasPrefix(base, ".") || base == "node_modules" || base == "vendor") {
 					return filepath.SkipDir
 				}
 				return nil
