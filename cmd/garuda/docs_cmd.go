@@ -52,6 +52,7 @@ var supportedExtensions = map[string]bool{
 }
 
 func runDocsIngest(cmd *cobra.Command, args []string) error {
+	cmd.SilenceUsage = true // errors past argument parsing are not usage errors
 	targetPath := knowledge.ExpandHome(args[0])
 	dbURL := getDocsDBURL()
 
@@ -65,6 +66,12 @@ func runDocsIngest(cmd *cobra.Command, args []string) error {
 	claimStore := store.NewClaimStore(pool)
 	tenantID := getTenantID()
 	workspace := getDocsWorkspace()
+
+	// Every claim is saved into the workspace: one that does not exist
+	// would skip every document and still report a finished ingestion.
+	if _, err := store.ResolveWorkspaceID(ctx, pool, tenantID, workspace); err != nil {
+		return fmt.Errorf("resolve workspace %q: %w (create it with `garuda workspace create %s` or `garuda analyze <repo> --workspace %s --save`)", workspace, err, workspace, workspace)
+	}
 
 	files, err := collectFiles(targetPath)
 	if err != nil {
