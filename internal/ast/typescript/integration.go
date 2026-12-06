@@ -89,6 +89,9 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 		if info.IsDir() {
 			base := info.Name()
+			if path == rootPath {
+				return nil // never skip the directory being analyzed, even "." or a hidden one
+			}
 			if strings.HasPrefix(base, ".") ||
 				base == "node_modules" || base == "dist" ||
 				base == "build" || base == "out" || base == "coverage" ||
