@@ -105,16 +105,22 @@ func TestDiscoverRepoRuleDocs_Cap(t *testing.T) {
 	}
 }
 
-func TestDiscoverRepoRuleDocs_DefaultLimitAndDepth(t *testing.T) {
-	if got := maxAutoDocs(); got != defaultMaxAutoDocs {
-		t.Fatalf("default limit = %d, want %d", got, defaultMaxAutoDocs)
+// By default every rules document is read, however deep and however many.
+func TestDiscoverRepoRuleDocs_NoDefaultLimitOrDepth(t *testing.T) {
+	if got := maxAutoDocs(); got != 0 {
+		t.Fatalf("default limit = %d, want 0 (no limit)", got)
 	}
 	root := t.TempDir()
 	writeDoc(t, root, "AGENTS.md", "# Root\n")
-	writeDoc(t, root, "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/AGENTS.md", "# Too Deep\n")
+	writeDoc(t, root, "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/AGENTS.md", "# Deep\n")
+	for i := 0; i < 250; i++ {
+		writeDoc(t, root, "docs/adr/"+itoa3(i)+"-decision.md", "# ADR\n")
+	}
+	writeDoc(t, root, "CHANGELOG.md", "# Changes\n")
+	writeDoc(t, root, "test/fixtures/docs/adr/0001-x.md", "# Fixture\n")
 	got, cov := discoverRepoRuleDocs(root)
-	if len(got) != 1 || cov.Eligible != 2 || cov.TooDeep != 1 {
-		t.Errorf("got %d documents, coverage %+v; want the deep file counted as too deep", len(got), cov)
+	if len(got) != 252 || cov.Eligible != 252 || cov.TooDeep != 0 || cov.OverLimit != 0 || !cov.Complete {
+		t.Errorf("got %d documents, coverage %+v; want all 252 rules documents", len(got), cov)
 	}
 }
 

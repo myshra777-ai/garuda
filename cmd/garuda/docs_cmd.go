@@ -206,6 +206,10 @@ func collectFiles(targetPath string) ([]string, error) {
 				}
 				return nil
 			}
+			rel, rErr := filepath.Rel(targetPath, path)
+			if rErr == nil && markdown.IsNonRuleDoc(filepath.ToSlash(rel)) {
+				return nil // changelogs and release history record changes, not rules
+			}
 			ext := strings.ToLower(filepath.Ext(f.Name()))
 			if supportedExtensions[ext] {
 				files = append(files, path)
