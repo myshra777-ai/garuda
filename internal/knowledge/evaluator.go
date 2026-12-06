@@ -91,7 +91,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	`, tenantID, workspaceID)
 
 	rows, err := e.pool.Query(ctx, `
-		SELECT id, subject, modality, predicate, object, COALESCE(document_path, '')
+		SELECT id, subject, modality, predicate, object, COALESCE(document_path, ''), COALESCE(raw_statement, '')
 		FROM document_claims 
 		WHERE tenant_id = $1 AND workspace_id = $2
 		ORDER BY line_start ASC, subject ASC
@@ -105,7 +105,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	for rows.Next() {
 		var c ClaimIR
 		var mod, pred string
-		if err := rows.Scan(&c.ID, &c.Subject, &mod, &pred, &c.Object, &c.DocumentPath); err != nil {
+		if err := rows.Scan(&c.ID, &c.Subject, &mod, &pred, &c.Object, &c.DocumentPath, &c.RawStatement); err != nil {
 			continue
 		}
 		c.Modality, c.Predicate = Modality(mod), Predicate(pred)
@@ -154,6 +154,21 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		`, tenantID, workspaceID, c.Subject).Scan(&subjectID, &subjectPkg, &subjectFile)
 
 		if err != nil {
+			predUp := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
+			if predUp == "IMPORTS" || predUp == "CALLS" || predUp == "DEPENDS_ON" || predUp == "USES" {
+				if lStatus, lReason, lOffender, handled := e.evaluateLayerRule(ctx, tenantID, workspaceID, c); handled {
+					switch lStatus {
+					case StatusSupported:
+						stats.Supported++
+					case StatusContradicted:
+						stats.Contradicted++
+					default:
+						stats.Unverified++
+					}
+					e.updateClaim(ctx, c.ID, lOffender, lStatus, lReason)
+					continue
+				}
+			}
 			status = StatusUnverified
 			reason = fmt.Sprintf("STATIC_AST_UNRESOLVED: Subject '%s' not found in workspace production AST", c.Subject)
 			stats.Unverified++
@@ -176,7 +191,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		predUpper := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
 
 		// B-09: Static structural predicates (CALLS, IMPORTS, USES, IS_A, ENFORCES, SCOPES) verify 100% statically against the AST!
-		if c.Predicate == PredicateCalls || predUpper == "CALLS" || predUpper == "IMPORTS" || predUpper == "USE" || predUpper == "USES" {
+		if c.Predicate == PredicateCalls || predUpper == "CALLS" || predUpper == "IMPORTS" || predUpper == "DEPENDS_ON" || predUpper == "USE" || predUpper == "USES" {
 			if c.Modality == ModalityMustNot {
 				if objErr != nil {
 					// A forbidden target missing from the graph is not proof the
