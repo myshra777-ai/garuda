@@ -116,7 +116,10 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		result.Stats.Files++
 
 		// Module entity
-		modID := deterministicID("python", "module", moduleName, filePath, 0)
+		// IDs name the file relative to the repository, so the same
+		// repository gives the same IDs wherever it is checked out.
+		idFile := repoRelativeFile(rootPath, filePath)
+		modID := deterministicID("python", "module", moduleName, idFile, 0)
 		moduleIDs[moduleName] = modID
 		// Support `src/` layout by also indexing the stripped module path
 		if strings.HasPrefix(moduleName, "src.") {
@@ -141,7 +144,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 
 		// Classes
 		for _, cls := range m.Classes {
-			classID := deterministicID("python", "class", moduleName+"."+cls.Name, filePath, cls.LineStart)
+			classID := deterministicID("python", "class", moduleName+"."+cls.Name, idFile, cls.LineStart)
 			qualifiedIDs[moduleName+"."+cls.Name] = classID
 			if strings.HasPrefix(moduleName, "src.") {
 				qualifiedIDs[strings.TrimPrefix(moduleName, "src.")+"."+cls.Name] = classID
@@ -170,7 +173,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 					// Synthetic class-attribute holder
 					continue
 				}
-				methodID := deterministicID("python", "method", moduleName+"."+cls.Name+"."+mth.Name, filePath, mth.LineStart)
+				methodID := deterministicID("python", "method", moduleName+"."+cls.Name+"."+mth.Name, idFile, mth.LineStart)
 				qMethod := moduleName + "." + cls.Name + "." + mth.Name
 				qualifiedIDs[qMethod] = methodID
 				if strings.HasPrefix(moduleName, "src.") {
@@ -198,7 +201,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 
 		// Module-level functions
 		for _, fn := range m.Functions {
-			fnID := deterministicID("python", "function", moduleName+"."+fn.Name, filePath, fn.LineStart)
+			fnID := deterministicID("python", "function", moduleName+"."+fn.Name, idFile, fn.LineStart)
 			qFn := moduleName + "." + fn.Name
 			qualifiedIDs[qFn] = fnID
 			if strings.HasPrefix(moduleName, "src.") {
@@ -225,7 +228,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 
 		// Imports — as entities too, so they show up in the graph
 		for _, imp := range m.Imports {
-			impID := deterministicID("python", "import", moduleName+"::"+imp.Module, filePath, imp.Line)
+			impID := deterministicID("python", "import", moduleName+"::"+imp.Module, idFile, imp.Line)
 			result.Entities = append(result.Entities, EntityRecord{
 				ID:         impID,
 				Name:       imp.Module,
@@ -793,6 +796,14 @@ func deriveModuleName(root, filePath string) string {
 		return filepath.Base(root)
 	}
 	return rel
+}
+
+// repoRelativeFile is filePath relative to rootPath, with forward slashes.
+func repoRelativeFile(rootPath, filePath string) string {
+	if rel, err := filepath.Rel(rootPath, filePath); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(filePath)
 }
 
 func deterministicID(lang, kind, qualified, file string, line int) string {
