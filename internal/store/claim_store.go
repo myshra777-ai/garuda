@@ -132,14 +132,18 @@ func (s *ClaimStore) SaveClaims(ctx context.Context, claims []knowledge.ClaimIR)
 		return fmt.Errorf("resolve workspace %q: %w", workspace, err)
 	}
 
+	// Replace this document's earlier claims, stored under this path or
+	// another spelling of the same file (absolute vs repository-relative).
+	// Matching on the base name alone made every AGENTS.md replace every
+	// other AGENTS.md: ingesting api/spec/AGENTS.md erased the rules of the
+	// root AGENTS.md, so which rules survived depended on walk order.
 	for path := range docPaths {
-		base := filepath.Base(path)
 		_, err := tx.Exec(ctx, `
-			DELETE FROM document_claims 
+			DELETE FROM document_claims
 			WHERE tenant_id = $1
 			  AND workspace_id = $2
-			  AND (document_path = $3 OR document_path LIKE '%' || $3 OR document_path LIKE '%/' || $4)
-		`, tenantID, workspaceID, path, base)
+			  AND `+knowledge.SameDocumentSQL("document_path", "$3")+`
+		`, tenantID, workspaceID, path)
 		if err != nil {
 			return fmt.Errorf("failed to clear old claims for %s: %w", path, err)
 		}

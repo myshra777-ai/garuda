@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -65,6 +66,9 @@ type CodeRoute struct {
 	Language       string `json:"language"`
 	File           string `json:"file"`
 	Line           int    `json:"line"`
+	// Hidden is a route its authors keep out of the published spec on
+	// purpose (tsoa @Hidden()); it is not an undocumented endpoint.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // ClientCall is an outbound internal API call observed in source code.
@@ -103,6 +107,21 @@ type ContractReport struct {
 	Mismatches    []ContractMismatch `json:"mismatches"`
 	CoverageNote  string             `json:"coverage_note,omitempty"`
 	Summary       ContractSummary    `json:"summary"`
+
+	// Express routes and mounts, composed into full paths after the walk:
+	// apiV1Router.get('/logout') with expressApp.use('/api/v1', apiV1Router)
+	// is GET /api/v1/logout.
+	expressRoutes []expressRoute
+	expressMounts []expressMount
+}
+
+type expressRoute struct {
+	ident, method, path, file string
+	line                      int
+}
+
+type expressMount struct {
+	parent, prefix, child, file string
 }
 
 // SpecParseError is a spec-like file that failed to parse.
@@ -165,7 +184,10 @@ var (
 	goRouterRouteRe = regexp.MustCompile(`\.\s*(GET|POST|PUT|DELETE|PATCH|Get|Post|Put|Delete|Patch)\(\s*"(/[^"\s]+)"`)
 
 	// JS/TS route patterns: app.get('/api/...'), router.post("/api/...")
-	jsRouteRe = regexp.MustCompile(`(?i)\b(?:app|router|fastify|server)\.(get|post|put|delete|patch)\(\s*["'\x60](/[^"'\x60\s]+)["'\x60]`)
+	jsRouteRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.(get|post|put|delete|patch|all)\(\s*["'\x60](/[^"'\x60\s]*)["'\x60]`)
+	jsMountRe = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\.use\(\s*["'\x60](/[^"'\x60\s]*)["'\x60]\s*,\s*(?:[\w$.]+\s*,\s*)*([A-Za-z_$][\w$]*)\s*\)`)
+	// routerIdentRe is a name that holds an Express/Fastify app or router.
+	routerIdentRe = regexp.MustCompile(`(?i)(?:^|[a-z0-9_$])(?:router|app|server|fastify)$`)
 	// Go oapi-codegen / chi MethodFunc pattern
 	goMethodFuncRe = regexp.MustCompile(`\.(?:MethodFunc|Method)\(\s*"(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)"\s*,\s*"(/[^"\s]+)"`)
 
@@ -245,6 +267,9 @@ func AnalyzeRepository(repoPath string) (*ContractReport, error) {
 			}
 			return nil
 		}
+		// Test code calls fake servers and other services' URLs; its calls
+		// and routes are not the repository's contract.
+		inTests := isTestPath(path, absRoot)
 		rel, err := filepath.Rel(absRoot, path)
 		if err != nil {
 			rel = path
@@ -286,6 +311,8 @@ func AnalyzeRepository(repoPath string) (*ContractReport, error) {
 				report.SpecsFound = append(report.SpecsFound, rel)
 				report.SpecEndpoints = append(report.SpecEndpoints, eps...)
 			}
+		case inTests:
+			return nil
 		case strings.HasSuffix(lower, ".go") && !strings.HasSuffix(lower, "_test.go"):
 			scanCodeFile(path, rel, "go", report)
 		case (strings.HasSuffix(lower, ".ts") || strings.HasSuffix(lower, ".tsx") || strings.HasSuffix(lower, ".js") || strings.HasSuffix(lower, ".jsx")) && !strings.Contains(lower, ".test.") && !strings.Contains(lower, ".spec."):
@@ -299,8 +326,69 @@ func AnalyzeRepository(repoPath string) (*ContractReport, error) {
 		return nil, err
 	}
 
+	resolveExpressRoutes(report)
 	reconcileContracts(report)
 	return report, nil
+}
+
+// resolveExpressRoutes turns each router's routes into full paths by
+// following the .use(prefix, router) mounts above it. A generic name
+// (router, app) is only joined to mounts in its own file, since many files
+// each have their own `router`; a specific name (apiV1Router) is joined
+// across files.
+func resolveExpressRoutes(report *ContractReport) {
+	generic := func(id string) bool {
+		l := strings.ToLower(id)
+		return l == "router" || l == "app" || l == "server" || l == "fastify"
+	}
+	var prefixes func(ident, file string, depth int) []string
+	prefixes = func(ident, file string, depth int) []string {
+		if depth > 8 {
+			return []string{""}
+		}
+		var out []string
+		for _, m := range report.expressMounts {
+			if m.child != ident || (generic(ident) && m.file != file) {
+				continue
+			}
+			for _, pp := range prefixes(m.parent, m.file, depth+1) {
+				out = append(out, joinRoute(pp, m.prefix))
+			}
+		}
+		if len(out) == 0 {
+			return []string{""}
+		}
+		sort.Strings(out)
+		if len(out) > 4 {
+			out = out[:4] // a router mounted in many places: keep a few
+		}
+		return out
+	}
+	for _, r := range report.expressRoutes {
+		for _, pre := range prefixes(r.ident, r.file, 0) {
+			full := joinRoute(pre, r.path)
+			method := r.method
+			if method == "ALL" {
+				method = "ANY"
+			}
+			report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
+				Method: method, Path: full, NormalizedPath: NormalizeRoutePath(full),
+				Language: "javascript", File: r.file, Line: r.line,
+			})
+		}
+	}
+	report.expressRoutes, report.expressMounts = nil, nil
+}
+
+func joinRoute(prefix, p string) string {
+	prefix = strings.TrimRight(prefix, "/")
+	if p == "" || p == "/" {
+		if prefix == "" {
+			return "/"
+		}
+		return prefix
+	}
+	return prefix + "/" + strings.TrimLeft(p, "/")
 }
 
 func isMirrorDocSpec(rel string) bool {
@@ -529,26 +617,64 @@ func deriveFileSystemRoute(relPath string) string {
 		return ""
 	}
 	dir := filepath.ToSlash(filepath.Dir(relPath))
-	idx := strings.Index(dir, "/api/")
-	if idx < 0 {
-		if strings.HasSuffix(dir, "/api") {
-			return "/api"
+	segs := strings.Split(dir, "/")
+	apiAt := -1
+	for i, seg := range segs {
+		if seg == "api" {
+			apiAt = i
+			break
 		}
+	}
+	if apiAt < 0 {
 		return ""
 	}
-	sub := dir[idx+len("/api"):]
-	parts := strings.Split(sub, "/")
-	for i, p := range parts {
-		if strings.HasPrefix(p, "[") && strings.HasSuffix(p, "]") {
-			parts[i] = "{" + strings.Trim(p, "[]") + "}"
+	// Next.js serves app/api/x/route.ts (and app/(group)/api/...) at
+	// /api/x; Medusa serves src/api/admin/x/route.ts at /admin/x.
+	keepAPI := false
+	for j := apiAt - 1; j >= 0; j-- {
+		if strings.HasPrefix(segs[j], "(") && strings.HasSuffix(segs[j], ")") {
+			continue
+		}
+		keepAPI = segs[j] == "app" || segs[j] == "pages"
+		break
+	}
+	var parts []string
+	if keepAPI {
+		parts = append(parts, "api")
+	}
+	for _, p := range segs[apiAt+1:] {
+		switch {
+		case strings.HasPrefix(p, "(") && strings.HasSuffix(p, ")"):
+			continue // route group: not part of the URL
+		case strings.HasPrefix(p, "[") && strings.HasSuffix(p, "]"):
+			p = "{" + strings.TrimLeft(strings.Trim(p, "[]"), ".") + "}"
+		}
+		parts = append(parts, p)
+	}
+	return "/" + strings.Join(parts, "/")
+}
+
+// isTestPath reports whether a file lies under a test directory.
+func isTestPath(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	segs := strings.Split(filepath.ToSlash(rel), "/")
+	for _, seg := range segs[:len(segs)-1] {
+		switch strings.ToLower(seg) {
+		case "test", "tests", "__tests__", "e2e", "fixtures", "__mocks__", "mocks", "testutil", "testutils", "loadtest", "integration-tests":
+			return true
 		}
 	}
-	route := strings.Join(parts, "/")
-	if !strings.HasPrefix(route, "/") {
-		route = "/" + route
-	}
-	return route
+	return false
 }
+
+// externalURLRe is a string literal that starts with a literal host
+// ("https://api.fabric.microsoft.com/v1/..."): a call to another service,
+// not to this repository's server. A host from a variable
+// (f"{base_url}/v1/x") is not matched.
+var externalURLRe = regexp.MustCompile(`["'\x60]https?://[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}[:/]`)
 
 func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 	data, err := os.ReadFile(absPath)
@@ -579,6 +705,7 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 	}
 
 	tsoaBase := ""
+	tsoaClassHidden := false
 	for idx, line := range lines {
 		lineNum := idx + 1
 		switch lang {
@@ -611,7 +738,7 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 					Language: lang, File: relPath, Line: lineNum,
 				})
 			}
-			if m := goHTTPReqRe.FindStringSubmatch(line); m != nil {
+			if m := goHTTPReqRe.FindStringSubmatch(line); m != nil && !externalURLRe.MatchString(line) {
 				method := strings.ToUpper(strings.TrimSpace(m[1]))
 				if method == "" {
 					method = strings.ToUpper(strings.TrimSpace(m[2]))
@@ -624,10 +751,28 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 		case "javascript":
 			if m := tsoaClassRouteRe.FindStringSubmatch(line); m != nil {
 				tsoaBase = "/" + strings.Trim(strings.TrimSpace(m[1]), "/")
+				tsoaClassHidden = decoratorBlockHas(lines, idx, "@Hidden(")
+			} else if tsoaClassRouteOpenRe.MatchString(line) && idx+1 < len(lines) {
+				// @Route(
+				//     '/api/v1/projects/{projectUuid}/...',
+				// )
+				if am := quotedArgRe.FindStringSubmatch(lines[idx+1]); am != nil {
+					tsoaBase = "/" + strings.Trim(strings.TrimSpace(am[1]), "/")
+					tsoaClassHidden = decoratorBlockHas(lines, idx, "@Hidden(")
+				}
 			}
 			if tsoaBase != "" {
 				if m := tsoaMethodRouteRe.FindStringSubmatch(line); m != nil {
-					sub := strings.Trim(strings.TrimSpace(m[2]), "/")
+					arg := m[2]
+					// @Post(
+					//     '{projectUuid}/pre-aggregates/...',
+					// )
+					if arg == "" && strings.HasSuffix(strings.TrimSpace(line), "(") && idx+1 < len(lines) {
+						if am := quotedArgRe.FindStringSubmatch(lines[idx+1]); am != nil {
+							arg = am[1]
+						}
+					}
+					sub := strings.Trim(strings.TrimSpace(arg), "/")
 					full := tsoaBase
 					if sub != "" {
 						full = tsoaBase + "/" + sub
@@ -635,14 +780,27 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 					report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
 						Method: strings.ToUpper(m[1]), Path: full, NormalizedPath: NormalizeRoutePath(full),
 						Language: lang, File: relPath, Line: lineNum,
+						Hidden: tsoaClassHidden || decoratorBlockHas(lines, idx, "@Hidden("),
 					})
 				}
 			}
-			if m := jsRouteRe.FindStringSubmatch(line); m != nil {
-				report.CodeRoutes = append(report.CodeRoutes, CodeRoute{
-					Method: strings.ToUpper(m[1]), Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
-					Language: lang, File: relPath, Line: lineNum,
+			if m := jsRouteRe.FindStringSubmatch(line); m != nil && routerIdentRe.MatchString(m[1]) {
+				report.expressRoutes = append(report.expressRoutes, expressRoute{
+					ident: m[1], method: strings.ToUpper(m[2]), path: m[3], file: relPath, line: lineNum,
 				})
+			}
+			if m := jsMountRe.FindStringSubmatch(line); m != nil && routerIdentRe.MatchString(m[1]) {
+				report.expressMounts = append(report.expressMounts, expressMount{
+					parent: m[1], prefix: m[2], child: m[3], file: relPath,
+				})
+			}
+			if t := strings.TrimSpace(line); strings.HasPrefix(t, "//") || strings.HasPrefix(t, "*") || strings.HasPrefix(t, "/*") {
+				continue // examples in comments are not calls
+			}
+			// client.fetch(...) is a method of some API client, which may
+			// talk to any service; only the global fetch and axios count.
+			if loc := jsFetchCallRe.FindStringSubmatchIndex(line); loc != nil && isMethodCall(line, loc[0]) {
+				continue
 			}
 			if m := jsFetchCallRe.FindStringSubmatch(line); m != nil {
 				report.ClientCalls = append(report.ClientCalls, ClientCall{
@@ -661,7 +819,10 @@ func scanCodeFile(absPath, relPath, lang string, report *ContractReport) {
 					Language: lang, File: relPath, Line: lineNum,
 				})
 			}
-			if m := pyReqCallRe.FindStringSubmatch(line); m != nil {
+			if t := strings.TrimSpace(line); strings.HasPrefix(t, ">>>") || strings.HasPrefix(t, "#") {
+				continue // doctest examples and comments are not calls
+			}
+			if m := pyReqCallRe.FindStringSubmatch(line); m != nil && !externalURLRe.MatchString(line) {
 				report.ClientCalls = append(report.ClientCalls, ClientCall{
 					Method: strings.ToUpper(m[1]), Path: m[2], NormalizedPath: NormalizeRoutePath(m[2]),
 					Language: lang, File: relPath, Line: lineNum,
@@ -718,7 +879,37 @@ func reconcileContracts(report *ContractReport) {
 				matchedCount, len(deduped),
 			)
 		} else {
+			// A spec file none of whose endpoints has a route here describes
+			// another service (hatchet's docs site ships the cloud
+			// management API's spec): its endpoints are not holes in this
+			// repository.
+			perFile := map[string][2]int{} // file -> {endpoints, matched}
 			for _, ep := range deduped {
+				c := perFile[ep.File]
+				c[0]++
+				if codeMethodPathSet[ep.Method+" "+ep.NormalizedPath] || codePathSet[ep.NormalizedPath] {
+					c[1]++
+				}
+				perFile[ep.File] = c
+			}
+			var notServed []string
+			for f, c := range perFile {
+				if c[1] == 0 {
+					notServed = append(notServed, fmt.Sprintf("%s (%d endpoints)", f, c[0]))
+				}
+			}
+			sort.Strings(notServed)
+			if len(notServed) > 0 {
+				note := "No route in this repository serves any endpoint of " + strings.Join(notServed, ", ") + "; those specs were not checked for contractual holes."
+				if report.CoverageNote != "" {
+					note = report.CoverageNote + " " + note
+				}
+				report.CoverageNote = note
+			}
+			for _, ep := range deduped {
+				if perFile[ep.File][1] == 0 {
+					continue
+				}
 				if !codeMethodPathSet[ep.Method+" "+ep.NormalizedPath] && !codePathSet[ep.NormalizedPath] {
 					report.Mismatches = append(report.Mismatches, ContractMismatch{
 						Kind:        MismatchContractualHole,
@@ -735,18 +926,42 @@ func reconcileContracts(report *ContractReport) {
 		}
 	}
 
-	// 2. Undocumented Endpoints: Code route under /api/ missing from OpenAPI spec
-	if len(openAPIEndpoints) > 0 {
+	// 2. Undocumented Endpoints: Code route under /api/ missing from OpenAPI spec.
+	// Only specs this repository serves (at least one endpoint has a route
+	// here) document its routes: a docs site's or web app's own /api routes
+	// are not missing from another service's spec.
+	served := map[string]bool{}
+	servedModules := map[string]bool{}
+	moduleOf := newModuleResolver(report.RepoPath)
+	for _, ep := range openAPIEndpoints {
+		if codeMethodPathSet[ep.Method+" "+ep.NormalizedPath] || codePathSet[ep.NormalizedPath] {
+			served[ep.File] = true
+			servedModules[moduleOf(ep.File)] = true
+		}
+	}
+	servedPathSet, servedMethodPathSet := map[string]bool{}, map[string]bool{}
+	for _, ep := range openAPIEndpoints {
+		if served[ep.File] {
+			servedPathSet[ep.NormalizedPath] = true
+			servedMethodPathSet[ep.Method+" "+ep.NormalizedPath] = true
+		}
+	}
+	if len(served) > 0 {
 		seenUndoc := map[string]bool{}
 		for _, cr := range report.CodeRoutes {
-			if !strings.HasPrefix(cr.NormalizedPath, "/api/") {
+			if !strings.HasPrefix(cr.NormalizedPath, "/api/") || cr.Hidden {
+				continue
+			}
+			// A route in another package (a docs site, a web app) is not
+			// part of the service the served spec describes.
+			if !servedModules[moduleOf(cr.File)] {
 				continue
 			}
 			key := cr.Method + " " + cr.NormalizedPath
 			if seenUndoc[key] {
 				continue
 			}
-			if !specMethodPathSet[key] && !specPathSet[cr.NormalizedPath] {
+			if !servedMethodPathSet[key] && !servedPathSet[cr.NormalizedPath] {
 				seenUndoc[key] = true
 				report.Mismatches = append(report.Mismatches, ContractMismatch{
 					Kind:        MismatchUndocumentedEndpoint,
@@ -1017,4 +1232,86 @@ func goMuxMethods(line string) []string {
 		return []string{"ANY"}
 	}
 	return out
+}
+
+// tsoaClassRouteOpenRe is @Route( or @Controller( with its argument on the
+// next line.
+var tsoaClassRouteOpenRe = regexp.MustCompile(`(?i)^\s*@(?:Route|Controller)\(\s*$`)
+
+// quotedArgRe is the first quoted string on a line.
+var quotedArgRe = regexp.MustCompile(`^\s*["'\x60]([^"'\x60]*)["'\x60]`)
+
+// decoratorBlockHas reports whether the decorators around line i (the
+// contiguous run of decorator, argument and doc-comment lines above and
+// below it, up to the declaration) include marker.
+func decoratorBlockHas(lines []string, i int, marker string) bool {
+	isDecoratorLine := func(t string) bool {
+		return strings.HasPrefix(t, "@") || strings.HasPrefix(t, "*") || strings.HasPrefix(t, "/**") ||
+			strings.HasPrefix(t, "*/") || strings.HasPrefix(t, "//") || strings.HasPrefix(t, ")") ||
+			strings.HasPrefix(t, "]") || strings.HasSuffix(t, ",") || strings.HasPrefix(t, "'") ||
+			strings.HasPrefix(t, "\"") || strings.HasPrefix(t, "`")
+	}
+	for j := i; j >= 0 && j > i-40; j-- {
+		t := strings.TrimSpace(lines[j])
+		if j != i && !isDecoratorLine(t) {
+			break
+		}
+		if strings.Contains(t, marker) {
+			return true
+		}
+	}
+	for j := i + 1; j < len(lines) && j < i+40; j++ {
+		t := strings.TrimSpace(lines[j])
+		if !isDecoratorLine(t) {
+			break
+		}
+		if strings.Contains(t, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// isMethodCall reports whether the call starting at i is a method on some
+// object (x.fetch) rather than the global fetch, window.fetch or axios.
+func isMethodCall(line string, i int) bool {
+	if i == 0 || line[i-1] != '.' || strings.HasPrefix(line[i:], "axios.") {
+		return false
+	}
+	before := strings.TrimRight(line[:i-1], " ")
+	return !strings.HasSuffix(before, "window") && !strings.HasSuffix(before, "globalThis")
+}
+
+// moduleMarkers are the files that make a directory its own package.
+var moduleMarkers = []string{"package.json", "go.mod", "pyproject.toml", "setup.py", "Cargo.toml", "pom.xml", "build.gradle"}
+
+// newModuleResolver returns a function giving the package directory
+// (repository-relative, "" for the root) that holds a repository-relative
+// file: its nearest ancestor with a package manifest.
+func newModuleResolver(root string) func(rel string) string {
+	cache := map[string]string{}
+	var dirModule func(dir string) string
+	dirModule = func(dir string) string {
+		if m, ok := cache[dir]; ok {
+			return m
+		}
+		m := ""
+		if dir != "." && dir != "" && dir != "/" {
+			found := false
+			for _, marker := range moduleMarkers {
+				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir), marker)); err == nil {
+					found = true
+					break
+				}
+			}
+			if found {
+				m = dir
+			} else {
+				m = dirModule(path.Dir(dir))
+			}
+		}
+		cache[dir] = m
+		return m
+	}
+	return func(rel string) string { return dirModule(path.Dir(filepath.ToSlash(rel))) }
 }

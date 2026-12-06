@@ -17,7 +17,7 @@ func TestCheckJSONContract(t *testing.T) {
 	want := []string{
 		"workspace", "target_symbol", "diff_mode", "touched_files", "touched_symbols",
 		"touched_packages", "affected_entities", "by_severity", "evidence_state",
-		"adr_contradictions", "policies_evaluated", "net_new_violations", "baseline_violations",
+		"adr_contradictions", "protected_path_violations", "policies_evaluated", "net_new_violations", "baseline_violations",
 		"violations", "self_repair_instructions", "blocked_by", "blocked_by_policy",
 		"governance_outcome", "merkle_block_height", "build_context", "environment_drift",
 		"matrix_results", "reproduce_command", "evidence_coverage", "policy_outcome", "coverage_gate", "impacted_entities",

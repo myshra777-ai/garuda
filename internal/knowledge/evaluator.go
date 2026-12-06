@@ -24,10 +24,14 @@ func NewEvaluator(pool *pgxpool.Pool) *Evaluator {
 }
 
 type HealthStats struct {
-	TotalClaims                  int `json:"total_claims"`
-	Supported                    int `json:"supported"`
-	Unverified                   int `json:"unverified"`
-	Contradicted                 int `json:"contradicted"`
+	TotalClaims  int `json:"total_claims"`
+	Supported    int `json:"supported"`
+	Unverified   int `json:"unverified"`
+	Contradicted int `json:"contradicted"`
+	// ChangeRules are rules about what a change may touch ("never edit
+	// sdk/"). They are checked on each diff, not against the code, and are
+	// not counted as unverified.
+	ChangeRules                  int `json:"change_rules"`
 	TotalEntities                int `json:"total_entities"`
 	ExportedEntities             int `json:"exported_entities"`
 	ASTRelationships             int `json:"ast_relationships"`
@@ -81,6 +85,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		  AND dc1.modality = dc2.modality
 		  AND dc1.predicate = dc2.predicate
 		  AND dc1.object = dc2.object
+		  AND `+SameDocumentSQL("dc1.document_path", "dc2.document_path")+`
 		  AND dc1.ctid < dc2.ctid
 	`, tenantID, workspaceID)
 
@@ -110,6 +115,12 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	stats := &HealthStats{TotalClaims: len(claims)}
 
 	for _, c := range claims {
+		if c.Predicate == PredicateModifies {
+			stats.ChangeRules++
+			e.updateClaim(ctx, c.ID, nil, StatusUnverified,
+				fmt.Sprintf("CHANGE_RULE: no change may modify '%s'; checked on every diff Garuda judges (garuda check --diff, --staged or --files, and talon_verify_edit)", c.Object))
+			continue
+		}
 		if c.Subject == SubjectAnyCode {
 			status, reason, offender := e.evaluateAnyCodeRule(ctx, tenantID, workspaceID, c)
 			switch status {
@@ -444,6 +455,14 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		  AND NOT COALESCE(ef.is_generated, false)
 		  AND ` + anyCodeTargetSQL + testPathFilter + `
 		  AND ($5 = '' OR ef.file_path ~ ('(^|/repos/[^/]+/)' || $5 || '/'))`
+	// A rule written for test code (a testing guide, a README under
+	// tests/) cannot be checked by a check that reads production code
+	// only; counting it against production code reported net.Listen in a
+	// server as a breach of formance's "don't use a test bubble for
+	// network I/O".
+	if isTestCodeDoc(c.DocumentPath) {
+		return StatusUnverified, fmt.Sprintf("TEST_CODE_RULE: %s is about test code, and Garuda checks this rule against production code only", c.DocumentPath), nil
+	}
 	scope := ruleScopeDir(c.DocumentPath)
 	scopeRe := regexp.QuoteMeta(scope)
 	if scope != "" {
@@ -511,4 +530,36 @@ func repoRelativePath(p string) string {
 		}
 	}
 	return p
+}
+
+// isTestCodeDoc reports whether a rule document is about test code: it
+// lives under a test directory, or it is a testing guide (testing.md,
+// test-guidelines.md).
+func isTestCodeDoc(docPath string) bool {
+	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(docPath)))
+	if p == "" {
+		return false
+	}
+	segs := strings.Split(p, "/")
+	for _, seg := range segs[:len(segs)-1] {
+		switch seg {
+		case "test", "tests", "testing", "__tests__", "e2e", "integration-tests", "testdata":
+			return true
+		}
+	}
+	base := strings.TrimSuffix(segs[len(segs)-1], path.Ext(segs[len(segs)-1]))
+	return base == "testing" || base == "tests" || base == "test" ||
+		strings.HasPrefix(base, "testing-") || strings.HasPrefix(base, "testing_") ||
+		strings.HasPrefix(base, "test-") || strings.HasPrefix(base, "test_")
+}
+
+// SameDocumentSQL is a condition true when two stored document paths name
+// the same file: equal, or an absolute path ending in the other, relative
+// one ("/home/me/repo/server/AGENTS.md" and "server/AGENTS.md"). Two
+// relative paths match only when equal: "AGENTS.md" and
+// "api/spec/AGENTS.md" are different files of one repository.
+func SameDocumentSQL(a, b string) string {
+	return "(" + a + " = " + b +
+		" OR (left(" + a + ", 1) = '/' AND left(" + b + ", 1) <> '/' AND right(" + a + ", length(" + b + ") + 1) = ('/' || " + b + "))" +
+		" OR (left(" + b + ", 1) = '/' AND left(" + a + ", 1) <> '/' AND right(" + b + ", length(" + a + ") + 1) = ('/' || " + a + ")))"
 }

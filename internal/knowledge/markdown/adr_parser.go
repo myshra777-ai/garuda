@@ -79,19 +79,28 @@ func compileModals(modals ...string) []modalBoundary {
 //     prose is guidance for an assistant, and turning it into subject/verb/
 //     object triples produced claims no code could ever match.
 func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledge.ClaimIR, error) {
+	return parseADR(filePath, filePath, tenantID, workspace)
+}
+
+// parseADR reads contentPath; sourcePath is the document it came from,
+// which decides whether it is an agent instruction file.
+func parseADR(contentPath, sourcePath string, tenantID uuid.UUID, workspace string) ([]knowledge.ClaimIR, error) {
+	filePath := contentPath
 	file, err := os.Open(filePath)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
-	agentFile := IsAgentInstructionFile(filePath)
+	// `garuda docs ingest` parses a normalized temporary copy: the agent
+	// file test must look at the source's name, not the copy's.
+	agentFile := IsAgentInstructionFile(sourcePath)
 	var claims []knowledge.ClaimIR
 	scanner := bufio.NewScanner(file)
 	// Increase buffer for long lines
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 
-	docTitle := filePath
+	docTitle := sourcePath
 	docTitleSet := false
 	currentSection := "Preamble"
 	lineNumber := 0
@@ -230,12 +239,25 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 		out = append(out, c)
 	}
 
+	conditionalSection := conditionalSectionRegex.MatchString(strings.TrimSpace(section))
 	for _, sentence := range splitSentences(stripEmphasis(text)) {
+		// "Never edit `sdk/python/` directly": a path no change may touch.
+		if paths := protectedPaths(sentence); len(paths) > 0 {
+			for _, p := range paths {
+				add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, knowledge.PredicateModifies, p,
+					knowledge.ProvenanceExtracted, 0.90, sentence)
+			}
+			continue
+		}
+
 		// "Do not call `X`", "Never use `X` in non-test code": any code.
 		if pred, objs := subjectlessProhibition(sentence); len(objs) > 0 {
-			for _, obj := range objs {
-				add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, pred, obj,
-					knowledge.ProvenanceExtracted, 0.90, sentence)
+			// Under "When you need to allow JWT", a ban holds only then.
+			if !conditionalSection {
+				for _, obj := range objs {
+					add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, pred, obj,
+						knowledge.ProvenanceExtracted, 0.90, sentence)
+				}
 			}
 			continue
 		}
@@ -520,7 +542,7 @@ func isStopword(s string) bool {
 // ParseADRPublic wraps ParseADR for use with normalized content.
 // It reads from contentPath but stores sourcePath as the claim's origin.
 func ParseADRPublic(contentPath, sourcePath string, tenantID uuid.UUID, workspace string) ([]knowledge.ClaimIR, error) {
-	claims, err := ParseADR(contentPath, tenantID, workspace)
+	claims, err := parseADR(contentPath, sourcePath, tenantID, workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -554,9 +576,35 @@ var (
 	// listJoinRegex is the text between two names of one list.
 	parentheticalRegex   = regexp.MustCompile(`^\s*\([^)]*\)`)
 	listJoinRegex        = regexp.MustCompile(`(?i)^\s*(?:\([^)]*\))?\s*(?:,|/|\bor\b|\band\b|,\s*(?:or|and)\b)\s*$`)
-	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,)]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
-	fileExtensions       = map[string]bool{"yaml": true, "yml": true, "json": true, "md": true, "lock": true, "toml": true, "go": true, "py": true, "ts": true, "tsx": true, "js": true, "mod": true, "sum": true, "txt": true, "sh": true, "proto": true, "sql": true, "env": true, "cfg": true, "ini": true}
-	agentFileNames       = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
+	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,)]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for|on|as|in (?:unit |integration |e2e )?tests?|in test code|in specs?)\b`)
+	// conditionalSectionRegex is a heading that makes the rules under it
+	// apply only in a situation: "When you genuinely need to allow
+	// JWT/anonymous" (lightdash) followed by "Don't use
+	// `assertRegisteredAccount`".
+	conditionalSectionRegex = regexp.MustCompile(`(?i)^(?:when|whenever|if|unless|for (?:a|an|the)?\s*\w+ (?:that|which|who)|in case)\b`)
+	// leadInRegex is what may stand between a prohibition's verb and the
+	// first name it forbids: nothing, or a few determiners and adjectives.
+	leadInRegex = regexp.MustCompile("(?i)^\\s*(?:(?:the|a|an|any|raw|direct|bare|global|deprecated|legacy|built-in|standard|library|helper|function|method|functions|methods|calls? to|either|both|or|and|,|`[^`]*`)\\s*)*(?:[a-z][\\w-]*(?:\\s+[a-z][\\w-]*){0,3}\\s*\\((?:e\\.g\\.|eg\\.?|i\\.e\\.|such as|for example|like)[,:]?\\s*)?$")
+	// nextWordRegex is the plain word right after a name, and followWords
+	// are the words that may follow a forbidden name without making it a
+	// modifier ("`X` directly", "`X` or `Y`", "`X` in production code").
+	nextWordRegex = regexp.MustCompile(`^\s+([a-z][a-z-]*)\b`)
+	followWords   = map[string]bool{
+		"or": true, "and": true, "nor": true, "directly": true, "anymore": true, "anywhere": true,
+		"in": true, "inside": true, "within": true, "outside": true, "from": true, "to": true, "at": true,
+		"on": true, "for": true, "with": true, "without": true, "when": true, "whenever": true, "while": true,
+		"unless": true, "except": true, "before": true, "after": true, "if": true, "until": true, "as": true,
+		"here": true, "there": true, "again": true, "manually": true, "yourself": true, "at-all": true,
+		"is": true, "are": true, "was": true, "will": true, "which": true, "that": true, "because": true,
+		"since": true, "unnecessarily": true, "explicitly": true, "instead": true, "use": true, "prefer": true,
+		"etc": true, "e": true, "i": true, "via": true, "by": true, "into": true, "over": true, "under": true,
+		// Nouns that name the function itself: "the `client.defineJob` pattern".
+		"pattern": true, "patterns": true, "function": true, "functions": true, "method": true, "methods": true,
+		"call": true, "calls": true, "api": true, "apis": true, "helper": true, "helpers": true, "builtin": true,
+		"syntax": true, "style": true, "approach": true, "idiom": true, "constructor": true, "decorator": true,
+	}
+	fileExtensions = map[string]bool{"yaml": true, "yml": true, "json": true, "md": true, "lock": true, "toml": true, "go": true, "py": true, "ts": true, "tsx": true, "js": true, "mod": true, "sum": true, "txt": true, "sh": true, "proto": true, "sql": true, "env": true, "cfg": true, "ini": true}
+	agentFileNames = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
 	// Sections whose rules are explicitly not current: rejected options,
 	// history, examples.
 	nonNormativeSectionKeywords = []string{"alternative", "rejected", "considered", "history", "changelog", "example"}
@@ -756,6 +804,12 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 			inClause = append(inClause, sym)
 		}
 	}
+	// The names must be what the verb takes: "Do not use a bubble for real
+	// network I/O: `net.Listen`, `net.Dial`" (formance testing guide)
+	// forbids using a test bubble, not calling net.Listen anywhere.
+	if len(inClause) > 0 && !leadInRegex.MatchString(sentence[loc[1]:inClause[0].pos]) {
+		return "", nil
+	}
 	// Names joined by "or", "and", commas or slashes form one list; a data
 	// noun after any of them ("`styles`(v8) or `sx`(v6) props", lightdash's
 	// frontend guide) makes the whole list data.
@@ -768,7 +822,14 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 		}
 		data := false
 		for k := i; k <= j; k++ {
-			if dataNounRegex.MatchString(parentheticalRegex.ReplaceAllString(sentence[inClause[k].end:], "")) {
+			after := parentheticalRegex.ReplaceAllString(sentence[inClause[k].end:], "")
+			// "Do not use `dlt` state when ..." (dlt docs): a name followed
+			// by a noun names a feature of it, not a call to it.
+			if m := nextWordRegex.FindStringSubmatch(after); m != nil && !followWords[strings.ToLower(m[1])] {
+				data = true
+				break
+			}
+			if dataNounRegex.MatchString(after) {
 				data = true
 				break
 			}

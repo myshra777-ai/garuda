@@ -52,6 +52,7 @@ var supportedExtensions = map[string]bool{
 }
 
 func runDocsIngest(cmd *cobra.Command, args []string) error {
+	cmd.SilenceUsage = true // errors past argument parsing are not usage errors
 	targetPath := knowledge.ExpandHome(args[0])
 	dbURL := getDocsDBURL()
 
@@ -65,6 +66,12 @@ func runDocsIngest(cmd *cobra.Command, args []string) error {
 	claimStore := store.NewClaimStore(pool)
 	tenantID := getTenantID()
 	workspace := getDocsWorkspace()
+
+	// Every claim is saved into the workspace: one that does not exist
+	// would skip every document and still report a finished ingestion.
+	if _, err := store.ResolveWorkspaceID(ctx, pool, tenantID, workspace); err != nil {
+		return fmt.Errorf("resolve workspace %q: %w (create it with `garuda workspace create %s` or `garuda analyze <repo> --workspace %s --save`)", workspace, err, workspace, workspace)
+	}
 
 	files, err := collectFiles(targetPath)
 	if err != nil {
@@ -158,7 +165,7 @@ func ingestOneFile(
 	}
 	tmp.Close()
 
-	claims, err := markdown.ParseADRPublic(tmp.Name(), file, tenantID, workspace)
+	claims, err := markdown.ParseADRPublic(tmp.Name(), repoRelativeDocPath(file), tenantID, workspace)
 
 	if err != nil {
 		return 0, err
@@ -201,7 +208,7 @@ func collectFiles(targetPath string) ([]string, error) {
 			}
 			if f.IsDir() {
 				base := filepath.Base(path)
-				if path != targetPath && (strings.HasPrefix(base, ".") || base == "node_modules" || base == "vendor") {
+				if path != targetPath && (strings.HasPrefix(base, ".") || markdown.SkipRuleDocDir(base)) {
 					return filepath.SkipDir
 				}
 				return nil
@@ -525,4 +532,26 @@ func init() {
 	docsCmd.AddCommand(docsStatusCmd)
 	docsCmd.AddCommand(docsVerifyCmd)
 	rootCmd.AddCommand(docsCmd)
+}
+
+// repoRelativeDocPath names a document by its path in its git repository
+// ("server/AGENTS.md"), so a rule applies to the directory it is written
+// in and the stored path is the same on every machine. A file outside a
+// repository keeps the path it was given.
+func repoRelativeDocPath(file string) string {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return file
+	}
+	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			if rel, err := filepath.Rel(dir, abs); err == nil {
+				return filepath.ToSlash(rel)
+			}
+			return file
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return file
+		}
+	}
 }

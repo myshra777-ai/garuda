@@ -137,7 +137,10 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		moduleByPath[filePath] = moduleName
 		result.Stats.Files++
 
-		modID := deterministicID("typescript", "module", moduleName, filePath, 0)
+		// IDs name the file relative to the repository, so the same
+		// repository gives the same IDs wherever it is checked out.
+		idFile := repoRelativeFile(rootPath, filePath)
+		modID := deterministicID("typescript", "module", moduleName, idFile, 0)
 		moduleIDs[moduleName] = modID
 		result.Entities = append(result.Entities, EntityRecord{
 			ID:         modID,
@@ -153,7 +156,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		})
 
 		for _, cls := range m.Classes {
-			classID := deterministicID("typescript", "class", moduleName+"."+cls.Name, filePath, cls.LineStart)
+			classID := deterministicID("typescript", "class", moduleName+"."+cls.Name, idFile, cls.LineStart)
 			qualifiedIDs[moduleName+"."+cls.Name] = classID
 			classIDs[cls.Name] = classID
 			classModule[cls.Name] = moduleName
@@ -172,7 +175,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			result.Stats.Classes++
 
 			for _, mth := range cls.Methods {
-				methodID := deterministicID("typescript", "method", moduleName+"."+cls.Name+"."+mth.Name, filePath, mth.LineStart)
+				methodID := deterministicID("typescript", "method", moduleName+"."+cls.Name+"."+mth.Name, idFile, mth.LineStart)
 				qMethod := moduleName + "." + cls.Name + "." + mth.Name
 				qualifiedIDs[qMethod] = methodID
 				if mth.ReturnType != "" {
@@ -196,7 +199,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 
 		for _, iface := range m.Interfaces {
-			ifaceID := deterministicID("typescript", "interface", moduleName+"."+iface.Name, filePath, iface.LineStart)
+			ifaceID := deterministicID("typescript", "interface", moduleName+"."+iface.Name, idFile, iface.LineStart)
 			qualifiedIDs[moduleName+"."+iface.Name] = ifaceID
 			ifaceIDs[iface.Name] = ifaceID
 			result.Entities = append(result.Entities, EntityRecord{
@@ -215,7 +218,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 
 		for _, fn := range m.Functions {
-			fnID := deterministicID("typescript", "function", moduleName+"."+fn.Name, filePath, fn.LineStart)
+			fnID := deterministicID("typescript", "function", moduleName+"."+fn.Name, idFile, fn.LineStart)
 			qFn := moduleName + "." + fn.Name
 			qualifiedIDs[qFn] = fnID
 			if fn.ReturnType != "" {
@@ -238,7 +241,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 
 		for _, imp := range m.Imports {
-			impID := deterministicID("typescript", "import", moduleName+"::"+imp.Source, filePath, imp.Line)
+			impID := deterministicID("typescript", "import", moduleName+"::"+imp.Source, idFile, imp.Line)
 			result.Entities = append(result.Entities, EntityRecord{
 				ID:        impID,
 				Name:      imp.Source,
@@ -911,6 +914,14 @@ func deriveModuleName(root, filePath string) string {
 		return filepath.Base(root)
 	}
 	return rel
+}
+
+// repoRelativeFile is filePath relative to rootPath, with forward slashes.
+func repoRelativeFile(rootPath, filePath string) string {
+	if rel, err := filepath.Rel(rootPath, filePath); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(filePath)
 }
 
 func deterministicID(lang, kind, qualified, file string, line int) string {
