@@ -201,10 +201,14 @@ func collectFiles(targetPath string) ([]string, error) {
 			}
 			if f.IsDir() {
 				base := filepath.Base(path)
-				if path != targetPath && (strings.HasPrefix(base, ".") || base == "node_modules" || base == "vendor") {
+				if path != targetPath && (strings.HasPrefix(base, ".") || markdown.SkipRuleDocDir(base)) {
 					return filepath.SkipDir
 				}
 				return nil
+			}
+			rel, rErr := filepath.Rel(targetPath, path)
+			if rErr == nil && markdown.IsNonRuleDoc(filepath.ToSlash(rel)) {
+				return nil // changelogs and release history record changes, not rules
 			}
 			ext := strings.ToLower(filepath.Ext(f.Name()))
 			if supportedExtensions[ext] {

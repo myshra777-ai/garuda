@@ -1,4 +1,3 @@
-```markdown
 # Garuda Document Formats
 
 How to write documents that Garuda can extract verifiable claims from.
@@ -245,5 +244,3 @@ If none of those apply and the claim still does not appear, run `garuda docs ing
 4. **`UNVERIFIED` is not failure.** It means the claim exists but the verifier has not been able to check it. The most common reason is that the subject does not match any entity in the workspace. Fix the claim or analyze the repository it refers to.
 
 5. **The graph is scoped to a workspace.** A claim about `SQLModel` only verifies if the workspace you ingest into contains the sqlmodel repository.
-```
-

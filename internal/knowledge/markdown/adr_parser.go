@@ -96,6 +96,10 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 	currentSection := "Preamble"
 	lineNumber := 0
 	inCodeBlock := false
+	var fenceChar byte
+	fenceLen := 0
+	headerChecked := false
+	inGenerated := false
 
 	// The logical item being assembled from one or more source lines.
 	var item strings.Builder
@@ -114,17 +118,49 @@ func ParseADR(filePath string, tenantID uuid.UUID, workspace string) ([]knowledg
 		rawLine := scanner.Text()
 		line := strings.TrimSpace(rawLine)
 
+		// The contract Garuda writes into AGENTS.md, CLAUDE.md, .windsurfrules
+		// ... (between its START and END markers) is Garuda's output, not the
+		// team's rules: reading it back would count Garuda's own policies as
+		// rules the team wrote. Rules outside the markers are still read.
+		if strings.HasPrefix(line, GeneratedContractStart) {
+			flush()
+			inGenerated = true
+			continue
+		}
+		if inGenerated {
+			if strings.HasPrefix(line, GeneratedContractEnd) {
+				inGenerated = false
+			}
+			continue
+		}
+		if !headerChecked && line != "" {
+			headerChecked = true
+			if IsGeneratedContract(line) {
+				return nil, nil // an unmarked contract file from an older Garuda
+			}
+		}
+
 		// A blank line ends the current item.
 		if line == "" {
 			flush()
 			continue
 		}
 
-		// Toggle code block state
-		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			flush()
-			inCodeBlock = !inCodeBlock
-			continue
+		// Code blocks, as CommonMark defines them: a fence opens with three or
+		// more backticks or tildes and closes only with the same character,
+		// at least as many, and no info string. A toggle on every fence line
+		// inverted the rest of a document after one "```markdown" inside a
+		// block, turning examples into rules and rules into code.
+		if ch, n, info, ok := codeFence(line); ok {
+			if !inCodeBlock {
+				flush()
+				inCodeBlock, fenceChar, fenceLen = true, ch, n
+				continue
+			}
+			if ch == fenceChar && n >= fenceLen && info == "" {
+				inCodeBlock = false
+				continue
+			}
 		}
 		if inCodeBlock {
 			continue
@@ -184,6 +220,11 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 	var out []knowledge.ClaimIR
 	add := func(subj string, mod knowledge.Modality, pred knowledge.Predicate, obj string,
 		prov knowledge.ProvenanceClass, conf float64, raw string) {
+		// The store keeps a predicate in 64 characters; a longer one is not a
+		// predicate, and saving it would fail the whole document.
+		if len(pred) > maxPredicateLen {
+			return
+		}
 		c := newClaim(tenantID, workspace, filePath, docTitle, section, lineStart, raw, subj, mod, pred, obj, prov, conf)
 		c.LineEnd = lineEnd
 		out = append(out, c)
@@ -241,8 +282,10 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 	return out
 }
 
-// Longest subject and object kept for a plain-English rule.
+// Longest subject and object kept for a plain-English rule, and the
+// longest predicate the claim store holds.
 const (
+	maxPredicateLen      = 64
 	maxPlainSubjectWords = 4
 	maxPlainObjectWords  = 6
 )
@@ -406,7 +449,7 @@ func extractNaturalLanguageClaim(line string, modality knowledge.Modality) (stri
 	// modal was used as a noun phrase ("requires a continuous path"), not a
 	// subject-verb-object rule.
 	verb := strings.ToLower(parts[0])
-	if isStopword(verb) {
+	if isStopword(verb) || !verbRegex.MatchString(verb) {
 		return "", "", ""
 	}
 	predicate := knowledge.Predicate(verb)
@@ -511,13 +554,54 @@ var (
 	// listJoinRegex is the text between two names of one list.
 	parentheticalRegex   = regexp.MustCompile(`^\s*\([^)]*\)`)
 	listJoinRegex        = regexp.MustCompile(`(?i)^\s*(?:\([^)]*\))?\s*(?:,|/|\bor\b|\band\b|,\s*(?:or|and)\b)\s*$`)
-	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
+	conditionalTailRegex = regexp.MustCompile(`(?i)^[\s,)]*(?:before|after|unless|except|when|whenever|if|while|until|without|outside|inside|for)\b`)
 	fileExtensions       = map[string]bool{"yaml": true, "yml": true, "json": true, "md": true, "lock": true, "toml": true, "go": true, "py": true, "ts": true, "tsx": true, "js": true, "mod": true, "sum": true, "txt": true, "sh": true, "proto": true, "sql": true, "env": true, "cfg": true, "ini": true}
 	agentFileNames       = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
 	// Sections whose rules are explicitly not current: rejected options,
 	// history, examples.
 	nonNormativeSectionKeywords = []string{"alternative", "rejected", "considered", "history", "changelog", "example"}
 )
+
+var (
+	// verbRegex is a plain verb: letters and hyphens, at most 32 characters.
+	verbRegex = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
+	// envNameRegex is an ALL_CAPS environment variable or constant name.
+	envNameRegex = regexp.MustCompile(`^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$`)
+)
+
+// The contract Garuda writes into agent files: its title, and the markers
+// around it (internal/talon writes the same strings).
+const (
+	GeneratedContractMarker = "GARUDA TALON — ACTIVE ARCHITECTURAL CONTRACT"
+	GeneratedContractStart  = "<!-- GARUDA-TALON:START -->"
+	GeneratedContractEnd    = "<!-- GARUDA-TALON:END -->"
+)
+
+// IsGeneratedContract reports whether a document's first line is the header
+// of a contract Garuda generated.
+func IsGeneratedContract(firstLine string) bool {
+	return strings.Contains(strings.ToUpper(firstLine), GeneratedContractMarker)
+}
+
+// codeFence reads a CommonMark fence line: its character, length and info
+// string.
+func codeFence(line string) (ch byte, n int, info string, ok bool) {
+	if len(line) < 3 || (line[0] != '`' && line[0] != '~') {
+		return 0, 0, "", false
+	}
+	ch = line[0]
+	for n < len(line) && line[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0, "", false
+	}
+	info = strings.TrimSpace(line[n:])
+	if ch == '`' && strings.Contains(info, "`") {
+		return 0, 0, "", false // inline code, not a fence
+	}
+	return ch, n, info, true
+}
 
 type codeSymbol struct {
 	name string // without a trailing "()"
@@ -695,8 +779,23 @@ func subjectlessProhibition(sentence string) (knowledge.Predicate, []string) {
 				lastEnd = inClause[k].end
 			}
 		}
+		// "Never invoke `a`, `b` without explicit authorization (`APPROVER`)":
+		// a condition after the list makes the whole prohibition conditional,
+		// and the names after it are not forbidden calls.
+		if conditionalTailRegex.MatchString(sentence[inClause[j].end:]) {
+			return "", nil
+		}
 		i = j + 1
 	}
+	// An environment variable or constant (ALL_CAPS) is not something code
+	// calls.
+	kept := objs[:0]
+	for _, o := range objs {
+		if !envNameRegex.MatchString(o) {
+			kept = append(kept, o)
+		}
+	}
+	objs = kept
 	// "Do not use `Div` before exact rounding decisions" forbids a use in a
 	// situation, not every call; a call-graph check cannot see the situation.
 	if len(objs) > 0 && conditionalTailRegex.MatchString(sentence[lastEnd:]) {

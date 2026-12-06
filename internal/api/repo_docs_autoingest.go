@@ -22,17 +22,19 @@ import (
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
-// Limits for documents taken from a repository when it is added. Documents
-// past a limit are counted and reported in docCoverage, never dropped
-// silently. GARUDA_MAX_AUTO_DOCS raises or lowers the document limit.
+// Limits for documents taken from a repository when it is added. Every
+// rules document is read however deep it sits and however many there are;
+// only a single file larger than maxAutoDocBytes is left out, and that is
+// counted and reported in docCoverage, never dropped silently.
+// GARUDA_MAX_AUTO_DOCS sets a document limit if one is wanted.
 const (
-	defaultMaxAutoDocs = 200
-	maxAutoDocBytes    = 256 << 10
-	maxAutoDocDepth    = 16
+	defaultMaxAutoDocs = 0 // no limit
+	maxAutoDocBytes    = 4 << 20
 	maxOmittedListed   = 25
 )
 
-// maxAutoDocs is the number of documents read from one repository.
+// maxAutoDocs is the number of documents read from one repository; 0 means
+// no limit.
 func maxAutoDocs() int {
 	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("GARUDA_MAX_AUTO_DOCS"))); err == nil && v > 0 {
 		return v
@@ -91,15 +93,6 @@ type repoRuleDoc struct {
 	DocType string // AGENT_RULES or ADR
 }
 
-// Directories whose documents are not the project's own current rules.
-var autoDocSkipDirs = map[string]bool{
-	".git": true, "node_modules": true, "vendor": true, ".garuda": true,
-	"third_party": true, "third-party": true, "dist": true, "build": true,
-	"testdata": true, "fixtures": true, "__fixtures__": true, "__tests__": true,
-	"examples": true, "example": true, "samples": true, ".venv": true, "venv": true,
-	"site-packages": true, "__pycache__": true, ".next": true, "coverage": true,
-}
-
 // Directory names that hold decision records.
 var adrDirNames = map[string]bool{
 	"adr": true, "adrs": true, "decisions": true, "decision-records": true,
@@ -139,7 +132,7 @@ func discoverRepoRuleDocs(root string) ([]repoRuleDoc, docCoverage) {
 			if path == root {
 				return nil
 			}
-			if autoDocSkipDirs[strings.ToLower(d.Name())] {
+			if markdown.SkipRuleDocDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -148,7 +141,7 @@ func discoverRepoRuleDocs(root string) ([]repoRuleDoc, docCoverage) {
 			return nil // symlinks could point outside the repository
 		}
 		lowerName := strings.ToLower(d.Name())
-		if strings.Contains(lowerName, "template") {
+		if strings.Contains(lowerName, "template") || markdown.IsNonRuleDoc(rel) {
 			return nil
 		}
 		docType := ""
@@ -180,8 +173,6 @@ func discoverRepoRuleDocs(root string) ([]repoRuleDoc, docCoverage) {
 			cov.omit(rel, "empty")
 		case info.Size() > maxAutoDocBytes:
 			cov.omit(rel, "too_large")
-		case strings.Count(rel, "/") > maxAutoDocDepth:
-			cov.omit(rel, "too_deep")
 		default:
 			out = append(out, repoRuleDoc{AbsPath: path, RelPath: rel, DocType: docType})
 		}
@@ -199,7 +190,7 @@ func discoverRepoRuleDocs(root string) ([]repoRuleDoc, docCoverage) {
 		}
 		return out[i].RelPath < out[j].RelPath
 	})
-	if len(out) > limit {
+	if limit > 0 && len(out) > limit {
 		for _, d := range out[limit:] {
 			cov.omit(d.RelPath, "over_limit")
 		}
