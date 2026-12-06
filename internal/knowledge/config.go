@@ -119,7 +119,7 @@ func (cfg *WorkspaceConfig) ResolveDocPaths() ([]string, error) {
 				}
 				if f.IsDir() {
 					base := filepath.Base(path)
-					if path != doc.Path && (strings.HasPrefix(base, ".") || base == "node_modules" || base == "vendor") {
+					if path != doc.Path && ((strings.HasPrefix(base, ".") && base != ".claude" && base != ".cursor" && base != ".agents" && base != ".github" && base != ".windsurf" && base != ".codex") || base == "node_modules" || base == "vendor") {
 						return filepath.SkipDir
 					}
 					return nil

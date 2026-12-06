@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -476,9 +477,25 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 			return StatusUnverified, fmt.Sprintf("OUT_OF_SCOPE: the rule comes from %s and applies to %s/, which has no indexed code", c.DocumentPath, scope), nil
 		}
 	}
+	approvedHelpers := extractApprovedHelpers(c.RawStatement)
+	if len(approvedHelpers) > 0 {
+		usersFrom += `
+		  AND LOWER(ef.name) <> ALL($6::text[])
+		  AND NOT EXISTS (
+		        SELECT 1 FROM unnest($6::text[]) AS h
+		        WHERE LOWER(COALESCE(ef.file_path, '')) LIKE '%/' || h || '.%'
+		           OR LOWER(COALESCE(ef.file_path, '')) LIKE '%/' || h || '/%'
+		      )`
+	}
 	var count int
-	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe).Scan(&count); err != nil {
-		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
+	var countErr error
+	if len(approvedHelpers) > 0 {
+		countErr = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers).Scan(&count)
+	} else {
+		countErr = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe).Scan(&count)
+	}
+	if countErr != nil {
+		return StatusUnverified, "QUERY_FAILED: " + countErr.Error(), nil
 	}
 	if count == 0 {
 		if scope != "" {
@@ -487,14 +504,21 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
 	}
 
-	rows, err := e.pool.Query(ctx, `
+	querySQL := `
 		SELECT DISTINCT ON (ef.file_path, ef.line_start, ef.id) ef.id, ef.name,
 		       COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''),
 		       COALESCE(NULLIF(cl.line_start, 0), ef.line_start, 0)
-		`+usersFrom+`
+		` + usersFrom + `
 		ORDER BY ef.file_path, ef.line_start, ef.id, cl.line_start
 		LIMIT 3
-	`, tenantID, workspaceID, name, qualifier, scopeRe)
+	`
+	var rows pgx.Rows
+	var err error
+	if len(approvedHelpers) > 0 {
+		rows, err = e.pool.Query(ctx, querySQL, tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers)
+	} else {
+		rows, err = e.pool.Query(ctx, querySQL, tenantID, workspaceID, name, qualifier, scopeRe)
+	}
 	if err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
 	}
@@ -562,4 +586,49 @@ func SameDocumentSQL(a, b string) string {
 	return "(" + a + " = " + b +
 		" OR (left(" + a + ", 1) = '/' AND left(" + b + ", 1) <> '/' AND right(" + a + ", length(" + b + ") + 1) = ('/' || " + b + "))" +
 		" OR (left(" + b + ", 1) = '/' AND left(" + a + ", 1) <> '/' AND right(" + b + ", length(" + a + ") + 1) = ('/' || " + a + ")))"
+}
+
+var (
+	positiveCueRe = regexp.MustCompile(`(?i)(?:;|—|–|,|\.)\s*(?:always\s+)?(?:use|prefer|call|go\s+through|route\s+through)\b|\b(?:prefer|instead\s+use|use\s+the\s+helper)\b`)
+	backtickIDRe  = regexp.MustCompile("`([A-Za-z0-9_./-]+)(?:\\(\\))?`")
+)
+
+// extractApprovedHelpers parses wrapper/helper identifiers explicitly
+// recommended by a prohibition rule (e.g. "Never call `ui.box`; use
+// `renderBox()` instead") so calls inside the approved helper itself are
+// not flagged as false-positive contradictions.
+func extractApprovedHelpers(statement string) []string {
+	loc := positiveCueRe.FindStringIndex(statement)
+	if loc == nil {
+		return nil
+	}
+	clause := statement[loc[0]:]
+	matches := backtickIDRe.FindAllStringSubmatch(clause, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		tok := strings.TrimSpace(m[1])
+		tok = strings.TrimSuffix(tok, "()")
+		if tok == "" {
+			continue
+		}
+		parts := strings.FieldsFunc(tok, func(r rune) bool { return r == '.' || r == '/' })
+		for _, part := range parts {
+			clean := strings.ToLower(strings.TrimSpace(part))
+			if len(clean) < 3 || clean == "py" || clean == "ts" || clean == "go" || clean == "js" || clean == "src" || clean == "pkg" {
+				continue
+			}
+			if !seen[clean] {
+				seen[clean] = true
+				out = append(out, clean)
+			}
+		}
+	}
+	return out
 }
