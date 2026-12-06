@@ -78,6 +78,9 @@ func resolveSmartEmail(flagVal string) string {
 	if v := strings.TrimSpace(os.Getenv("GARUDA_EMAIL")); v != "" {
 		return v
 	}
+	if v := strings.TrimSpace(os.Getenv("GARUDA_OWNER_EMAIL")); v != "" {
+		return v
+	}
 	if out, err := exec.Command("git", "config", "user.email").Output(); err == nil {
 		if email := strings.TrimSpace(string(out)); email != "" && strings.Contains(email, "@") {
 			return email
@@ -328,22 +331,23 @@ var initCmd = &cobra.Command{
 		_ = os.WriteFile(claudeConfigPath, claudeOut, 0644)
 		fmt.Printf("  ✓ Configured Claude Desktop MCP (%s)\n", claudeConfigPath)
 
-		// 8. Optional initial repository analysis
-		if !initSkipScanFlag && targetPath != "" {
-			fmt.Printf("\n🔍 Performing AST & call-graph scan on '%s'...\n", targetPath)
-			rootCmd.SetArgs([]string{"analyze", targetPath, "--workspace", workspaceName, "--save"})
-			if err := rootCmd.Execute(); err != nil {
-				return fmt.Errorf("initial analysis failed: %w", err)
-			}
-		}
-
-		// 9. Compile & Install Garuda Talon Active Enforcement (Contract + Cursor/Claude/Agents/Git Hooks)
+		// 8. Compile & Install Garuda Talon Active Enforcement first so the
+		// subsequent AST build receipt seals the final worktree without drift.
 		policyDir := filepath.Join(absTarget, "policies")
 		contract, _ := talon.CompileContract(ctx, pool, tenantID, ws.ID, workspaceName, policyDir)
 		if talonSummary, tErr := talon.InstallHooks(absTarget, selfPath, mcpPath, dbURL, workspaceName, contract); tErr == nil {
 			fmt.Printf("  ✓ Installed Garuda Talon Active Contract (%s)\n", talonSummary.ContractPath)
 			fmt.Printf("  ✓ Installed Active Cursor Rule (%s) & MCP (%s)\n", talonSummary.CursorRulePath, talonSummary.CursorMCPPath)
 			fmt.Printf("  ✓ Installed Claude Code Active Hooks (%s) & CLAUDE.md / AGENTS.md\n", talonSummary.ClaudeSettings)
+		}
+
+		// 9. Optional initial repository analysis (after hook/contract installation)
+		if !initSkipScanFlag && targetPath != "" {
+			fmt.Printf("\n🔍 Performing AST & call-graph scan on '%s'...\n", targetPath)
+			rootCmd.SetArgs([]string{"analyze", targetPath, "--workspace", workspaceName, "--save"})
+			if err := rootCmd.Execute(); err != nil {
+				return fmt.Errorf("initial analysis failed: %w", err)
+			}
 		}
 
 		fmt.Println("\n══════════════════════════════════════════════════════════════════")

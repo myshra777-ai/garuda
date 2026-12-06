@@ -24,7 +24,7 @@ var reportFileNameRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 // handlers with the caller's own request, so the PDF never contains data the
 // caller could not already see.
 func (s *Server) HandleDashboardReportPDF(w http.ResponseWriter, r *http.Request) {
-	fetch := func(h http.HandlerFunc, path string) []byte {
+	fetchWithStatus := func(h http.HandlerFunc, path string) ([]byte, int) {
 		req := r.Clone(r.Context())
 		u := *r.URL
 		u.Path = path
@@ -34,12 +34,20 @@ func (s *Server) HandleDashboardReportPDF(w http.ResponseWriter, r *http.Request
 		rec := httptest.NewRecorder()
 		h(rec, req)
 		if rec.Code != http.StatusOK {
-			return nil
+			return nil, rec.Code
 		}
-		return rec.Body.Bytes()
+		return rec.Body.Bytes(), rec.Code
 	}
-	stats := fetch(s.HandleDashboardStats, "/api/v1/dashboard/stats")
+	fetch := func(h http.HandlerFunc, path string) []byte {
+		b, _ := fetchWithStatus(h, path)
+		return b
+	}
+	stats, statsCode := fetchWithStatus(s.HandleDashboardStats, "/api/v1/dashboard/stats")
 	if stats == nil {
+		if statsCode == http.StatusUnauthorized || statsCode == http.StatusForbidden || statsCode == http.StatusNotFound {
+			writeJSONError(w, statsCode, "workspace not accessible for report generation", nil)
+			return
+		}
 		writeJSONError(w, http.StatusBadGateway, "could not load this workspace's statistics for the report", nil)
 		return
 	}

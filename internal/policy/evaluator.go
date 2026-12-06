@@ -237,11 +237,20 @@ func filterEvidenceByDiffScope(predType string, in Evidence, scope *DiffScopeFil
 				break
 			}
 		}
-		if !noteMatches && predType == "cycle_exists" && len(scope.TouchedPackages) > 0 {
-			for pkg := range scope.TouchedPackages {
-				if pkg != "" && strings.Contains(note, pkg) {
-					noteMatches = true
-					break
+		if !noteMatches && len(scope.TouchedPackages) > 0 {
+			if predType == "cycle_exists" {
+				for pkg := range scope.TouchedPackages {
+					if pkg != "" && strings.Contains(note, pkg) {
+						noteMatches = true
+						break
+					}
+				}
+			} else if (predType == "layer_violation" || predType == "claim_exists") && strings.Contains(note, "IMPORTS") {
+				for pkg := range scope.TouchedPackages {
+					if pkg != "" && (strings.Contains(note, " "+pkg+" ->") || strings.Contains(note, "/"+pkg+" ->") || strings.Contains(note, " "+pkg+".")) {
+						noteMatches = true
+						break
+					}
 				}
 			}
 		}
