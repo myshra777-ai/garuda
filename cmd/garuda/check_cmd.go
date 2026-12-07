@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/briefing"
 	"github.com/myshra777-ai/garuda/internal/diff"
@@ -202,9 +203,15 @@ var checkCmd = &cobra.Command{
 			for _, d := range deltas {
 				covIn.ChangedFiles = append(covIn.ChangedFiles, d.FilePath)
 			}
-			if dErr == nil && diff.HasSourceFileDeltas(deltas) && checkAutoIndexFlag {
+			// The graph still holds an earlier check's uncommitted changes
+			// (say a file that change added and this tree no longer has). An
+			// incremental sync of a clean tree is skipped, so re-index the
+			// whole tree: otherwise the check judges code that is gone.
+			srcDeltas := dErr == nil && diff.HasSourceFileDeltas(deltas)
+			staleDirty := dErr == nil && checkAutoIndexFlag && !srcDeltas && graphHoldsUncommittedState(ctx, st.Pool(), wsID)
+			if dErr == nil && checkAutoIndexFlag && (srcDeltas || staleDirty) {
 				workspaceFlag = wsName
-				incrementalFlag = true
+				incrementalFlag = srcDeltas
 				saveFlag = true
 				analyzeTargetFlag = platformStr
 				analyzeTagsFlag = checkTagsFlag
@@ -737,6 +744,18 @@ func saveCheckDecision(ctx context.Context, st *store.PostgresStore, tenantID, w
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`, tenantID, workspaceID, d.GovernanceOutcome, d.DiffMode, coverage, raw)
 	return err
+}
+
+// graphHoldsUncommittedState reports whether the workspace's saved graph was
+// last synced from a working tree with uncommitted changes. A check on a tree
+// without those changes must re-index first: an incremental sync of a clean
+// tree is skipped, so the graph would keep the earlier change's code.
+func graphHoldsUncommittedState(ctx context.Context, pool *pgxpool.Pool, wsID uuid.UUID) bool {
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM repositories WHERE workspace_id = $1 AND current_commit LIKE '%-dirty'`, wsID).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
 }
 
 // diffScopeForRules turns a diff into the scope the rule evaluator uses to
