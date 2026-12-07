@@ -604,7 +604,7 @@ func SameDocumentSQL(a, b string) string {
 }
 
 var (
-	positiveCueRe = regexp.MustCompile(`(?i)(?:;|—|–|,|\.)\s*(?:always\s+)?(?:use|prefer|call|go\s+through|route\s+through)\b|\b(?:prefer|instead\s+use|use\s+the\s+helper)\b`)
+	positiveCueRe = regexp.MustCompile(`(?i)(?:^|;|—|–|,|\.)\s*(?:always\s+)?(?:use|prefer|call|go\s+through|route\s+through)\b|\b(?:prefer|instead\s+use|use\s+the\s+helper)\b`)
 	backtickIDRe  = regexp.MustCompile("`([A-Za-z0-9_./-]+)(?:\\(\\))?`")
 )
 
@@ -618,6 +618,9 @@ func extractApprovedHelpers(statement string) []string {
 		return nil
 	}
 	clause := statement[loc[0]:]
+	if negLoc := regexp.MustCompile(`(?i)\b(?:never|do not|don't|must not|avoid)\s+(?:call|use|import)`).FindStringIndex(clause); negLoc != nil && negLoc[0] > 0 {
+		clause = clause[:negLoc[0]]
+	}
 	matches := backtickIDRe.FindAllStringSubmatch(clause, -1)
 	if len(matches) == 0 {
 		return nil
