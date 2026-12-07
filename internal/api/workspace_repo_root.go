@@ -67,6 +67,52 @@ func workspaceRepoRoot(ctx context.Context, pgStore *store.PostgresStore, worksp
 			return serverRoot
 		}
 	}
+	// A repository onboarded from a local path stores its git remote as the
+	// URL, not the checkout path. Fall back to where its code was indexed:
+	// the directory every indexed absolute file path shares, walked up to the
+	// enclosing git root, so services.yaml and CODEOWNERS load for any local
+	// checkout, not only the dashboard server's own repository.
+	return indexedRepoRoot(ctx, pgStore, workspaceID)
+}
+
+// indexedRepoRoot returns the git root that contains every indexed file of
+// the workspace, or "" when paths are relative or no such directory exists.
+func indexedRepoRoot(ctx context.Context, pgStore *store.PostgresStore, workspaceID uuid.UUID) string {
+	var lo, hi string
+	if err := pgStore.Pool().QueryRow(ctx, `
+		SELECT COALESCE(MIN(file_path), ''), COALESCE(MAX(file_path), '')
+		  FROM entities
+		 WHERE workspace_id = $1 AND kind != 'external' AND file_path LIKE '/%'
+	`, workspaceID).Scan(&lo, &hi); err != nil || lo == "" || hi == "" {
+		return ""
+	}
+	dir := sharedDir(lo, hi)
+	for d := dir; d != "" && d != "/" && d != "."; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+	}
+	if isDir(dir) {
+		return dir
+	}
+	return ""
+}
+
+// sharedDir is the longest directory both absolute paths start with. The
+// lexicographically smallest and largest paths share exactly the directory
+// every path between them shares.
+func sharedDir(a, b string) string {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	if n == len(a) && n == len(b) {
+		return filepath.Dir(a)
+	}
+	prefix := a[:n]
+	if i := strings.LastIndex(prefix, "/"); i > 0 {
+		return prefix[:i]
+	}
 	return ""
 }
 

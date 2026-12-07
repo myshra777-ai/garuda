@@ -866,7 +866,12 @@ func RunGuard(
 	if pool != nil && workspaceID != uuid.Nil {
 		ke := knowledge.NewEvaluator(pool)
 		if opts.NetNewOnly && diffRes != nil {
-			ruleScope := &knowledge.DiffScope{AddedImports: diffRes.AddedImports}
+			ruleScope := &knowledge.DiffScope{AddedImports: diffRes.AddedImports, ChangedLines: map[string][]knowledge.LineSpan{}}
+			for _, d := range diffRes.Deltas {
+				for _, h := range d.Hunks {
+					ruleScope.ChangedLines[d.FilePath] = append(ruleScope.ChangedLines[d.FilePath], knowledge.LineSpan{Start: h.Start, End: h.End})
+				}
+			}
 			for _, te := range diffRes.TouchedEntities {
 				if te.ExactHunk && te.ID != uuid.Nil {
 					ruleScope.TouchedEntityIDs = append(ruleScope.TouchedEntityIDs, te.ID)

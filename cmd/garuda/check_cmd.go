@@ -744,7 +744,7 @@ func saveCheckDecision(ctx context.Context, st *store.PostgresStore, tenantID, w
 // entities whose lines the diff touches (exact hunk matches only, not the
 // whole-file fallback) and the imports it adds.
 func diffScopeForRules(res *diff.TargetResolution) *knowledge.DiffScope {
-	scope := &knowledge.DiffScope{AddedImports: res.AddedImports}
+	scope := &knowledge.DiffScope{AddedImports: res.AddedImports, ChangedLines: changedLinesForRules(res)}
 	for _, te := range res.TouchedEntities {
 		if !te.ExactHunk {
 			continue
@@ -754,4 +754,16 @@ func diffScopeForRules(res *diff.TargetResolution) *knowledge.DiffScope {
 		}
 	}
 	return scope
+}
+
+// changedLinesForRules returns the line ranges each changed file's diff
+// writes, keyed by repository-relative path, for the rule evaluator.
+func changedLinesForRules(res *diff.TargetResolution) map[string][]knowledge.LineSpan {
+	out := map[string][]knowledge.LineSpan{}
+	for _, d := range res.Deltas {
+		for _, h := range d.Hunks {
+			out[d.FilePath] = append(out[d.FilePath], knowledge.LineSpan{Start: h.Start, End: h.End})
+		}
+	}
+	return out
 }

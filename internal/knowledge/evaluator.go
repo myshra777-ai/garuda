@@ -114,6 +114,35 @@ func scopePattern(root, scope string) string {
 type DiffScope struct {
 	TouchedEntityIDs []uuid.UUID
 	AddedImports     []string
+	// ChangedLines maps a repository-relative file to the line ranges the
+	// diff writes (new-file numbering, the numbering the re-indexed graph
+	// uses). When set, a code rule is net-new only if one of its offending
+	// calls sits on a changed line: editing an unrelated line of a function
+	// that already broke the rule does not make the change a new violation.
+	ChangedLines map[string][]LineSpan
+}
+
+// LineSpan is an inclusive range of lines.
+type LineSpan struct{ Start, End int }
+
+// lineChanged reports whether file:line falls on a line the diff writes.
+// file may be absolute; it is matched against the repository-relative keys
+// by suffix on a path boundary.
+func (s *DiffScope) lineChanged(file string, line int) bool {
+	if s == nil || line <= 0 {
+		return false
+	}
+	for rel, spans := range s.ChangedLines {
+		if file != rel && !strings.HasSuffix(file, "/"+rel) {
+			continue
+		}
+		for _, sp := range spans {
+			if line >= sp.Start && line <= sp.End {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // WithDiffScope returns the evaluator narrowed to a diff. A nil scope keeps
@@ -652,7 +681,36 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
 	}
 
-	if e.diff != nil && len(e.diff.TouchedEntityIDs) > 0 {
+	if e.diff != nil && len(e.diff.ChangedLines) > 0 {
+		// Net-new only when an offending call sits on a line this diff writes.
+		// A call site recorded without a line falls back to "its function is
+		// touched".
+		var siteRows pgx.Rows
+		var sErr error
+		if len(approvedHelpers) > 0 {
+			siteRows, sErr = e.pool.Query(ctx, `SELECT DISTINCT ef.id, COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+usersFrom,
+				tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers)
+		} else {
+			siteRows, sErr = e.pool.Query(ctx, `SELECT DISTINCT ef.id, COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+usersFrom,
+				tenantID, workspaceID, name, qualifier, scopeRe)
+		}
+		if sErr == nil {
+			touched := e.touchedSet()
+			for siteRows.Next() {
+				var id uuid.UUID
+				var file string
+				var line int
+				if siteRows.Scan(&id, &file, &line) != nil {
+					continue
+				}
+				if e.diff.lineChanged(file, line) || (line <= 0 && touched[id]) {
+					e.claimTouched = true
+					break
+				}
+			}
+			siteRows.Close()
+		}
+	} else if e.diff != nil && len(e.diff.TouchedEntityIDs) > 0 {
 		// Does the diff touch one of the offending functions?
 		var touchedCount int
 		if len(approvedHelpers) > 0 {
