@@ -252,6 +252,13 @@ func filterEvidenceByDiffScope(predType string, in Evidence, scope *DiffScopeFil
 						break
 					}
 				}
+				// A touched package can already hold the import: it is net-new
+				// only when the diff writes that import.
+				if noteMatches {
+					if i := strings.LastIndex(note, "->"); i >= 0 && !scope.ImportAdded(strings.Fields(note[i+2:] + " ")[0]) {
+						noteMatches = false
+					}
+				}
 			}
 		}
 

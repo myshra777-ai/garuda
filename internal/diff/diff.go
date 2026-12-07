@@ -44,6 +44,10 @@ type FileDelta struct {
 	AddedLines   int         `json:"added_lines"`
 	DeletedLines int         `json:"deleted_lines"`
 	Hunks        []LineRange `json:"hunks"`
+	// AddedImports are the import paths written on lines this diff adds
+	// (Go, Python, TypeScript/JavaScript), so an import violation can be
+	// told apart from an import that was already there.
+	AddedImports []string `json:"added_imports,omitempty"`
 }
 
 // TouchedEntity represents an AST entity whose source span overlaps a diff hunk
@@ -75,6 +79,9 @@ type TargetResolution struct {
 	// in the indexed graph. A changed source file missing from this list was
 	// not analyzed (new since the last index, or outside the indexed tree).
 	ResolvedFiles []string `json:"resolved_files"`
+	// AddedImports is the union of the deltas' AddedImports, sorted. It is
+	// nil when the target came from a file list rather than a diff.
+	AddedImports []string `json:"added_imports,omitempty"`
 }
 
 var hunkHeaderRe = regexp.MustCompile(`^@@\s+-[0-9]+(?:,[0-9]+)?\s+\+([0-9]+)(?:,([0-9]+))?\s+@@`)
@@ -152,6 +159,9 @@ func ParseUnifiedDiff(raw string) []FileDelta {
 		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
 			if current != nil {
 				current.AddedLines++
+				if imp := importPathOnLine(current.FilePath, line[1:]); imp != "" {
+					current.AddedImports = append(current.AddedImports, imp)
+				}
 			}
 		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
 			if current != nil {
@@ -399,6 +409,20 @@ func ResolveTouchedEntities(
 	}
 	sort.Strings(res.TouchedPackages)
 
+	if res.Mode != "files" {
+		added := map[string]bool{}
+		for _, d := range res.Deltas {
+			for _, imp := range d.AddedImports {
+				added[imp] = true
+			}
+		}
+		res.AddedImports = make([]string, 0, len(added))
+		for imp := range added {
+			res.AddedImports = append(res.AddedImports, imp)
+		}
+		sort.Strings(res.AddedImports)
+	}
+
 	for f := range resolvedSet {
 		res.ResolvedFiles = append(res.ResolvedFiles, f)
 	}
@@ -465,4 +489,50 @@ func matchFileDelta(entityFilePath, absRoot string, fileSet map[string]FileDelta
 		}
 	}
 	return FileDelta{}, false
+}
+
+var (
+	goImportLineRe = regexp.MustCompile(`^\s*(?:import\s+)?(?:[A-Za-z_.][A-Za-z0-9_]*\s+)?"([^"\s]+)"\s*(?://.*)?$`)
+	pyImportLineRe = regexp.MustCompile(`^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import\b|import\s+([A-Za-z0-9_.]+))`)
+	jsImportLineRe = regexp.MustCompile(`(?:\bfrom\s+|\bimport\s+|\brequire\(\s*|\bimport\(\s*)['"]([^'"]+)['"]`)
+)
+
+// importPathOnLine returns the import path an added source line declares, or
+// "" when the line is not an import. Go import blocks put each path on its own
+// line ("\t\"pkg/path\"" or "\talias \"pkg/path\""), which the Go pattern
+// accepts only in .go files; a trailing comma (a string literal in a slice)
+// does not match.
+func importPathOnLine(filePath, line string) string {
+	switch strings.ToLower(filepath.Ext(filePath)) {
+	case ".go":
+		if m := goImportLineRe.FindStringSubmatch(line); m != nil {
+			return m[1]
+		}
+	case ".py":
+		if m := pyImportLineRe.FindStringSubmatch(line); m != nil {
+			if m[1] != "" {
+				return m[1]
+			}
+			return m[2]
+		}
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
+		if m := jsImportLineRe.FindStringSubmatch(line); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// AddedImportSet returns the diff's added imports as a set for a policy
+// scope filter, or nil when imports were not tracked (nil resolution or a
+// file list).
+func AddedImportSet(res *TargetResolution) map[string]bool {
+	if res == nil || res.AddedImports == nil {
+		return nil
+	}
+	set := make(map[string]bool, len(res.AddedImports))
+	for _, imp := range res.AddedImports {
+		set[imp] = true
+	}
+	return set
 }

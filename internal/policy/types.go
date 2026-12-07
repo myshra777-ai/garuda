@@ -7,6 +7,7 @@
 package policy
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -85,8 +86,13 @@ type Outcome struct {
 type DiffScopeFilter struct {
 	TouchedEntityIDs map[uuid.UUID]bool `json:"touched_entity_ids,omitempty"`
 	TouchedPackages  map[string]bool    `json:"touched_packages,omitempty"`
-	OnlyNetNew       bool               `json:"only_net_new"`
-	IncludeFixtures  bool               `json:"include_fixtures,omitempty"`
+	// AddedImports holds the import paths the diff adds. When non-nil, a
+	// package-level IMPORTS violation is net-new only if the diff adds that
+	// import; an import that was already in the package stays baseline even
+	// though the package is touched.
+	AddedImports    map[string]bool `json:"added_imports,omitempty"`
+	OnlyNetNew      bool            `json:"only_net_new"`
+	IncludeFixtures bool            `json:"include_fixtures,omitempty"`
 }
 
 // MatchesEntity returns true if the filter is inactive or the entity/package
@@ -139,4 +145,34 @@ type Evidence struct {
 	ReasoningNotes    []string               `json:"reasoning_notes,omitempty"`
 	BaselineNotes     []string               `json:"baseline_notes,omitempty"`
 	BuildContext      *analyzer.BuildContext `json:"build_context,omitempty"`
+}
+
+// ImportAdded reports whether the diff adds an import of target, the
+// right-hand side of an IMPORTS note ("store -> api", "polar.kit -> polar.models",
+// "src/models -> src/routers"). A nil AddedImports means imports were not
+// tracked (a file list, not a diff), and every target counts as added.
+func (f *DiffScopeFilter) ImportAdded(target string) bool {
+	if f == nil || f.AddedImports == nil {
+		return true
+	}
+	want := lastImportSegment(target)
+	if want == "" {
+		return true
+	}
+	for imp := range f.AddedImports {
+		for _, seg := range strings.FieldsFunc(imp, func(r rune) bool { return r == '/' || r == '.' }) {
+			if seg == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func lastImportSegment(target string) string {
+	segs := strings.FieldsFunc(strings.TrimSpace(target), func(r rune) bool { return r == '/' || r == '.' })
+	if len(segs) == 0 {
+		return ""
+	}
+	return segs[len(segs)-1]
 }
