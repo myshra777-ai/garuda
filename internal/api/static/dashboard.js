@@ -6091,9 +6091,12 @@ async function refreshTeamsStudio() {
         var res = await fetch("/api/v1/dashboard/pr-brief?workspace=" + encodeURIComponent(WORKSPACE), { headers: { "Accept": "application/json" } });
         if (res.ok) {
             var d = await res.json();
-            var svcs = (d && d.impacted_services) || [];
-            var eps = (d && d.reached_entrypoints) || [];
-            var owners = (d && d.impacted_owners) || [];
+            // The endpoint returns { workspace, target, brief: {...}, markdown };
+            // read the brief the same way the Change Review page does.
+            var b = (d && d.brief) || d || {};
+            var svcs = b.impacted_services || [];
+            var eps = b.reached_entrypoints || [];
+            var owners = b.impacted_owners || [];
             teamsLatestBriefMarkdown = (d && d.markdown) || "";
             var ks = document.getElementById("ts-kpi-services");
             var ke = document.getElementById("ts-kpi-entrypoints");
@@ -6134,7 +6137,22 @@ async function refreshTeamsStudio() {
                 var dd = await dRes.json();
                 var items = (dd && (dd.decisions || dd.items)) || [];
                 if (!items.length) {
-                    feedBody.innerHTML = '<div class="row-meta">No PR checks or Merkle verdicts recorded yet in this workspace.</div>';
+                    // Proposed decisions are empty in most workspaces; a governance
+                    // check is recorded separately, so show the latest one instead.
+                    var lc = null;
+                    try {
+                        var lRes = await fetch("/api/v1/dashboard/checks/latest?workspace=" + encodeURIComponent(WORKSPACE), { headers: { "Accept": "application/json" } });
+                        if (lRes.ok) lc = await lRes.json();
+                    } catch (e2) { lc = null; }
+                    if (lc && lc.available && lc.decision) {
+                        var ld = lc.decision;
+                        var lTitle = "garuda check" + (ld.target_symbol ? " · " + ld.target_symbol : "");
+                        var lMeta = (ld.governance_outcome || "RECORDED") + (lc.created_at ? " · " + formatPlanDate(lc.created_at) : "") +
+                            (ld.affected_entities != null ? " · " + ld.affected_entities + " affected" : "");
+                        feedBody.innerHTML = '<div class="list"><div class="list-row"><div class="row-main"><div class="row-title">' + escapeHTML(lTitle) + '</div><div class="row-meta mono">' + escapeHTML(lMeta) + '</div></div></div></div>';
+                    } else {
+                        feedBody.innerHTML = '<div class="row-meta">No PR checks or Merkle verdicts recorded yet in this workspace.</div>';
+                    }
                 } else {
                     feedBody.innerHTML = '<div class="list">' + items.slice(0, 6).map(function(it) {
                         var title = it.title || it.summary || it.decision_id || "Governance Verdict";

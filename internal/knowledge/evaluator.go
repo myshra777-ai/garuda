@@ -605,46 +605,63 @@ func SameDocumentSQL(a, b string) string {
 
 var (
 	positiveCueRe = regexp.MustCompile(`(?i)(?:^|;|—|–|,|\.)\s*(?:always\s+)?(?:use|prefer|call|go\s+through|route\s+through)\b|\b(?:prefer|instead\s+use|use\s+the\s+helper)\b`)
-	backtickIDRe  = regexp.MustCompile("`([A-Za-z0-9_./-]+)(?:\\(\\))?`")
+	// describesHelperRe matches a sentence that names the approved way by
+	// description rather than command: "A boxed block of output is a
+	// `section(title, body)`", "A heading without a box is `heading(title)`".
+	describesHelperRe = regexp.MustCompile("(?i)\\b(?:is|are)\\s+(?:a|an|the)?\\s*`")
+	// prohibitionRe marks the sentence that states the ban itself; its
+	// identifiers are the forbidden targets, never helpers.
+	prohibitionRe = regexp.MustCompile(`(?i)\b(?:never|do\s+not|don't|must\s+not|avoid|no\s+longer)\b`)
+	// backtickIDRe takes an identifier, a dotted name or a module path, with
+	// optional call arguments: `renderBox()`, `section(title, body)`,
+	// `@/utils/sections`.
+	backtickIDRe  = regexp.MustCompile("`([@A-Za-z0-9_./-]+)(?:\\([^`]*\\))?`")
+	sentenceEndRe = regexp.MustCompile(`[.;]\s+|\n+`)
 )
 
-// extractApprovedHelpers parses wrapper/helper identifiers explicitly
-// recommended by a prohibition rule (e.g. "Never call `ui.box`; use
-// `renderBox()` instead") so calls inside the approved helper itself are
-// not flagged as false-positive contradictions.
+// extractApprovedHelpers parses wrapper/helper identifiers a prohibition
+// rule recommends (e.g. "Never call `ui.box`; use `renderBox()` instead", or
+// "A boxed block is a `section(title, body)` from `@/utils/sections`. Don't
+// call `ui.box` directly.") so calls inside the approved helper itself are
+// not flagged as contradictions. Only sentences that recommend (a command
+// such as "use", or "is a `x`") are read; the sentence stating the ban is
+// skipped, so the forbidden targets are never taken as helpers. A module path
+// is kept whole ("utils/sections") and exempts that module's files.
 func extractApprovedHelpers(statement string) []string {
-	loc := positiveCueRe.FindStringIndex(statement)
-	if loc == nil {
-		return nil
-	}
-	clause := statement[loc[0]:]
-	if negLoc := regexp.MustCompile(`(?i)\b(?:never|do not|don't|must not|avoid)\s+(?:call|use|import)`).FindStringIndex(clause); negLoc != nil && negLoc[0] > 0 {
-		clause = clause[:negLoc[0]]
-	}
-	matches := backtickIDRe.FindAllStringSubmatch(clause, -1)
-	if len(matches) == 0 {
-		return nil
-	}
 	seen := make(map[string]bool)
 	var out []string
-	for _, m := range matches {
-		if len(m) < 2 {
+	add := func(h string) {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if len(h) < 3 || h == "py" || h == "ts" || h == "go" || h == "js" || h == "src" || h == "pkg" || seen[h] {
+			return
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	for _, sentence := range sentenceEndRe.Split(statement, -1) {
+		if prohibitionRe.MatchString(sentence) {
 			continue
 		}
-		tok := strings.TrimSpace(m[1])
-		tok = strings.TrimSuffix(tok, "()")
-		if tok == "" {
+		if !positiveCueRe.MatchString(sentence) && !describesHelperRe.MatchString(sentence) {
 			continue
 		}
-		parts := strings.FieldsFunc(tok, func(r rune) bool { return r == '.' || r == '/' })
-		for _, part := range parts {
-			clean := strings.ToLower(strings.TrimSpace(part))
-			if len(clean) < 3 || clean == "py" || clean == "ts" || clean == "go" || clean == "js" || clean == "src" || clean == "pkg" {
+		for _, m := range backtickIDRe.FindAllStringSubmatch(sentence, -1) {
+			tok := strings.TrimSpace(m[1])
+			if tok == "" {
 				continue
 			}
-			if !seen[clean] {
-				seen[clean] = true
-				out = append(out, clean)
+			if strings.Contains(tok, "/") {
+				// A module path: keep it whole so only that module is exempt.
+				tok = strings.TrimPrefix(strings.TrimPrefix(tok, "@/"), "./")
+				tok = strings.TrimSuffix(tok, "/")
+				if ext := filepath.Ext(tok); ext != "" && len(ext) <= 4 {
+					tok = strings.TrimSuffix(tok, ext)
+				}
+				add(tok)
+				continue
+			}
+			for _, part := range strings.Split(tok, ".") {
+				add(part)
 			}
 		}
 	}

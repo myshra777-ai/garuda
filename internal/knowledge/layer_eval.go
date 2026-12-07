@@ -79,6 +79,29 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil, true
 	}
 
+	// A Go package's imports hang off its package node, stored as an external
+	// entity named after the package, so a file that only imports (no
+	// functions or types) leaves no edge above. Count IMPORTS from the subject
+	// layer's own package nodes: a package node is ours when some indexed
+	// function or type lives in it. Kept as its own query, filtered by the
+	// subject package first, so the main query's plan is untouched.
+	pkgFrom := `
+		FROM claims cl
+		JOIN entities ef ON ef.id = cl.from_entity_id
+		JOIN entities et ON et.id = cl.to_entity_id
+		WHERE cl.workspace_id = $2 AND ef.tenant_id = $1
+		  AND cl.claim_type = 'IMPORTS'
+		  AND ef.kind = 'external'
+		  AND COALESCE(ef.package, '') ~* $3
+		  AND (COALESCE(et.package, '') ~* $4 OR COALESCE(et.file_path, '') ~* $4 OR LOWER(et.name) = LOWER($5))
+		  AND EXISTS (SELECT 1 FROM entities el
+		              WHERE el.workspace_id = $2 AND el.kind != 'external' AND el.package = ef.package)`
+	var pkgCount int
+	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+pkgFrom, tenantID, workspaceID, subjRe, objRe, obj).Scan(&pkgCount); err != nil {
+		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil, true
+	}
+	edgeCount += pkgCount
+
 	if c.Modality == ModalityMustNot {
 		if edgeCount == 0 {
 			return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code in layer '%s' (%d entities) imports or calls '%s'", subj, subjCount, obj), nil, true
@@ -106,6 +129,29 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 					}
 					examples = append(examples, fmt.Sprintf("%s (%s:%d)", fn, repoRelativePath(file), line))
 				}
+			}
+		}
+		if len(examples) < 3 && pkgCount > 0 {
+			if pRows, pErr := e.pool.Query(ctx, `
+				SELECT DISTINCT ON (cl.file_path, cl.line_start, ef.id) ef.id, ef.name,
+				       COALESCE(cl.file_path, ''), COALESCE(cl.line_start, 0)
+				`+pkgFrom+`
+				ORDER BY cl.file_path, cl.line_start, ef.id
+				LIMIT 3
+			`, tenantID, workspaceID, subjRe, objRe, obj); pErr == nil {
+				for pRows.Next() && len(examples) < 3 {
+					var id uuid.UUID
+					var fn, file string
+					var line int
+					if pRows.Scan(&id, &fn, &file, &line) == nil {
+						if first == nil {
+							idCopy := id
+							first = &idCopy
+						}
+						examples = append(examples, fmt.Sprintf("package %s (%s:%d)", fn, repoRelativePath(file), line))
+					}
+				}
+				pRows.Close()
 			}
 		}
 		return StatusContradicted, fmt.Sprintf("ARCHITECTURE CONTRADICTION: %d production symbol(s) in layer '%s' import/call forbidden layer '%s', for example %s",

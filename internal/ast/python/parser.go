@@ -442,13 +442,31 @@ func stripAndClean(src string) []cleanLine {
 		line := strings.TrimRight(raw, " \t\r")
 
 		if inTripleQuote {
-			if idx := strings.Index(line, tripleDelim); idx >= 0 {
-				inTripleQuote = false
-				remainder := line[idx+3:]
-				buffer.WriteString(" ")
-				buffer.WriteString(stripComment(remainder))
+			idx := strings.Index(line, tripleDelim)
+			if idx < 0 {
+				continue
 			}
-			continue
+			inTripleQuote = false
+			// The code after the closing delimiter still counts: in
+			// `text("""\n SELECT 1\n """)` it holds the `)` that closes the
+			// call, and losing it left the bracket open, so the rest of the
+			// file was swallowed into one statement.
+			if bracketDepth == 0 {
+				continue
+			}
+			line = strings.Repeat(" ", bufferIndent) + line[idx+3:]
+		}
+
+		// A triple-quoted string that opens after code on the same line
+		// (`return text("""`) and closes on a later line: keep the code, put an
+		// empty literal where the string was, and skip lines until it closes.
+		if p, delim := openTripleQuote(line); p >= 0 {
+			inTripleQuote = true
+			tripleDelim = delim
+			if strings.TrimSpace(line[:p]) == "" {
+				continue
+			}
+			line = line[:p] + `""`
 		}
 
 		trimmed := strings.TrimSpace(line)
@@ -515,6 +533,42 @@ func stripAndClean(src string) []cleanLine {
 	}
 
 	return out
+}
+
+// openTripleQuote returns the position and delimiter of a triple-quoted
+// string that opens on this line and does not close on it, or -1. Ordinary
+// quoted strings, triple-quoted strings closed on the same line and comments
+// are skipped.
+func openTripleQuote(line string) (int, string) {
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '#':
+			return -1, ""
+		case (c == '"' || c == '\'') && i+2 < len(line) && line[i+1] == c && line[i+2] == c:
+			delim := line[i : i+3]
+			end := strings.Index(line[i+3:], delim)
+			if end < 0 {
+				return i, delim
+			}
+			i += 3 + end + 2
+		case c == '"' || c == '\'':
+			for j := i + 1; j < len(line); j++ {
+				if line[j] == '\\' {
+					j++
+					continue
+				}
+				if line[j] == c {
+					i = j
+					break
+				}
+				if j == len(line)-1 {
+					i = j
+				}
+			}
+		}
+	}
+	return -1, ""
 }
 
 func stripComment(line string) string {

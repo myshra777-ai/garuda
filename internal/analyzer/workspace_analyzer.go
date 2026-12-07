@@ -1025,7 +1025,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 			if !ok || fd.Body == nil {
 				return true
 			}
-			from := declKey(pkgPath, fd)
+			from := declKey(fset, pkgPath, fd)
 			ast.Inspect(fd.Body, func(inner ast.Node) bool {
 				cl, ok := inner.(*ast.CompositeLit)
 				if !ok || cl.Type == nil {
@@ -1059,7 +1059,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	// was listed as unreferenced.
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			for _, u := range refUnits(pkgPath, decl) {
+			for _, u := range refUnits(fset, pkgPath, decl) {
 				from, roots := u.from, u.roots
 				callFuns := map[*ast.Ident]bool{}
 				for _, root := range roots {
@@ -1146,10 +1146,10 @@ type refUnit struct {
 // struct field or interface method that names a type counts as a use of it
 // (blnk: the database.balance interface and model.Account's fields use
 // model.Balance). Package-level var/const come from the package.
-func refUnits(pkgPath string, decl ast.Decl) []refUnit {
+func refUnits(fset *token.FileSet, pkgPath string, decl ast.Decl) []refUnit {
 	switch d := decl.(type) {
 	case *ast.FuncDecl:
-		u := refUnit{from: declKey(pkgPath, d), roots: []ast.Node{d.Type}}
+		u := refUnit{from: declKey(fset, pkgPath, d), roots: []ast.Node{d.Type}}
 		if d.Body != nil {
 			u.roots = append(u.roots, d.Body)
 		}
@@ -1173,11 +1173,14 @@ func refUnits(pkgPath string, decl ast.Decl) []refUnit {
 
 // declKey is the entity key of a function or method declaration, the same
 // "<package>.<name>" / "<package>.<receiver>.<name>" the CALLS pass uses.
-func declKey(pkgPath string, fd *ast.FuncDecl) string {
+// Package-level init() functions use goFuncEntityName, exactly as the entity
+// and CALLS passes do; otherwise their REFERENCES hang off "<pkg>.init",
+// which no longer names an entity, and are dropped on save.
+func declKey(fset *token.FileSet, pkgPath string, fd *ast.FuncDecl) string {
 	if fd.Recv != nil && len(fd.Recv.List) > 0 {
 		return fmt.Sprintf("%s.%s.%s", pkgPath, types.ExprString(fd.Recv.List[0].Type), fd.Name.Name)
 	}
-	return fmt.Sprintf("%s.%s", pkgPath, fd.Name.Name)
+	return fmt.Sprintf("%s.%s", pkgPath, goFuncEntityName(fset, fd))
 }
 
 // workspaceMethodKeys indexes the workspace's methods as

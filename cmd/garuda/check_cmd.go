@@ -372,6 +372,7 @@ var checkCmd = &cobra.Command{
 			scopeFilter = &policy.DiffScopeFilter{
 				TouchedEntityIDs: entMap,
 				TouchedPackages:  pkgMap,
+				AddedImports:     diff.AddedImportSet(diffRes),
 				OnlyNetNew:       true,
 			}
 		}
