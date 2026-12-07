@@ -337,6 +337,13 @@ func handleAnalyze(path string) {
 		}
 		defer st.Close()
 
+		wsHint := workspaceFlag
+		if wsHint == "" {
+			wsHint = getWorkspaceName()
+		}
+		tenantUUID = store.ResolveTenantForWorkspace(persistCtx, st.Pool(), tenantUUID, strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != "", wsHint)
+		tenantIDStr = tenantUUID.String()
+
 		decisionID, revisionID, rev, err := st.SaveAnalysisDecision(persistCtx, tenantIDStr, result)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "❌ Failed to log decision to ledger: %v\n", err)
@@ -435,7 +442,11 @@ func handleAnalyze(path string) {
 				fmt.Fprintf(os.Stderr, "⚠️ Failed to create workspace '%s': %v\n", wsName, createErr)
 				return
 			}
-			workspaceID = newWs.ID
+			if newWs != nil {
+				workspaceID = newWs.ID
+			} else if resolvedID, rErr := store.ResolveWorkspaceID(persistCtx, st.Pool(), tenantUUID, wsName); rErr == nil {
+				workspaceID = resolvedID
+			}
 			if createErr == nil {
 				fmt.Printf("   Created workspace: %s\n", wsName)
 			}

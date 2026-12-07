@@ -352,7 +352,7 @@ func (s *PostgresStore) GetWorkspaceByName(ctx context.Context, tenantIDStr, nam
 		return nil, err
 	}
 	var w Workspace
-	err = s.pool.QueryRow(ctx, `SELECT id, tenant_id, name, root_path, is_go_work, description, created_at, updated_at FROM workspaces WHERE tenant_id = $1 AND name = $2`, tenantID, name).Scan(
+	err = s.pool.QueryRow(ctx, `SELECT id, tenant_id, name, COALESCE(root_path, '.'), COALESCE(is_go_work, false), COALESCE(description, ''), created_at, updated_at FROM workspaces WHERE tenant_id = $1 AND name = $2`, tenantID, name).Scan(
 		&w.ID, &w.TenantID, &w.Name, &w.RootPath, &w.IsGoWork, &w.Description, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		return nil, err

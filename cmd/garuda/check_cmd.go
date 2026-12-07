@@ -145,11 +145,13 @@ var checkCmd = &cobra.Command{
 		}
 		defer st.Close()
 
+		tenantEnvSet := strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != ""
 		tenantID := getTenantID()
 		wsName := checkWorkspaceFlag
 		if wsName == "" {
 			wsName = os.Getenv("GARUDA_WORKSPACE")
 		}
+		tenantID = store.ResolveTenantForWorkspace(ctx, st.Pool(), tenantID, tenantEnvSet, wsName)
 		wsID, resolvedWsName, err := store.EnsureWorkspaceID(ctx, st.Pool(), tenantID, wsName)
 		if err != nil {
 			return fmt.Errorf("resolve workspace %q: %w", wsName, err)
@@ -432,7 +434,11 @@ var checkCmd = &cobra.Command{
 		var violations []string
 		var repairs []string
 		violations = append(violations, adrViolations...)
-		for _, v := range adrViolations[:len(adrViolations)-len(pathViolations)] {
+		nonPathADR := len(adrViolations) - len(pathViolations)
+		if nonPathADR < 0 {
+			nonPathADR = 0
+		}
+		for _, v := range adrViolations[:nonPathADR] {
 			repairs = append(repairs, "Refactor code to satisfy ADR rule: "+v)
 		}
 		repairs = append(repairs, pathRepairs...)
