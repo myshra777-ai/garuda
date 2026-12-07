@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/briefing"
 	"github.com/myshra777-ai/garuda/internal/diff"
@@ -65,20 +66,23 @@ type ChangeControlDecision struct {
 	ADRContradictions int              `json:"adr_contradictions"`
 	// ProtectedPathViolations are changed files the repository's own rules
 	// say no change may touch (diff, staged or --files mode only).
-	ProtectedPathViolations []knowledge.PathViolation        `json:"protected_path_violations,omitempty"`
-	PoliciesEvaluated       int                              `json:"policies_evaluated"`
-	NetNewViolations        int                              `json:"net_new_violations"`
-	BaselineViolations      int                              `json:"baseline_violations"`
-	Violations              []string                         `json:"violations,omitempty"`
-	SelfRepairInstructions  []string                         `json:"self_repair_instructions,omitempty"`
-	BlockedBy               *string                          `json:"blocked_by,omitempty"`
-	BlockedByPolicy         string                           `json:"blocked_by_policy,omitempty"`
-	GovernanceOutcome       string                           `json:"governance_outcome"`
-	MerkleBlockHeight       *int64                           `json:"merkle_block_height,omitempty"`
-	BuildContext            *analyzer.BuildContext           `json:"build_context,omitempty"`
-	EnvironmentDrift        *analyzer.EnvironmentDriftReport `json:"environment_drift,omitempty"`
-	MatrixResults           []talon.MatrixTargetVerdict      `json:"matrix_results,omitempty"`
-	ReproduceCommand        string                           `json:"reproduce_command,omitempty"`
+	ProtectedPathViolations []knowledge.PathViolation `json:"protected_path_violations,omitempty"`
+	PoliciesEvaluated       int                       `json:"policies_evaluated"`
+	NetNewViolations        int                       `json:"net_new_violations"`
+	BaselineViolations      int                       `json:"baseline_violations"`
+	Violations              []string                  `json:"violations,omitempty"`
+	// BaselineRuleViolations are written rules already broken before this
+	// change (diff mode). They are reported but do not block it.
+	BaselineRuleViolations []string                         `json:"baseline_rule_violations,omitempty"`
+	SelfRepairInstructions []string                         `json:"self_repair_instructions,omitempty"`
+	BlockedBy              *string                          `json:"blocked_by,omitempty"`
+	BlockedByPolicy        string                           `json:"blocked_by_policy,omitempty"`
+	GovernanceOutcome      string                           `json:"governance_outcome"`
+	MerkleBlockHeight      *int64                           `json:"merkle_block_height,omitempty"`
+	BuildContext           *analyzer.BuildContext           `json:"build_context,omitempty"`
+	EnvironmentDrift       *analyzer.EnvironmentDriftReport `json:"environment_drift,omitempty"`
+	MatrixResults          []talon.MatrixTargetVerdict      `json:"matrix_results,omitempty"`
+	ReproduceCommand       string                           `json:"reproduce_command,omitempty"`
 	// EvidenceCoverage is set in diff mode (--staged, --diff, --files). It says
 	// how much of the change was analyzed, so an ALLOW on a partly analyzed
 	// change is not read as "safe".
@@ -199,9 +203,15 @@ var checkCmd = &cobra.Command{
 			for _, d := range deltas {
 				covIn.ChangedFiles = append(covIn.ChangedFiles, d.FilePath)
 			}
-			if dErr == nil && diff.HasSourceFileDeltas(deltas) && checkAutoIndexFlag {
+			// The graph still holds an earlier check's uncommitted changes
+			// (say a file that change added and this tree no longer has). An
+			// incremental sync of a clean tree is skipped, so re-index the
+			// whole tree: otherwise the check judges code that is gone.
+			srcDeltas := dErr == nil && diff.HasSourceFileDeltas(deltas)
+			staleDirty := dErr == nil && checkAutoIndexFlag && !srcDeltas && graphHoldsUncommittedState(ctx, st.Pool(), wsID)
+			if dErr == nil && checkAutoIndexFlag && (srcDeltas || staleDirty) {
 				workspaceFlag = wsName
-				incrementalFlag = true
+				incrementalFlag = srcDeltas
 				saveFlag = true
 				analyzeTargetFlag = platformStr
 				analyzeTagsFlag = checkTagsFlag
@@ -314,23 +324,41 @@ var checkCmd = &cobra.Command{
 
 		// Verify ADR document_claims against current AST
 		adrContradictions := 0
+		adrBaseline := 0
+		netNewClaims := map[uuid.UUID]bool{}
+		var baselineADRMessages []string
 		var adrViolations []string
 		ke := knowledge.NewEvaluator(st.Pool())
+		if isDiffMode && diffRes != nil {
+			// A rule already broken on the base commit is baseline: only a
+			// rule the diff itself breaks is net-new and blocks the change.
+			ke.WithDiffScope(diffScopeForRules(diffRes))
+		}
 		if kStats, _, kErr := ke.EvaluateWorkspace(ctx, tenantID, wsID); kErr == nil && kStats != nil {
-			adrContradictions = kStats.Contradicted
+			adrContradictions = kStats.NetNewContradicted
+			adrBaseline = kStats.Contradicted - kStats.NetNewContradicted
+			netNewClaims = kStats.NetNewClaimIDs
 			evState["CONTRADICTED"] += int64(kStats.Contradicted)
 			evState["SUPPORTED"] += int64(kStats.Supported)
 		}
-		if adrContradictions > 0 {
+		if adrContradictions+adrBaseline > 0 {
 			cRows, cErr := st.Pool().Query(ctx, `
-				SELECT COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
+				SELECT id, COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
 				FROM document_claims
 				WHERE tenant_id = $1 AND workspace_id = $2 AND status = 'CONTRADICTED'
+				ORDER BY document_path, line_start, id
 			`, tenantID, wsID)
 			if cErr == nil {
 				for cRows.Next() {
+					var id uuid.UUID
 					var doc, subj, mod, pred, obj, rsn string
-					if cRows.Scan(&doc, &subj, &mod, &pred, &obj, &rsn) == nil {
+					if cRows.Scan(&id, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
+						if !netNewClaims[id] {
+							// Broken before this change; reported, but it does not block it.
+							baselineADRMessages = append(baselineADRMessages,
+								fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
+							continue
+						}
 						adrViolations = append(adrViolations,
 							fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
 					}
@@ -426,7 +454,7 @@ var checkCmd = &cobra.Command{
 		outcome := string(runRes.FinalDecision)
 		if adrContradictions > 0 {
 			outcome = string(policy.DecisionBlock)
-		} else if outcome == "ALLOW" && (evState["CONTRADICTED"] > 0 || sevMap["CRITICAL"] > 5 || advisoryPaths > 0) {
+		} else if outcome == "ALLOW" && (evState["CONTRADICTED"]-int64(adrBaseline) > 0 || sevMap["CRITICAL"] > 5 || advisoryPaths > 0) {
 			outcome = "REVIEW"
 		}
 
@@ -476,7 +504,8 @@ var checkCmd = &cobra.Command{
 			ProtectedPathViolations: pathViolations,
 			PoliciesEvaluated:       len(runRes.Evaluations),
 			NetNewViolations:        runRes.NetNewViolationsCount + adrContradictions,
-			BaselineViolations:      runRes.BaselineViolationsCount,
+			BaselineViolations:      runRes.BaselineViolationsCount + adrBaseline,
+			BaselineRuleViolations:  baselineADRMessages,
 			Violations:              violations,
 			SelfRepairInstructions:  repairs,
 			BlockedBy:               blockedByStr,
@@ -715,4 +744,45 @@ func saveCheckDecision(ctx context.Context, st *store.PostgresStore, tenantID, w
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`, tenantID, workspaceID, d.GovernanceOutcome, d.DiffMode, coverage, raw)
 	return err
+}
+
+// graphHoldsUncommittedState reports whether the workspace's saved graph was
+// last synced from a working tree with uncommitted changes. A check on a tree
+// without those changes must re-index first: an incremental sync of a clean
+// tree is skipped, so the graph would keep the earlier change's code.
+func graphHoldsUncommittedState(ctx context.Context, pool *pgxpool.Pool, wsID uuid.UUID) bool {
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM repositories WHERE workspace_id = $1 AND current_commit LIKE '%-dirty'`, wsID).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
+}
+
+// diffScopeForRules turns a diff into the scope the rule evaluator uses to
+// tell a rule the change breaks from one that was already broken: the
+// entities whose lines the diff touches (exact hunk matches only, not the
+// whole-file fallback) and the imports it adds.
+func diffScopeForRules(res *diff.TargetResolution) *knowledge.DiffScope {
+	scope := &knowledge.DiffScope{AddedImports: res.AddedImports, ChangedLines: changedLinesForRules(res)}
+	for _, te := range res.TouchedEntities {
+		if !te.ExactHunk {
+			continue
+		}
+		if te.ID != uuid.Nil {
+			scope.TouchedEntityIDs = append(scope.TouchedEntityIDs, te.ID)
+		}
+	}
+	return scope
+}
+
+// changedLinesForRules returns the line ranges each changed file's diff
+// writes, keyed by repository-relative path, for the rule evaluator.
+func changedLinesForRules(res *diff.TargetResolution) map[string][]knowledge.LineSpan {
+	out := map[string][]knowledge.LineSpan{}
+	for _, d := range res.Deltas {
+		for _, h := range d.Hunks {
+			out[d.FilePath] = append(out[d.FilePath], knowledge.LineSpan{Start: h.Start, End: h.End})
+		}
+	}
+	return out
 }

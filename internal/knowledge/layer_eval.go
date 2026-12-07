@@ -102,6 +102,52 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 	}
 	edgeCount += pkgCount
 
+	if e.diff != nil && edgeCount > 0 && len(e.diff.ChangedLines) > 0 {
+		// Net-new when an offending import or call sits on a line the diff
+		// writes. This also covers code the diff resolution cannot name as a
+		// touched entity: a module-level import in a new Python file, or a
+		// function that did not exist before the change.
+		for _, from := range []string{edgeFrom, pkgFrom} {
+			rows, qErr := e.pool.Query(ctx, `SELECT DISTINCT COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+from,
+				tenantID, workspaceID, subjRe, objRe, obj)
+			if qErr != nil {
+				continue
+			}
+			for rows.Next() {
+				var file string
+				var line int
+				if rows.Scan(&file, &line) == nil && e.diff.lineChanged(file, line) {
+					e.claimTouched = true
+					break
+				}
+			}
+			rows.Close()
+			if e.claimTouched {
+				break
+			}
+		}
+	}
+	if e.diff != nil && edgeCount > 0 && !e.claimTouched {
+		if len(e.diff.TouchedEntityIDs) > 0 {
+			var touchedCount int
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+edgeFrom+` AND ef.id = ANY($6::uuid[])`,
+				tenantID, workspaceID, subjRe, objRe, obj, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+			e.claimTouched = touchedCount > 0
+		}
+		// An import-only file adds no entity the diff can touch; the
+		// forbidden import itself is what the diff adds.
+		if !e.claimTouched && pkgCount > 0 {
+			if re, err := regexp.Compile("(?i)" + objRe); err == nil {
+				for _, imp := range e.diff.AddedImports {
+					if re.MatchString(imp) {
+						e.claimTouched = true
+						break
+					}
+				}
+			}
+		}
+	}
+
 	if c.Modality == ModalityMustNot {
 		if edgeCount == 0 {
 			return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code in layer '%s' (%d entities) imports or calls '%s'", subj, subjCount, obj), nil, true
