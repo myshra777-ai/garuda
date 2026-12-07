@@ -102,6 +102,27 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 	}
 	edgeCount += pkgCount
 
+	if e.diff != nil && edgeCount > 0 {
+		if len(e.diff.TouchedEntityIDs) > 0 {
+			var touchedCount int
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+edgeFrom+` AND ef.id = ANY($6::uuid[])`,
+				tenantID, workspaceID, subjRe, objRe, obj, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+			e.claimTouched = touchedCount > 0
+		}
+		// An import-only file adds no entity the diff can touch; the
+		// forbidden import itself is what the diff adds.
+		if !e.claimTouched && pkgCount > 0 {
+			if re, err := regexp.Compile("(?i)" + objRe); err == nil {
+				for _, imp := range e.diff.AddedImports {
+					if re.MatchString(imp) {
+						e.claimTouched = true
+						break
+					}
+				}
+			}
+		}
+	}
+
 	if c.Modality == ModalityMustNot {
 		if edgeCount == 0 {
 			return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code in layer '%s' (%d entities) imports or calls '%s'", subj, subjCount, obj), nil, true

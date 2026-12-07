@@ -865,20 +865,33 @@ func RunGuard(
 
 	if pool != nil && workspaceID != uuid.Nil {
 		ke := knowledge.NewEvaluator(pool)
-		_, _, _ = ke.EvaluateWorkspace(ctx, tenantID, workspaceID)
+		if opts.NetNewOnly && diffRes != nil {
+			ruleScope := &knowledge.DiffScope{AddedImports: diffRes.AddedImports}
+			for _, te := range diffRes.TouchedEntities {
+				if te.ExactHunk && te.ID != uuid.Nil {
+					ruleScope.TouchedEntityIDs = append(ruleScope.TouchedEntityIDs, te.ID)
+				}
+			}
+			ke.WithDiffScope(ruleScope)
+		}
+		kStats, _, _ := ke.EvaluateWorkspace(ctx, tenantID, workspaceID)
 		rows, rErr := pool.Query(ctx, `
-			SELECT matched_entity_id, COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
+			SELECT id, matched_entity_id, COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
 			FROM document_claims
 			WHERE tenant_id = $1 AND workspace_id = $2 AND status = 'CONTRADICTED'
 		`, tenantID, workspaceID)
 		if rErr == nil {
 			for rows.Next() {
+				var claimID uuid.UUID
 				var matchedID *uuid.UUID
 				var doc, subj, mod, pred, obj, rsn string
-				if rows.Scan(&matchedID, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
+				if rows.Scan(&claimID, &matchedID, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
 					isNetNew := !opts.NetNewOnly
 					if opts.NetNewOnly {
-						if matchedID != nil && scopeFilter != nil && scopeFilter.MatchesEntity(*matchedID, "") {
+						if diffRes != nil && kStats != nil {
+							// The evaluator knows which rules this diff breaks.
+							isNetNew = kStats.NetNewClaimIDs[claimID]
+						} else if matchedID != nil && scopeFilter != nil && scopeFilter.MatchesEntity(*matchedID, "") {
 							isNetNew = true
 						} else if touchedNames[subj] || touchedNames[obj] {
 							isNetNew = true

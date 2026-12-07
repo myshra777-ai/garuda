@@ -18,6 +18,119 @@ import (
 
 type Evaluator struct {
 	pool *pgxpool.Pool
+	// diff, when set, narrows which contradicted rules a diff check counts as
+	// net-new: only rules the change itself breaks (see DiffScope).
+	diff *DiffScope
+	// claimTouched is per-claim scratch: whether the claim being evaluated
+	// has an offending entity inside the diff.
+	claimTouched bool
+	// roots caches each workspace's checkout root (see workspaceRoot).
+	roots map[uuid.UUID]string
+}
+
+// workspaceRoot is the directory every indexed absolute file path of the
+// workspace starts with: the checkout root for a single repository. Entity
+// paths are stored absolute, while a rule's scope ("server/" for
+// server/AGENTS.md) is relative to the repository, so the scope must be
+// anchored at this root. "" when paths are relative or none are indexed.
+func (e *Evaluator) workspaceRoot(ctx context.Context, tenantID, workspaceID uuid.UUID) string {
+	if root, ok := e.roots[workspaceID]; ok {
+		return root
+	}
+	var lo, hi string
+	_ = e.pool.QueryRow(ctx, `
+		SELECT COALESCE(MIN(file_path), ''), COALESCE(MAX(file_path), '')
+		FROM entities
+		WHERE tenant_id = $1 AND workspace_id = $2 AND kind != 'external'
+		  AND file_path LIKE '/%'
+	`, tenantID, workspaceID).Scan(&lo, &hi)
+	root := commonDirPrefix(lo, hi)
+	if e.roots == nil {
+		e.roots = map[uuid.UUID]string{}
+	}
+	e.roots[workspaceID] = root
+	return root
+}
+
+// commonDirPrefix returns the longest directory both absolute paths start
+// with, without a trailing slash. The lexicographically smallest and largest
+// paths share exactly the prefix that all paths between them share.
+func commonDirPrefix(a, b string) string {
+	if a == "" || b == "" {
+		return ""
+	}
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	prefix := a[:n]
+	if n == len(a) && n == len(b) {
+		prefix = filepath.Dir(a)
+	} else if i := strings.LastIndex(prefix, "/"); i >= 0 {
+		prefix = prefix[:i]
+	} else {
+		prefix = ""
+	}
+	if prefix == "/" {
+		return ""
+	}
+	return prefix
+}
+
+// scopePattern is the POSIX regex a production file path must match to fall
+// under a rule written in <scope>/AGENTS.md: the scope directly under the
+// workspace root, or under the legacy multi-repository layout
+// (.../repos/<name>/<scope>/), or a repository-relative path. When every
+// indexed file lives inside the scope (or a parent of it), the root itself
+// ends with part of the scope, and that overlap is taken into account.
+func scopePattern(root, scope string) string {
+	q := regexp.QuoteMeta(scope)
+	alts := []string{`^` + q + `/`, `/repos/[^/]+/` + q + `/`}
+	if root != "" {
+		alts = append(alts, `^`+regexp.QuoteMeta(root)+`/`+q+`/`)
+		// The root may already be inside the scope's path: root .../repo/server
+		// with scope server/polar means files under root/polar/.
+		rootSegs := strings.Split(root, "/")
+		scopeSegs := strings.Split(scope, "/")
+		for k := 1; k <= len(scopeSegs) && k < len(rootSegs); k++ {
+			if strings.Join(rootSegs[len(rootSegs)-k:], "/") == strings.Join(scopeSegs[:k], "/") {
+				rest := strings.Join(scopeSegs[k:], "/")
+				p := `^` + regexp.QuoteMeta(root) + `/`
+				if rest != "" {
+					p += regexp.QuoteMeta(rest) + `/`
+				}
+				alts = append(alts, p)
+			}
+		}
+	}
+	return "(" + strings.Join(alts, "|") + ")"
+}
+
+// DiffScope is the change a diff check is judging. A rule that is already
+// contradicted on the base commit is baseline, not net-new: it counts as
+// net-new only when one of its offending entities is code the diff touches
+// (exact hunk match), or, for a layering rule on a Go package node, when the
+// diff adds the forbidden import.
+type DiffScope struct {
+	TouchedEntityIDs []uuid.UUID
+	AddedImports     []string
+}
+
+// WithDiffScope returns the evaluator narrowed to a diff. A nil scope keeps
+// the whole-workspace behaviour: every contradicted rule counts as net-new.
+func (e *Evaluator) WithDiffScope(s *DiffScope) *Evaluator {
+	e.diff = s
+	return e
+}
+
+func (e *Evaluator) touchedSet() map[uuid.UUID]bool {
+	set := map[uuid.UUID]bool{}
+	if e.diff != nil {
+		for _, id := range e.diff.TouchedEntityIDs {
+			set[id] = true
+		}
+	}
+	return set
 }
 
 func NewEvaluator(pool *pgxpool.Pool) *Evaluator {
@@ -29,6 +142,11 @@ type HealthStats struct {
 	Supported    int `json:"supported"`
 	Unverified   int `json:"unverified"`
 	Contradicted int `json:"contradicted"`
+	// NetNewContradicted counts the contradicted rules a diff check should
+	// treat as net-new. Without a DiffScope it equals Contradicted.
+	NetNewContradicted int `json:"net_new_contradicted"`
+	// NetNewClaimIDs are the claims counted in NetNewContradicted.
+	NetNewClaimIDs map[uuid.UUID]bool `json:"-"`
 	// ChangeRules are rules about what a change may touch ("never edit
 	// sdk/"). They are checked on each diff, not against the code, and are
 	// not counted as unverified.
@@ -113,9 +231,19 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	}
 	rows.Close()
 
-	stats := &HealthStats{TotalClaims: len(claims)}
+	stats := &HealthStats{TotalClaims: len(claims), NetNewClaimIDs: map[uuid.UUID]bool{}}
+	touched := e.touchedSet()
+	var current uuid.UUID
+	countNetNew := func() {
+		if e.diff == nil || e.claimTouched {
+			stats.NetNewContradicted++
+			stats.NetNewClaimIDs[current] = true
+		}
+	}
 
 	for _, c := range claims {
+		e.claimTouched = false
+		current = c.ID
 		if c.Predicate == PredicateModifies {
 			stats.ChangeRules++
 			e.updateClaim(ctx, c.ID, nil, StatusUnverified,
@@ -129,6 +257,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 				stats.Supported++
 			case StatusContradicted:
 				stats.Contradicted++
+				countNetNew()
 			default:
 				stats.Unverified++
 			}
@@ -162,6 +291,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 						stats.Supported++
 					case StatusContradicted:
 						stats.Contradicted++
+						countNetNew()
 					default:
 						stats.Unverified++
 					}
@@ -250,6 +380,8 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 					status = StatusContradicted
 					reason = fmt.Sprintf("ARCHITECTURE CONTRADICTION: Forbidden relationship %s -> %s found in compiler AST", c.Subject, c.Object)
 					stats.Contradicted++
+					e.claimTouched = touched[subjectID] || touched[objectID]
+					countNetNew()
 				} else {
 					status = StatusSupported
 					reason = "VERIFIED_STATIC_AST: Forbidden relationship is absent from compiler AST"
@@ -470,7 +602,7 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		  AND ef.kind != 'external'
 		  AND NOT COALESCE(ef.is_generated, false)
 		  AND ` + anyCodeTargetSQL + testPathFilter + `
-		  AND ($5 = '' OR ef.file_path ~ ('(^|/repos/[^/]+/)' || $5 || '/'))`
+		  AND ($5 = '' OR ef.file_path ~ $5)`
 	// A rule written for test code (a testing guide, a README under
 	// tests/) cannot be checked by a check that reads production code
 	// only; counting it against production code reported net.Listen in a
@@ -480,13 +612,14 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		return StatusUnverified, fmt.Sprintf("TEST_CODE_RULE: %s is about test code, and Garuda checks this rule against production code only", c.DocumentPath), nil
 	}
 	scope := ruleScopeDir(c.DocumentPath)
-	scopeRe := regexp.QuoteMeta(scope)
+	scopeRe := ""
 	if scope != "" {
+		scopeRe = scopePattern(e.workspaceRoot(ctx, tenantID, workspaceID), scope)
 		var inScope int
 		_ = e.pool.QueryRow(ctx, `
 			SELECT COUNT(*)::int FROM entities ef
 			WHERE ef.tenant_id = $1 AND ef.workspace_id = $2 AND ef.kind != 'external'
-			  AND ef.file_path ~ ('(^|/repos/[^/]+/)' || $3 || '/')
+			  AND ef.file_path ~ $3
 		`, tenantID, workspaceID, scopeRe).Scan(&inScope)
 		if inScope == 0 {
 			return StatusUnverified, fmt.Sprintf("OUT_OF_SCOPE: the rule comes from %s and applies to %s/, which has no indexed code", c.DocumentPath, scope), nil
@@ -517,6 +650,19 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 			return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code under %s/ calls '%s'", scope, c.Object), nil
 		}
 		return StatusSupported, fmt.Sprintf("VERIFIED_STATIC_AST: no production code calls '%s'", c.Object), nil
+	}
+
+	if e.diff != nil && len(e.diff.TouchedEntityIDs) > 0 {
+		// Does the diff touch one of the offending functions?
+		var touchedCount int
+		if len(approvedHelpers) > 0 {
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom+` AND ef.id = ANY($7::uuid[])`,
+				tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+		} else {
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom+` AND ef.id = ANY($6::uuid[])`,
+				tenantID, workspaceID, name, qualifier, scopeRe, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+		}
+		e.claimTouched = touchedCount > 0
 	}
 
 	querySQL := `
