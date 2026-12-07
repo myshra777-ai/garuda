@@ -685,7 +685,7 @@ func extractWorkspaceEntities(fset *token.FileSet, pkgPath string, files []*ast.
 				}
 
 			case *ast.FuncDecl:
-				funcName := d.Name.Name
+				funcName := goFuncEntityName(fset, d)
 				var receiver string
 				kind := KindFunction
 
@@ -769,7 +769,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					recv := types.ExprString(node.Recv.List[0].Type)
 					currentCaller = fmt.Sprintf("%s.%s.%s", pkgPath, recv, node.Name.Name)
 				} else {
-					currentCaller = fmt.Sprintf("%s.%s", pkgPath, node.Name.Name)
+					currentCaller = fmt.Sprintf("%s.%s", pkgPath, goFuncEntityName(fset, node))
 				}
 				return true
 
@@ -1372,4 +1372,21 @@ func declaresAllMethods(named *types.Named, iface *types.Interface) bool {
 		}
 	}
 	return true
+}
+
+// goFuncEntityName returns the canonical function name for a Go FuncDecl.
+// Package-level init() functions are legal to declare multiple times in the
+// same Go package (and even the same file), so they are disambiguated by
+// portable file basename + line number (`init@<file>:<line>`).
+func goFuncEntityName(fset *token.FileSet, fd *ast.FuncDecl) string {
+	if fd == nil || fd.Name == nil {
+		return ""
+	}
+	if (fd.Recv == nil || len(fd.Recv.List) == 0) && fd.Name.Name == "init" && fset != nil {
+		pos := fset.Position(fd.Pos())
+		if pos.Filename != "" && pos.Line > 0 {
+			return fmt.Sprintf("init@%s:%d", filepath.Base(pos.Filename), pos.Line)
+		}
+	}
+	return fd.Name.Name
 }

@@ -262,9 +262,13 @@ func claimsFromItem(tenantID uuid.UUID, workspace, filePath, docTitle, section s
 		if pred, objs := subjectlessProhibition(sentence); len(objs) > 0 {
 			// Under "When you need to allow JWT", a ban holds only then.
 			if !conditionalSection {
+				rawCtx := sentence
+				if cleanFull := strings.TrimSpace(stripEmphasis(text)); len(cleanFull) > len(sentence) && len(cleanFull) <= 800 {
+					rawCtx = cleanFull
+				}
 				for _, obj := range objs {
 					add(knowledge.SubjectAnyCode, knowledge.ModalityMustNot, pred, obj,
-						knowledge.ProvenanceExtracted, 0.90, sentence)
+						knowledge.ProvenanceExtracted, 0.90, rawCtx)
 				}
 			}
 			continue

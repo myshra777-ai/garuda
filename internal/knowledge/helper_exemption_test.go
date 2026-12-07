@@ -18,3 +18,20 @@ func TestExtractApprovedHelpers(t *testing.T) {
 		t.Fatalf("expected no helpers for plain prohibition, got %v", none)
 	}
 }
+
+func TestExtractApprovedHelpers_PrecedingSentence(t *testing.T) {
+	stmt := "Use `section` for CLI layout. Keep styling consistent. Never call `ui.box` or `ui.heading` directly."
+	got := extractApprovedHelpers(stmt)
+	foundSection := false
+	for _, h := range got {
+		if h == "section" {
+			foundSection = true
+		}
+		if h == "box" || h == "heading" {
+			t.Fatalf("forbidden target %q must not be treated as approved helper: %v", h, got)
+		}
+	}
+	if !foundSection {
+		t.Fatalf("expected 'section' helper from preceding sentence, got %v", got)
+	}
+}

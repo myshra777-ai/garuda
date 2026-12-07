@@ -204,7 +204,12 @@ var checkCmd = &cobra.Command{
 				analyzeTargetFlag = platformStr
 				analyzeTagsFlag = checkTagsFlag
 				analyzeCGOFlag = cgoVal
-				if !checkJSONFlag {
+				if checkJSONFlag {
+					origStdout := os.Stdout
+					os.Stdout = os.Stderr
+					handleAnalyze(absDir)
+					os.Stdout = origStdout
+				} else {
 					handleAnalyze(absDir)
 				}
 				incrementalFlag = false
