@@ -588,6 +588,7 @@ func evidenceAt(fset *token.FileSet, pos, end token.Pos) Evidence {
 
 func extractWorkspaceEntities(fset *token.FileSet, pkgPath string, files []*ast.File, pkg *types.Package, info *types.Info) []Entity {
 	var entities []Entity
+	initNames := buildInitNames(fset, files)
 
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -685,7 +686,7 @@ func extractWorkspaceEntities(fset *token.FileSet, pkgPath string, files []*ast.
 				}
 
 			case *ast.FuncDecl:
-				funcName := goFuncEntityName(fset, d)
+				funcName := goFuncEntityName(fset, d, initNames)
 				var receiver string
 				kind := KindFunction
 
@@ -721,6 +722,7 @@ func extractWorkspaceEntities(fset *token.FileSet, pkgPath string, files []*ast.
 
 func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []*ast.File, pkg *types.Package, info *types.Info, allEntities []Entity, methodKeys map[string]bool) []Relationship {
 	var rels []Relationship
+	initNames := buildInitNames(fset, files)
 
 	idx := buildEvidenceIndex(fset, files, info)
 
@@ -769,7 +771,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 					recv := types.ExprString(node.Recv.List[0].Type)
 					currentCaller = fmt.Sprintf("%s.%s.%s", pkgPath, recv, node.Name.Name)
 				} else {
-					currentCaller = fmt.Sprintf("%s.%s", pkgPath, goFuncEntityName(fset, node))
+					currentCaller = fmt.Sprintf("%s.%s", pkgPath, goFuncEntityName(fset, node, initNames))
 				}
 				return true
 
@@ -1025,7 +1027,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 			if !ok || fd.Body == nil {
 				return true
 			}
-			from := declKey(fset, pkgPath, fd)
+			from := declKey(fset, pkgPath, fd, initNames)
 			ast.Inspect(fd.Body, func(inner ast.Node) bool {
 				cl, ok := inner.(*ast.CompositeLit)
 				if !ok || cl.Type == nil {
@@ -1059,7 +1061,7 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	// was listed as unreferenced.
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			for _, u := range refUnits(fset, pkgPath, decl) {
+			for _, u := range refUnits(fset, pkgPath, decl, initNames) {
 				from, roots := u.from, u.roots
 				callFuns := map[*ast.Ident]bool{}
 				for _, root := range roots {
@@ -1146,10 +1148,10 @@ type refUnit struct {
 // struct field or interface method that names a type counts as a use of it
 // (blnk: the database.balance interface and model.Account's fields use
 // model.Balance). Package-level var/const come from the package.
-func refUnits(fset *token.FileSet, pkgPath string, decl ast.Decl) []refUnit {
+func refUnits(fset *token.FileSet, pkgPath string, decl ast.Decl, initNames map[*ast.FuncDecl]string) []refUnit {
 	switch d := decl.(type) {
 	case *ast.FuncDecl:
-		u := refUnit{from: declKey(fset, pkgPath, d), roots: []ast.Node{d.Type}}
+		u := refUnit{from: declKey(fset, pkgPath, d, initNames), roots: []ast.Node{d.Type}}
 		if d.Body != nil {
 			u.roots = append(u.roots, d.Body)
 		}
@@ -1176,11 +1178,11 @@ func refUnits(fset *token.FileSet, pkgPath string, decl ast.Decl) []refUnit {
 // Package-level init() functions use goFuncEntityName, exactly as the entity
 // and CALLS passes do; otherwise their REFERENCES hang off "<pkg>.init",
 // which no longer names an entity, and are dropped on save.
-func declKey(fset *token.FileSet, pkgPath string, fd *ast.FuncDecl) string {
+func declKey(fset *token.FileSet, pkgPath string, fd *ast.FuncDecl, initNames map[*ast.FuncDecl]string) string {
 	if fd.Recv != nil && len(fd.Recv.List) > 0 {
 		return fmt.Sprintf("%s.%s.%s", pkgPath, types.ExprString(fd.Recv.List[0].Type), fd.Name.Name)
 	}
-	return fmt.Sprintf("%s.%s", pkgPath, goFuncEntityName(fset, fd))
+	return fmt.Sprintf("%s.%s", pkgPath, goFuncEntityName(fset, fd, initNames))
 }
 
 // workspaceMethodKeys indexes the workspace's methods as
@@ -1377,18 +1379,54 @@ func declaresAllMethods(named *types.Named, iface *types.Interface) bool {
 	return true
 }
 
+// buildInitNames assigns a stable, line-independent name (`init@<file>#<N>`)
+// to every package-level init() declaration across a package's AST files,
+// numbered 1..N in declaration order within each file. Unlike line numbers,
+// ordinal numbering does not churn when imports or comments above init() move.
+func buildInitNames(fset *token.FileSet, files []*ast.File) map[*ast.FuncDecl]string {
+	initNames := make(map[*ast.FuncDecl]string)
+	countsByFile := make(map[string]int)
+	for _, file := range files {
+		if file == nil {
+			continue
+		}
+		for _, decl := range file.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd == nil || fd.Name == nil {
+				continue
+			}
+			if (fd.Recv == nil || len(fd.Recv.List) == 0) && fd.Name.Name == "init" {
+				base := "init.go"
+				if fset != nil {
+					if pos := fset.Position(fd.Pos()); pos.Filename != "" {
+						base = filepath.Base(pos.Filename)
+					}
+				}
+				countsByFile[base]++
+				initNames[fd] = fmt.Sprintf("init@%s#%d", base, countsByFile[base])
+			}
+		}
+	}
+	return initNames
+}
+
 // goFuncEntityName returns the canonical function name for a Go FuncDecl.
-// Package-level init() functions are legal to declare multiple times in the
-// same Go package (and even the same file), so they are disambiguated by
-// portable file basename + line number (`init@<file>:<line>`).
-func goFuncEntityName(fset *token.FileSet, fd *ast.FuncDecl) string {
+// Package-level init() functions are disambiguated by file basename + ordinal
+// (`init@<file>#<N>`) via initNames so entity IDs stay stable across line edits.
+func goFuncEntityName(fset *token.FileSet, fd *ast.FuncDecl, initNames map[*ast.FuncDecl]string) string {
 	if fd == nil || fd.Name == nil {
 		return ""
 	}
-	if (fd.Recv == nil || len(fd.Recv.List) == 0) && fd.Name.Name == "init" && fset != nil {
-		pos := fset.Position(fd.Pos())
-		if pos.Filename != "" && pos.Line > 0 {
-			return fmt.Sprintf("init@%s:%d", filepath.Base(pos.Filename), pos.Line)
+	if (fd.Recv == nil || len(fd.Recv.List) == 0) && fd.Name.Name == "init" {
+		if initNames != nil {
+			if name, ok := initNames[fd]; ok && name != "" {
+				return name
+			}
+		}
+		if fset != nil {
+			if pos := fset.Position(fd.Pos()); pos.Filename != "" {
+				return fmt.Sprintf("init@%s#1", filepath.Base(pos.Filename))
+			}
 		}
 	}
 	return fd.Name.Name

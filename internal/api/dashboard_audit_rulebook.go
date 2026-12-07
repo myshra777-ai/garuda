@@ -760,8 +760,8 @@ func (s *Server) HandleDashboardRepoIngest(w http.ResponseWriter, r *http.Reques
 		}
 		derivedID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(tenantID.String()+":workspace:"+strings.ToLower(wsName)))
 		_ = pgStore.Pool().QueryRow(ctx, `
-			INSERT INTO workspaces (id, tenant_id, name, description)
-			VALUES ($1, $2, $3, $4)
+			INSERT INTO workspaces (id, tenant_id, name, root_path, is_go_work, description)
+			VALUES ($1, $2, $3, '.', false, $4)
 			ON CONFLICT (tenant_id, name) DO UPDATE SET updated_at = NOW()
 			RETURNING id
 		`, derivedID, tenantID, wsName, wsDesc).Scan(&workspaceID)

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -46,20 +45,10 @@ func (s *Server) HandleDashboardPRBrief(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Resolve repository root on disk (if available) to load services.yaml and CODEOWNERS.
-	var repoRoot string
-	_ = pgStore.Pool().QueryRow(ctx, `
-		SELECT COALESCE(root_path, '')
-		FROM repositories
-		WHERE workspace_id = $1 AND root_path IS NOT NULL AND root_path != ''
-		ORDER BY updated_at DESC NULLS LAST, created_at DESC
-		LIMIT 1
-	`, scope.WorkspaceID).Scan(&repoRoot)
-	if repoRoot != "" {
-		if st, sErr := os.Stat(repoRoot); sErr != nil || !st.IsDir() {
-			repoRoot = ""
-		}
-	}
+	// Resolve repository root on disk via workspaceRepoRoot (repositories stores
+	// file:// or remote URLs rather than a root_path column) so services.yaml
+	// and CODEOWNERS load reliably.
+	repoRoot := workspaceRepoRoot(ctx, pgStore, scope.WorkspaceID)
 
 	var catalog *impact.ServiceCatalog
 	var codeowners *briefing.Codeowners
@@ -77,6 +66,7 @@ func (s *Server) HandleDashboardPRBrief(w http.ResponseWriter, r *http.Request) 
 	var targetIDs []string
 	var touchedSymbols []string
 	var resolvedName string
+	briefOutcome := "ALLOW"
 
 	if symbol != "" {
 		var entityIDStr, entityName, entityPkg, entityFile string
@@ -93,23 +83,118 @@ func (s *Server) HandleDashboardPRBrief(w http.ResponseWriter, r *http.Request) 
 			touchedSymbols = append(touchedSymbols, fmt.Sprintf("%s.%s (%s)", entityPkg, entityName, filepath.Base(entityFile)))
 		}
 	} else {
-		// Default to the highest-centrality production symbol in the workspace.
-		var entityIDStr, entityName, entityPkg, entityFile string
-		_ = pgStore.Pool().QueryRow(ctx, `
-			SELECT e.id::text, e.name, COALESCE(e.package, ''), COALESCE(e.file_path, '')
-			FROM entities e
-			JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
-			WHERE e.workspace_id = $1
-			  AND e.kind NOT IN ('external', 'package', 'file')
-			  AND COALESCE(e.is_generated, false) = false
-			GROUP BY e.id, e.name, e.package, e.file_path
-			ORDER BY COUNT(DISTINCT c.from_entity_id) DESC, e.name ASC
+		// Prefer the latest saved diff check's touched symbols/files so the
+		// Teams & Change Review brief reflects the actual latest change instead
+		// of an unrelated high-centrality symbol.
+		var latestRaw []byte
+		var latestOutcome string
+		if qErr := pgStore.Pool().QueryRow(ctx, `
+			SELECT COALESCE(outcome, ''), decision::text
+			FROM check_decisions
+			WHERE tenant_id = $1 AND workspace_id = $2
+			ORDER BY created_at DESC
 			LIMIT 1
-		`, scope.WorkspaceID).Scan(&entityIDStr, &entityName, &entityPkg, &entityFile)
-		if entityIDStr != "" {
-			targetIDs = append(targetIDs, entityIDStr)
-			resolvedName = entityName
-			touchedSymbols = append(touchedSymbols, fmt.Sprintf("%s.%s (%s)", entityPkg, entityName, filepath.Base(entityFile)))
+		`, scope.TenantID, scope.WorkspaceID).Scan(&latestOutcome, &latestRaw); qErr == nil && len(latestRaw) > 0 {
+			var saved struct {
+				TargetSymbol      string   `json:"target_symbol"`
+				GovernanceOutcome string   `json:"governance_outcome"`
+				TouchedSymbols    []string `json:"touched_symbols"`
+				TouchedFiles      []string `json:"touched_files"`
+			}
+			if json.Unmarshal(latestRaw, &saved) == nil {
+				if strings.TrimSpace(saved.GovernanceOutcome) != "" {
+					latestOutcome = strings.TrimSpace(saved.GovernanceOutcome)
+				}
+				seenTarget := make(map[string]bool)
+				for _, ts := range saved.TouchedSymbols {
+					// Format from check_cmd: "<pkg>.<name> (<base>:<line>)"
+					symPart := strings.TrimSpace(ts)
+					if idxParen := strings.Index(symPart, " ("); idxParen > 0 {
+						symPart = strings.TrimSpace(symPart[:idxParen])
+					}
+					shortName := symPart
+					pkgName := ""
+					if dot := strings.LastIndex(symPart, "."); dot > 0 && dot < len(symPart)-1 {
+						pkgName = symPart[:dot]
+						shortName = symPart[dot+1:]
+					}
+					if shortName == "" {
+						continue
+					}
+					var entityIDStr, entityName, entityPkg, entityFile string
+					_ = pgStore.Pool().QueryRow(ctx, `
+						SELECT id::text, name, COALESCE(package, ''), COALESCE(file_path, '')
+						FROM entities
+						WHERE workspace_id = $1 AND name = $2 AND kind != 'external'
+						ORDER BY (COALESCE(package, '') = $3) DESC, is_exported DESC
+						LIMIT 1
+					`, scope.WorkspaceID, shortName, pkgName).Scan(&entityIDStr, &entityName, &entityPkg, &entityFile)
+					if entityIDStr != "" && !seenTarget[entityIDStr] {
+						seenTarget[entityIDStr] = true
+						targetIDs = append(targetIDs, entityIDStr)
+						touchedSymbols = append(touchedSymbols, fmt.Sprintf("%s.%s (%s)", entityPkg, entityName, filepath.Base(entityFile)))
+					}
+				}
+				if len(targetIDs) == 0 && len(saved.TouchedFiles) > 0 {
+					for _, tf := range saved.TouchedFiles {
+						cleanTF := filepath.ToSlash(strings.TrimSpace(tf))
+						if cleanTF == "" {
+							continue
+						}
+						rows, rErr := pgStore.Pool().Query(ctx, `
+							SELECT id::text, name, COALESCE(package, ''), COALESCE(file_path, '')
+							FROM entities
+							WHERE workspace_id = $1
+							  AND kind NOT IN ('external', 'package', 'file')
+							  AND (file_path = $2 OR file_path LIKE $3)
+							LIMIT 12
+						`, scope.WorkspaceID, cleanTF, "%/"+cleanTF)
+						if rErr == nil {
+							for rows.Next() {
+								var entityIDStr, entityName, entityPkg, entityFile string
+								if rows.Scan(&entityIDStr, &entityName, &entityPkg, &entityFile) == nil && entityIDStr != "" && !seenTarget[entityIDStr] {
+									seenTarget[entityIDStr] = true
+									targetIDs = append(targetIDs, entityIDStr)
+									touchedSymbols = append(touchedSymbols, fmt.Sprintf("%s.%s (%s)", entityPkg, entityName, filepath.Base(entityFile)))
+								}
+							}
+							rows.Close()
+						}
+					}
+				}
+				if len(targetIDs) > 0 {
+					if strings.TrimSpace(saved.TargetSymbol) != "" {
+						resolvedName = strings.TrimSpace(saved.TargetSymbol)
+					} else {
+						resolvedName = fmt.Sprintf("latest diff (%d symbols)", len(targetIDs))
+					}
+					if latestOutcome != "" {
+						briefOutcome = latestOutcome
+					}
+				}
+			}
+		}
+
+		// Fallback to the highest-centrality production symbol when no saved diff
+		// check resolves to indexed entities.
+		if len(targetIDs) == 0 {
+			var entityIDStr, entityName, entityPkg, entityFile string
+			_ = pgStore.Pool().QueryRow(ctx, `
+				SELECT e.id::text, e.name, COALESCE(e.package, ''), COALESCE(e.file_path, '')
+				FROM entities e
+				JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id
+				WHERE e.workspace_id = $1
+				  AND e.kind NOT IN ('external', 'package', 'file')
+				  AND COALESCE(e.is_generated, false) = false
+				GROUP BY e.id, e.name, e.package, e.file_path
+				ORDER BY COUNT(DISTINCT c.from_entity_id) DESC, e.name ASC
+				LIMIT 1
+			`, scope.WorkspaceID).Scan(&entityIDStr, &entityName, &entityPkg, &entityFile)
+			if entityIDStr != "" {
+				targetIDs = append(targetIDs, entityIDStr)
+				resolvedName = entityName
+				touchedSymbols = append(touchedSymbols, fmt.Sprintf("%s.%s (%s)", entityPkg, entityName, filepath.Base(entityFile)))
+			}
 		}
 	}
 
@@ -135,7 +220,7 @@ func (s *Server) HandleDashboardPRBrief(w http.ResponseWriter, r *http.Request) 
 	brief := impact.BuildPRChangeBrief(impact.PRChangeBriefInput{
 		Workspace:        scope.WorkspaceName,
 		DiffScope:        resolvedName,
-		Outcome:          "ALLOW",
+		Outcome:          briefOutcome,
 		TouchedSymbols:   touchedSymbols,
 		AffectedEntities: trace.TotalAffectedEntities,
 		BySeverity:       sevMap,

@@ -62,6 +62,49 @@ func ResolveWorkspaceID(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 	return id, nil
 }
 
+// ResolveTenantForWorkspace selects the tenant UUID for a CLI operation.
+//
+// Precedence:
+//  1. If GARUDA_TENANT_ID was explicitly set in the environment (tenantEnvSet),
+//     explicitTenant is always honored so multi-tenant isolation is never bypassed.
+//  2. If GARUDA_TENANT_ID was unset and wsName is non-empty:
+//     - If (explicitTenant, wsName) already exists, stay on explicitTenant.
+//     - Otherwise, if wsName exists under exactly ONE tenant in workspaces
+//       (e.g. a workspace created from the Web Dashboard under the user's own
+//       tenant), return that tenant so CLI commands target the real workspace
+//       without requiring GARUDA_TENANT_ID to be exported manually.
+//     - If 0 or >1 tenants match, fall back safely to explicitTenant.
+func ResolveTenantForWorkspace(ctx context.Context, pool *pgxpool.Pool, explicitTenant uuid.UUID, tenantEnvSet bool, wsName string) uuid.UUID {
+	wsName = strings.TrimSpace(wsName)
+	if tenantEnvSet || pool == nil || wsName == "" {
+		return explicitTenant
+	}
+	var existingID uuid.UUID
+	if err := pool.QueryRow(ctx, `
+		SELECT id FROM workspaces WHERE tenant_id = $1 AND name = $2 LIMIT 1
+	`, explicitTenant, wsName).Scan(&existingID); err == nil && existingID != uuid.Nil {
+		return explicitTenant
+	}
+	rows, err := pool.Query(ctx, `
+		SELECT DISTINCT tenant_id FROM workspaces WHERE name = $1 LIMIT 2
+	`, wsName)
+	if err != nil {
+		return explicitTenant
+	}
+	defer rows.Close()
+	var matched []uuid.UUID
+	for rows.Next() {
+		var tid uuid.UUID
+		if rows.Scan(&tid) == nil && tid != uuid.Nil {
+			matched = append(matched, tid)
+		}
+	}
+	if len(matched) == 1 {
+		return matched[0]
+	}
+	return explicitTenant
+}
+
 // EnsureWorkspaceID resolves the named workspace (or the most recently updated
 // workspace if name is empty), and automatically provisions the tenant and
 // a "default" workspace if none exist yet (preventing cold-CI PR gate failures).

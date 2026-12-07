@@ -79,3 +79,45 @@ func TestMultipleInitReferencesAttached(t *testing.T) {
 		t.Fatalf("expected a Plugin REFERENCES edge from each of the 2 init() functions, got %d: %v", len(fromInit), fromInit)
 	}
 }
+
+// TestInitNamesStableAcrossLineShifts verifies that init() entity names use
+// file-local ordinal numbering (init@a.go#1, init@a.go#2) so inserting lines
+// above an init() does not change its canonical name or UUID.
+func TestInitNamesStableAcrossLineShifts(t *testing.T) {
+	analyzeWith := func(aBody string) map[string]string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/initstable\n\ngo 1.21\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(aBody), 0644); err != nil {
+			t.Fatal(err)
+		}
+		wsCtx, err := DiscoverWorkspace(dir)
+		if err != nil {
+			t.Fatalf("DiscoverWorkspace failed: %v", err)
+		}
+		res, err := AnalyzeWorkspace(context.Background(), wsCtx)
+		if err != nil {
+			t.Fatalf("AnalyzeWorkspace failed: %v", err)
+		}
+		out := map[string]string{}
+		for _, e := range res.Entities {
+			if e.Kind == KindFunction && strings.HasPrefix(e.Name, "init@") {
+				out[e.Name] = e.ID
+			}
+		}
+		return out
+	}
+
+	v1 := analyzeWith("package initstable\n\nfunc init() { println(1) }\nfunc init() { println(2) }\n")
+	v2 := analyzeWith("package initstable\n\n// comment line 1\n// comment line 2\n// comment line 3\n\nfunc init() { println(1) }\n\n// gap\nfunc init() { println(2) }\n")
+
+	for _, want := range []string{"init@a.go#1", "init@a.go#2"} {
+		if v1[want] == "" {
+			t.Fatalf("v1 missing expected ordinal init entity %q; got %v", want, v1)
+		}
+		if v1[want] != v2[want] {
+			t.Fatalf("init entity %q ID changed after line shift: v1=%s v2=%s", want, v1[want], v2[want])
+		}
+	}
+}
