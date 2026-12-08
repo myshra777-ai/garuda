@@ -1,0 +1,24 @@
+[
+  {
+    "repo": "openmeter",
+    "ground_truth": {
+      "context": 37,
+      "slog.Default": 5,
+      "panic": 23
+    },
+    "exact": {
+      "context": 37,
+      "slog.Default": 5,
+      "panic": 23
+    }
+  },
+  {
+    "repo": "polar",
+    "ground_truth": {
+      "session.commit": 65
+    },
+    "exact": {
+      "session.commit": 65
+    }
+  }
+]
