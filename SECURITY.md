@@ -92,3 +92,7 @@ No advisories have been published as of 2026-09-15.
 3. **Strict Argument Whitelisting (`toolArgWhitelist`)**: Every one of the 60 MCP tools strips unlisted JSON arguments prior to handler execution (`TestToolArgWhitelistCoversAllTools`).
 4. **Raw SQL Rejection & Path-Traversal Confinement**: `garuda.query` rejects raw SQL statements (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `DROP`), and `garuda.docs_ingest` / `garuda.synthesize_rulebook` confine file paths to the repository root or `/tmp`.
 5. **Global Host-Path Sanitization (`SanitizeGlobalJSONString`)**: Strips local user home directory prefixes from all serialized MCP JSON responses.
+
+## Planned knowledge integrations
+
+The proposed Knowledge Base introduces additional trust boundaries: connector scopes, tenant isolation, source-level permissions, derived data, revocation, retention and untrusted retrieved content. These are design requirements, not verified controls in a shipped KB. See [design direction](docs/KNOWLEDGE_BASE.md). Existing private vulnerability reporting applies to this work as it develops.
