@@ -1,0 +1,9 @@
+phase,graph_builds,rule_matches,architecture_correct,historical_governance_matches,checksum_entries,cumulative_known_checksums,harness_passes,teams_pass_events,engine_pass_events,evidence_status
+1,36,130,4,5,882,882,89,98,,founder_reported
+2,36,130,12,3,976,1858,93,,,founder_reported
+3,36,130,12,12,788,2646,93,129,,founder_reported
+4,36,130,12,,770,3416,93,129,777,founder_reported
+5,36,130,12,,895,4311,96,130,786,founder_reported
+6,36,130,12,,677,4988,96,,791,founder_reported
+7,36,130,12,,864,5852,,,796,public_corpus_and_report
+8,36,130,12,,,,,,796,public_corpus_and_report

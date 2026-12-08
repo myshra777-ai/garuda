@@ -1,5 +1,7 @@
 # Garuda public roadmap
 
+> Current research and acceptance gates: [research record](docs/benchmarks/RESEARCH_RECORD.md) and [competitor register](docs/benchmarks/COMPETITOR_REGISTER.md). Engine RC1 is public; stable release validation is tracked separately. Teams and Harness remain conditional commercial tracks.
+
 This roadmap describes direction and acceptance gates, not contractual delivery dates. Work may change with engineering evidence, customer feedback, resources and security review. The open-source Engine remains free under Apache-2.0.
 
 | Track | Status | Direction |

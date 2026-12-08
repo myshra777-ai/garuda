@@ -1,5 +1,7 @@
 # Garuda Evidence & Verification Summary
 
+> December 2026 update: [research record](docs/benchmarks/RESEARCH_RECORD.md), [longitudinal growth](docs/benchmarks/GROWTH.md), [comparative register](docs/benchmarks/COMPETITOR_REGISTER.md), and [public Phase Eight corpus](docs/benchmarks/phase-eight-engine/README.md). Earlier evidence below remains historical. RC1 binary hash discrepancy is tracked in the research record.
+
 **Latest reported evidence (8 December 2026):** [December benchmark corpus, interim results and limitations](docs/benchmarks/DECEMBER_2026.md). The December Codex laboratory results include unreleased corrections and unresolved historical governance discrepancies. The sections below preserve historical evidence.
 
 > **Recorded verification results.** The benchmark, determinism and MCP-verifier results below were recorded on 2026-10-27 for the v1.9.9 line. Subsequent releases also changed analyzers, including December parser and identity fixes; these historical results must not be treated as current-release verification. Re-run `make benchmark-strict`, `go test ./...` and `python3 scripts/mcp_verify.py` to confirm them on your checkout.

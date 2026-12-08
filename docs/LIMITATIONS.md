@@ -1,5 +1,7 @@
 # What Garuda Can and Cannot Guarantee
 
+> Release-specific caveat: [stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) and [RC1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) are distinct builds. RC1 includes policy lifecycle and installer corrections. Commercial security/recovery acceptance is incomplete; see [research record](benchmarks/RESEARCH_RECORD.md).
+
 Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the current technical boundaries of the open-source Garuda Engine (`v1.9.16`), **Garuda Teams**, and **Garuda Harness**.
 
 | Area | What Garuda Provides Today | Honest Limitation |

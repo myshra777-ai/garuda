@@ -35,45 +35,64 @@
 
 ---
 
+## Start here
+
+**Garuda helps people and AI agents understand a software system before changing it.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
+
+- [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
+- [Release history](https://github.com/myshra777-ai/garuda/releases) — stable and historical prerelease downloads, including the December policy and distribution corrections.
+- [Quick start](QUICKSTART.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
+- [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
+
 ## Vision: software that remembers why
 
-Garuda is building model-independent, code-verified institutional memory: connect historical requirements and decisions to current code, policies and runtime evidence, then help teams decide what to build, revive or retire. The planned Knowledge Base belongs in Teams and Harness; the open-source Engine remains the verification foundation. It is not a released connector product.
+Your software. Your rules. Any compatible AI agent. Garuda is building model-independent, code-verified institutional memory, connecting historical decisions to current software evidence. The Knowledge Base is planned, not a released connector product.
 
 [Vision](VISION.md) · [Public roadmap](ROADMAP.md) · [Knowledge Base design](docs/KNOWLEDGE_BASE.md)
 
 ## What Garuda does for you
 
-- **Maps the whole codebase in minutes.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 normalized graph fingerprints repeated, six completed cross-machine comparisons matched, 0 LLM tokens for deterministic indexing).
-- **Shows what a change breaks.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
-- **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists every place the code breaks them, with file and line.
-- **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, in about 2,500 tokens instead of hundreds of thousands.
+- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 normalized graph fingerprints repeated, six completed cross-machine comparisons matched, 0 LLM tokens for deterministic indexing).
+- **Shows what a change may affect.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
+- **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists detected violations, with file and line.
+- **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, with a targeted brief; historical source-size estimates are not measured live token savings.
 - **Checks the change after it is made.** Each edit gets an **ALLOW, WARN, REVIEW or BLOCK** decision. New problems are separated from existing ones, so the agent fixes what it introduced and nothing else.
 - **Reports what it could not verify.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
-- **Keeps a record you can trust.** Every check produces a tamper-evident receipt, so a reviewer knows what was checked, by which build, and what was not.
+- **Keeps a record you can trust.** Supported checks record tamper-evident evidence; coverage and provenance describe what was checked.
 - **Posts a PR Change Brief with service & owner impact.** Traces modified symbols backwards to HTTP/CLI/service entrypoints via `services.yaml` and `CODEOWNERS`, posts one idempotent PR comment (with optional branded `garuda[bot]` App support), and can fail on BLOCK or REVIEW.
-- **Verifies API contracts & live OTel runtime (`P5` & `P7`).** Runs `garuda contract scan|diff` across OpenAPI, Protobuf, and GraphQL specs to catch contractual holes, undocumented endpoints, and ghost dependencies, and `garuda runtime reconcile` to verify exported handlers against live OpenTelemetry traces.
+- **Verifies API contracts & live OTel runtime (`P5` & `P7`).** Runs `garuda contract scan|diff` across OpenAPI, Protobuf, and GraphQL specs to catch contractual holes, undocumented endpoints, and ghost dependencies, and `garuda runtime reconcile` to reconcile indexed symbols against supplied OpenTelemetry trace exports.
 
 ## The Garuda Platform: Engine · Teams · Harness
 
-**Your software. Your rules. Any compatible AI agent.** Garuda provides software intelligence and change control independently of the model provider. Cloud Intelligence is an AWS-focused capability within Teams. Configured AI providers have their own data-handling boundaries.
+| Edition | Availability | What it is for |
+|---|---|---|
+| **Engine — free, Apache-2.0** | Stable release; historical RC1 evidence available | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
+| **Teams — paid** | Design-partner track; commercial acceptance pending | Organization-level ownership, GitHub App checks, approval and evidence management; AWS Cloud Intelligence in development/early access |
+| **Harness — paid** | Development candidate; commercial acceptance pending | Bounded agent execution, role and budget controls, manifests, recovery and Teams coordination |
+| **Enterprise — custom, planned** | Not generally available | Scoped organizational access, SSO/SAML, SCIM, RBAC, self-hosted control plane, retention and operational assurance |
 
-Garuda is a **Deterministic Software Governance** platform spanning all three domains of software engineering—code-heavy repositories, cloud-heavy architectures, and agentic execution—built around one open-source engine and two commercial control-plane layers. We keep what is available today distinct from what is in early access or development:
+Commercial features in a dashboard preview or repository do not imply production readiness. Teams scoped authorization, individual approver identity and independent receipt trust remain open; Harness durable leases and consequential-action recovery remain open. Free Engine features are not moved behind a paid tier.
 
-| Product | Status | Responsibility | Where it runs |
-| :--- | :--- | :--- | :--- |
-| **Garuda Engine** (Apache-2.0, this repo) | **Available Today** | Understand every system & govern every change: AST graph, blast radius, **60 MCP tools** (47 read-only, 13 mutating), Talon active guard, `pr-brief` + `services.yaml`, `P5` Contract Intelligence (`garuda contract`), `P7` OTel Reconciliation (`garuda runtime reconcile`), `P11` Change History, `P12` Briefs/Draft ADRs/PDF reports, MCP HTTP + OAuth 2.1, RFC 6962 Merkle ledger. | Your machine & CI (Garuda Engine does not upload source) |
-| **Garuda Teams** (Private) | **Early Access** | Coordinate teams, ownership & approvals: GitHub App Check Runs & cross-team PR briefs, OIDC metadata-only ingest, offline Ed25519 access keys (`glk1.`). *In development*: org-wide multi-repo rollups, Slack/MS Teams/Outlook manager alerts, hosted Connect-by-URL MCP gateway. | Metadata-only control plane (never clones your code) |
-| **Garuda Harness** (Private) | **In Development** | Orchestrate every agent under your rules: Change Passports, receipt-bound human approvals, no-code `.github/garuda-harness.yml` role/budget setup, Live Orchestration Studio, and parallel agent execution with hard spend/scope caps. | Your CI runners / private control plane |
+[Full editions and capabilities](docs/PAID_TIERS_AND_CAPABILITIES.md) · [Contact for design partnerships](https://getgaruda.in/#talk)
 
-## December 2026 benchmark — 12 frozen production repositories
+## December 2026 research — Garuda and existing tools
 
-![December benchmark results, including unresolved governance parity](assets/december-2026-benchmark.svg)
+![Garuda engineering growth, eight reported Codex phases](assets/garuda-growth-dec2026.svg)
 
-**Reported results as of 8 December 2026:** 13.4M LOC, 1,014,304 graph edges (Run 4), 36/36 repeatable graph builds and 130/130 labeled violations in both Codex verification phases. Reconstructed architecture verdicts improved from 4/12 to 12/12 in corrected laboratory builds; historical broader governance parity remains unresolved (3/12). Corrected laboratory builds are not released. No overall competitor ranking is claimed.
+| Evidence | Result |
+|---|---|
+| Frozen corpus | 12 production repositories; 13.4M LOC reported |
+| Historical Run 4 graph | 1,014,304 edges |
+| Reported Codex phases 1–8 | 288/288 successful repeatable builds across distinct candidates |
+| Exact RC1 public corpus | 36/36 builds, 130/130 labeled rule matches, 12/12 architecture cases |
+| Latest reported Engine suite | 796 passing test events, 7 skips |
+| Native RC1 archive installation | Six targets passed; FreeBSD and Termux native execution pending |
 
-**Frozen corpus:** OpenMeter, Medusa, dlt, Formance Ledger, BLNK, Polar, Lightdash, Hatchet, Saleor, Trigger.dev, Medplum and Garuda.
+We deliberately test for failure, preserve first-run defects and give competitors favorable supported configurations. Historical selected comparisons include 130/130 vs tuned Semgrep 129/130 on four rules, and patched Garuda 9/9 vs Semgrep diff-aware 9/9 on architecture decisions. No overall tool ranking is claimed. Historical broader governance parity was 3/12 in Phase Two; the original database snapshot is unavailable.
 
-[Corpus commit prefixes, metrics, comparison scope and limitations](docs/benchmarks/DECEMBER_2026.md) · [CSV results](docs/benchmarks/december-2026-results.csv)
+[Detailed research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth ledger and CSV](docs/benchmarks/GROWTH.md) · [Competitor comparison and planned tests](docs/benchmarks/COMPETITOR_REGISTER.md) · [Full frozen corpus and reproduction scripts](docs/benchmarks/phase-eight-engine/README.md)
+
+Phase Eight evidence has conflicting binary SHA-256 fields pending reconciliation; see the research record. Stable-release-specific benchmark evidence is tracked separately from the historical RC1 results.
 
 ## Historical proof: 11 open-source codebases, one laptop
 
@@ -190,23 +209,17 @@ What was measured, on what and when: [`EVIDENCE.md`](EVIDENCE.md).
 
 ## For teams and enterprises
 
-The engine in this repository is free and open source under Apache 2.0, and stays that way. Everything above runs on your machine and in your own CI.
+Engine remains free forever under Apache-2.0. Paid Teams and Harness extend it with organization-level coordination and governed execution. Enterprise identity federation, granular access, deployment and support options are planned, not currently contracted capabilities.
 
-| | Who it is for | What you get |
-| :--- | :--- | :--- |
-| **Garuda engine** (free) | Individual developers and teams starting out | Everything in this repository: briefs and checks for every edit, your rules, coverage, receipts, the MCP tools and URL connection, skills, the GitHub Action and the dashboard |
-| **Garuda Teams** (early access) | Engineering teams sharing code across repositories | A change brief on every pull request, the teams whose code a change can break, and a record of every check. Your code stays in your CI |
-| **Garuda Enterprise** (planned) | Large or regulated organisations | Company-wide rules, approval records for audits, single sign-on and self-hosting |
+Paid pilots are subject to commercial security and recovery acceptance. An offline key unlocking a dashboard does not establish readiness.
 
-**Garuda Harness**, for running AI coding agents and agent teams under the same rules, is in development.
-
-Contact us for current design-partner and pilot terms: [become a design partner](https://getgaruda.in/#teams). More in [Editions](docs/EDITIONS.md) · [Paid Tiers & Capabilities](docs/PAID_TIERS_AND_CAPABILITIES.md).
+[Editions](docs/EDITIONS.md) · [Detailed free / paid / enterprise matrix](docs/PAID_TIERS_AND_CAPABILITIES.md) · [Contact](https://getgaruda.in/#talk)
 
 ## What's new
 
 - **Coverage decides**: a change Garuda could not fully analyse is no longer passed as ALLOW, in the CLI, hooks, MCP and the GitHub Action alike (`--coverage-gate standard|strict|report`).
 - **Connect by URL**: `garuda-mcp --http` serves every tool at `http://127.0.0.1:8096/mcp`, local-only by default and token-protected on any other address.
-- **Repeatable results**: the same commit gives the same graph on every run, in Go, Python and TypeScript.
+- **Repeatable results**: matched builds and inputs produced repeatable graphs in the recorded corpus, in Go, Python and TypeScript.
 - **PR Change Brief & Reverse AST Service Tracer (`P0.1`–`P0.4`)**: `services.yaml` + `CODEOWNERS` owner mapping, `garuda pr-brief`, `garuda.pr_brief` MCP tool, Change Review service-impact panel, idempotent PR comments in `action.yml`, and optional branded `garuda[bot]` GitHub App token support.
 - **Change History (`P11`) & Reports/Briefs (`P12`)**: `garuda history` (`garuda.change_history`) with `git blame` finding attribution, `garuda brief` (`garuda.onboarding_brief`), human-approved `garuda adr draft` (`garuda.draft_adr`), PDF document ingest, and downloadable workspace PDF reports (`GET /api/v1/dashboard/report.pdf`).
 - **Garuda Teams & Harness Access Keys**: Offline Ed25519 keys (`garuda license status|activate|remove`) and sidebar Upgrade pages (`docs/ACCESS_KEYS.md`).

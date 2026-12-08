@@ -1,6 +1,8 @@
 # December 2026 benchmark — interim evidence summary
 
-**Status:** founder-supplied Run 4 report and Codex Phase One/Two execution summaries, as of 8 December 2026. This is a public summary, not a complete independently downloadable evidence bundle. Phase Three is ongoing. Corrected laboratory builds are not released software.
+> Historical snapshot (Run 4 and Phases One/Two). For subsequent phases, public frozen commits, exact RC1 results, and ongoing research see [research record](RESEARCH_RECORD.md), [growth ledger](GROWTH.md), [comparative register](COMPETITOR_REGISTER.md) and [Phase Eight evidence](phase-eight-engine/README.md). Historical statements below describe the original cutoff, not current release status.
+
+**Status:** founder-supplied Run 4 report and Codex Phase One/Two execution summaries, as of 8 December 2026. This is a public summary, not a complete independently downloadable evidence bundle. At that historical cutoff Phase Three was ongoing; corrected builds had not yet been released. Subsequent evidence is linked above.
 
 ## Frozen corpus
 

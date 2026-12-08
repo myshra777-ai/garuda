@@ -1,5 +1,7 @@
 # Garuda — Architecture, Agent Continuity, Distribution & Three-Tier Benchmark Report
 
+> Current December research: [detailed research record](docs/benchmarks/RESEARCH_RECORD.md) · [growth charts](docs/benchmarks/GROWTH.md) · [competitor results and planned tests](docs/benchmarks/COMPETITOR_REGISTER.md) · [RC1 corpus evidence](docs/benchmarks/phase-eight-engine/README.md). The following older report is retained as historical evidence; its scores are not current release acceptance.
+
 > Benchmark figures and the release-blocker matrix below were recorded on the `v1.9.9` line. Later releases changed installers, documentation, packaging, CI and the shape of `check --json` output, not the analyzers (see [`CHANGELOG.md`](CHANGELOG.md)).
 
 Garuda has evolved from a local developer analyzer into a **distributable engineering governance and multi-agent continuity platform**. All counts, versions, and verification gates in this report are synchronized with [`capabilities.json`](capabilities.json), [`internal/version/manifest.go`](internal/version/manifest.go), and [`EVIDENCE.md`](EVIDENCE.md) via `python3 scripts/sync_docs_from_manifest.py --check`.
