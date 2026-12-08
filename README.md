@@ -37,27 +37,39 @@
 
 ## What Garuda does for you
 
-- **Maps the whole codebase in minutes.** Every function, type and class, and every call and type use between them, across packages and services. 13.4 million lines across 12 production codebases in 9 min 53 s (36/36 byte-identical repeats, 12/12 identical across machines, 0 LLM tokens).
+- **Maps the whole codebase in minutes.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 normalized graph fingerprints repeated, six completed cross-machine comparisons matched, 0 LLM tokens for deterministic indexing).
 - **Shows what a change breaks.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists every place the code breaks them, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, in about 2,500 tokens instead of hundreds of thousands.
 - **Checks the change after it is made.** Each edit gets an **ALLOW, WARN, REVIEW or BLOCK** decision. New problems are separated from existing ones, so the agent fixes what it introduced and nothing else.
-- **Never passes what it could not see.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
+- **Reports what it could not verify.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
 - **Keeps a record you can trust.** Every check produces a tamper-evident receipt, so a reviewer knows what was checked, by which build, and what was not.
 - **Posts a PR Change Brief with service & owner impact.** Traces modified symbols backwards to HTTP/CLI/service entrypoints via `services.yaml` and `CODEOWNERS`, posts one idempotent PR comment (with optional branded `garuda[bot]` App support), and can fail on BLOCK or REVIEW.
 - **Verifies API contracts & live OTel runtime (`P5` & `P7`).** Runs `garuda contract scan|diff` across OpenAPI, Protobuf, and GraphQL specs to catch contractual holes, undocumented endpoints, and ghost dependencies, and `garuda runtime reconcile` to verify exported handlers against live OpenTelemetry traces.
 
 ## The Garuda Platform: Engine · Teams · Harness
 
+**Your software. Your rules. Any compatible AI agent.** Garuda provides software intelligence and change control independently of the model provider. Cloud Intelligence is an AWS-focused capability within Teams. Configured AI providers have their own data-handling boundaries.
+
 Garuda is a **Deterministic Software Governance** platform spanning all three domains of software engineering—code-heavy repositories, cloud-heavy architectures, and agentic execution—built around one open-source engine and two commercial control-plane layers. We keep what is available today distinct from what is in early access or development:
 
 | Product | Status | Responsibility | Where it runs |
 | :--- | :--- | :--- | :--- |
-| **Garuda Engine** (Apache-2.0, this repo) | **Available Today** | Understand every system & govern every change: AST graph, blast radius, **60 MCP tools** (47 read-only, 13 mutating), Talon active guard, `pr-brief` + `services.yaml`, `P5` Contract Intelligence (`garuda contract`), `P7` OTel Reconciliation (`garuda runtime reconcile`), `P11` Change History, `P12` Briefs/Draft ADRs/PDF reports, MCP HTTP + OAuth 2.1, RFC 6962 Merkle ledger. | Your machine & CI (source code never leaves) |
+| **Garuda Engine** (Apache-2.0, this repo) | **Available Today** | Understand every system & govern every change: AST graph, blast radius, **60 MCP tools** (47 read-only, 13 mutating), Talon active guard, `pr-brief` + `services.yaml`, `P5` Contract Intelligence (`garuda contract`), `P7` OTel Reconciliation (`garuda runtime reconcile`), `P11` Change History, `P12` Briefs/Draft ADRs/PDF reports, MCP HTTP + OAuth 2.1, RFC 6962 Merkle ledger. | Your machine & CI (Garuda Engine does not upload source) |
 | **Garuda Teams** (Private) | **Early Access** | Coordinate teams, ownership & approvals: GitHub App Check Runs & cross-team PR briefs, OIDC metadata-only ingest, offline Ed25519 access keys (`glk1.`). *In development*: org-wide multi-repo rollups, Slack/MS Teams/Outlook manager alerts, hosted Connect-by-URL MCP gateway. | Metadata-only control plane (never clones your code) |
 | **Garuda Harness** (Private) | **In Development** | Orchestrate every agent under your rules: Change Passports, receipt-bound human approvals, no-code `.github/garuda-harness.yml` role/budget setup, Live Orchestration Studio, and parallel agent execution with hard spend/scope caps. | Your CI runners / private control plane |
 
-## Proof: 11 open-source codebases, one laptop
+## December 2026 benchmark — 12 frozen production repositories
+
+![December benchmark results, including unresolved governance parity](assets/december-2026-benchmark.svg)
+
+**Reported results as of 8 December 2026:** 13.4M LOC, 1,014,304 graph edges (Run 4), 36/36 repeatable graph builds and 130/130 labeled violations in both Codex verification phases. Reconstructed architecture verdicts improved from 4/12 to 12/12 in corrected laboratory builds; historical broader governance parity remains unresolved (3/12). Corrected laboratory builds are not released. No overall competitor ranking is claimed.
+
+**Frozen corpus:** OpenMeter, Medusa, dlt, Formance Ledger, BLNK, Polar, Lightdash, Hatchet, Saleor, Trigger.dev, Medplum and Garuda.
+
+[Corpus commit prefixes, metrics, comparison scope and limitations](docs/benchmarks/DECEMBER_2026.md) · [CSV results](docs/benchmarks/december-2026-results.csv)
+
+## Historical proof: 11 open-source codebases, one laptop
 
 We pointed Garuda at 11 production open-source codebases in Go, Python and TypeScript, with no configuration and no help from the maintainers, on one Intel i3 laptop with 8 GB of RAM.
 
@@ -71,7 +83,7 @@ We pointed Garuda at 11 production open-source codebases in Go, Python and TypeS
 | Context for an AI agent | An estimated **36× to 278× less** source to read before editing a top hub (~2,500 tokens instead of up to ~694,000), measured as file size, not as live agent token use |
 | Accuracy | 42 figures re-counted with independent tools: 36 exact, the rest within 1% or explained |
 
-Mapping the same code by hand would take about 6,500 engineer-hours. Read the [case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md), or get the same report on your code: [contact@getgaruda.in](mailto:contact@getgaruda.in).
+A historical manual-effort estimate was approximately 6,500 engineer-hours; this was not a measured labor comparison. Read the [case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md), or get the same report on your code: [contact@getgaruda.in](mailto:contact@getgaruda.in).
 
 ## Quick start
 
@@ -182,7 +194,7 @@ The engine in this repository is free and open source under Apache 2.0, and stay
 
 **Garuda Harness**, for running AI coding agents and agent teams under the same rules, is in development.
 
-Early teams join Garuda Teams free as design partners: [become a design partner](https://getgaruda.in/#teams). More in [`docs/EDITIONS.md) · [Paid Tiers & Capabilities](docs/PAID_TIERS_AND_CAPABILITIES.md`](docs/EDITIONS.md).
+Contact us for current design-partner and pilot terms: [become a design partner](https://getgaruda.in/#teams). More in [Editions](docs/EDITIONS.md) · [Paid Tiers & Capabilities](docs/PAID_TIERS_AND_CAPABILITIES.md).
 
 ## What's new
 

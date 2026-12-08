@@ -1,5 +1,7 @@
 # Garuda Editions: Engine · Teams · Cloud Intelligence · Harness
 
+> **Availability note (8 December 2026):** Engine is open source; Teams and its AWS Cloud Intelligence module are early access, Harness is under development, and Enterprise capabilities are planned unless explicitly confirmed for a released build. Inclusion in a commercial tier describes intended packaging, not independent acceptance or general availability. See [December benchmark evidence](benchmarks/DECEMBER_2026.md) for current reported testing boundaries. Configured external AI providers have their own source-data handling policies.
+
 Garuda is a **Software Change Control & Agent Orchestration** platform—*the control plane for AI-driven software change*.
 
 The **Garuda Engine** in this repository is free and open source under **Apache-2.0**, and it stays that way: single-repo AST analysis, 60 MCP tools (47 read-only, 13 mutating), Talon guardrails, `garuda contract`, `garuda overview`, `garuda runtime reconcile`, local RFC 6962 Merkle verification, and the Detailed Summary PDF always work locally without an account or subscription.
@@ -8,10 +10,10 @@ For the full feature-by-feature breakdown, dashboard export tiers, and commercia
 
 | | Garuda Engine | Garuda Teams | Garuda Cloud Intelligence | Garuda Harness |
 | :--- | :--- | :--- | :--- | :--- |
-| **Status** | **Available Today** (Free, Apache-2.0) | **Early Access** (Paid / Design Partners) | **Paid AWS MVP** (Inside Teams) | **In Development / Beta** (Paid, `v0.4.0`) |
+| **Status** | **Available Today** (Free, Apache-2.0) | **Early Access** (Paid / Design Partners) | **Paid AWS MVP** (Inside Teams) | **In Development / Beta** (Paid, `v0.4.0` (historical; development source reported v0.4.1)) |
 | **Role** | Understand every system & govern single-repo changes | Coordinate teams, multi-repo org graph, approvals & alerts | Code-to-Cloud blast radius, Code-to-IAM & 3-way drift | Orchestrate bounded AI agents under strict rules |
 | **Runs** | On your machine & in your CI | Metadata-only GitHub App + OIDC | Customer CI / local IaC + read-only cloud connectors | Customer CI runners & isolated local worktrees |
-| **Source code** | Never leaves your machine | Never leaves your CI (allowlisted metadata only) | Never leaves your environment; zero secrets/payloads | Never leaves your runners; zero auto-merge |
+| **Source code** | Never leaves your machine | Never leaves your CI (allowlisted metadata only) | Never leaves your environment; zero secrets/payloads | Garuda runs on customer runners; external model providers may receive context; zero auto-merge by design |
 
 ## 1. Garuda Engine (Available Today — Free, Apache-2.0)
 
@@ -36,7 +38,7 @@ Start with [`QUICKSTART.md`](../QUICKSTART.md).
 - **Code-to-IAM & Serverless Policy Pack:** Cross-checks AST AWS SDK calls against IAM policies, flags wildcard `Resource: "*"` grants, catches missing Lambda handler files, detects empty IaC stubs, and checks `SQS VisibilityTimeout < 6× Lambda Timeout` and missing DLQs.
 - **Bounded Impact & 3-Way Drift:** Traces multi-hop code-to-cloud blast radius, compares Intended IaC vs. Observed Cloud vs. Approved Receipts, and honors `STALE` / `INCOMPLETE_COVERAGE` safety downgrades.
 
-## 4. Garuda Harness (Paid Tier — Private Commercial Repository, `v0.4.0`)
+## 4. Garuda Harness (Paid Tier — Private Commercial Repository, `v0.4.0` (historical; development source reported v0.4.1))
 
 - **Bounded Execution & 4-Role Pipeline:** `ExecutionLease` (`auto_merge: false` invariant), fail-closed 4-role `ToolBroker` (`planner`, `implementer`, `tester`, `reviewer`), and 4 headless CLI adapters (`claude-cli`, `codex-cli`, `gemini-cli`, `cursor-cli`).
 - **Monotonic Repair & Two-Lane Epistemic Firewall:** Bounded self-healing loops that halt immediately if violations stop decreasing (`STALLED`), plus `CorrectionRecord`s requiring explicit human `ratified_by` sign-off while keeping raw Engine verdicts immutable.
