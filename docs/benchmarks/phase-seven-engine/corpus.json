@@ -1,0 +1,85 @@
+{
+  "tested_candidate_commit": "f6060345dc91a31700156b250c9552a04682cc43",
+  "publication": "candidate benchmark evidence",
+  "corpus": [
+    {
+      "name": "openmeter",
+      "url": "https://github.com/openmeterio/openmeter.git",
+      "commit": "f4015e466d486b41285a8e247d80a09664fcb756"
+    },
+    {
+      "name": "medusa",
+      "url": "https://github.com/medusajs/medusa.git",
+      "commit": "db8de990b6870aa0b3b1dec081cfe44fe9b6002b"
+    },
+    {
+      "name": "dlt",
+      "url": "https://github.com/dlt-hub/dlt.git",
+      "commit": "d0da61d35fb84fc86e6bae6b162fe843064bb037"
+    },
+    {
+      "name": "formance-ledger",
+      "url": "https://github.com/formancehq/ledger.git",
+      "commit": "d2c3ac1952f57139e3a9d121523b2d5d94b4c9fa"
+    },
+    {
+      "name": "blnk",
+      "url": "https://github.com/blnkfinance/blnk.git",
+      "commit": "daafac130f1567b2923f9a58a932c8e67b6d9fb1"
+    },
+    {
+      "name": "polar",
+      "url": "https://github.com/polarsource/polar.git",
+      "commit": "936b44cd5874f6ad4525846ceaef8fb2670a135b"
+    },
+    {
+      "name": "lightdash",
+      "url": "https://github.com/lightdash/lightdash.git",
+      "commit": "453d9b066e4d2c452f78f94523ffbb0b5038076f"
+    },
+    {
+      "name": "hatchet",
+      "url": "https://github.com/hatchet-dev/hatchet.git",
+      "commit": "5d86db5865a4f2a24ab236d1b20382026d2e27a6"
+    },
+    {
+      "name": "saleor",
+      "url": "https://github.com/saleor/saleor.git",
+      "commit": "f2f4d44476e0237916c37ff3cffcda2e8b87af8e"
+    },
+    {
+      "name": "trigger-dev",
+      "url": "https://github.com/triggerdotdev/trigger.dev.git",
+      "commit": "8270e5615e561e8f4f6fa95d4f1742f803ded363"
+    },
+    {
+      "name": "medplum",
+      "url": "https://github.com/medplum/medplum.git",
+      "commit": "280dc02b000eeaa131118b4033be1a53d14a7251"
+    },
+    {
+      "name": "garuda",
+      "url": "https://github.com/myshra777-ai/garuda.git",
+      "commit": "7082c9f953053dc6234839c459f72040d5970a14"
+    }
+  ],
+  "environment": {
+    "os": "Linux",
+    "arch": "amd64",
+    "go": "1.26.10",
+    "cgo": false
+  },
+  "cli_sha256": "6c93ab3651a3cf607003b4d910722e4648b3512bceaaa000ab55d7f0da225b82",
+  "graph_aggregate": {
+    "successful_builds": 36,
+    "deterministic_repositories": 12
+  },
+  "rules": {
+    "matches": 130,
+    "label_count": 130
+  },
+  "architecture": {
+    "matches": 12,
+    "cases": 12
+  }
+}
