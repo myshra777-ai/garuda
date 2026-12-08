@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	reESMImportBare       = regexp.MustCompile(`^\s*import\s+['"]([^'"]+)['"]`)
+	reESMImportBare       = regexp.MustCompile(`^\s*import\s+(['"][^'"]*['"])`)
 	reDynamicImportAssign = regexp.MustCompile(`^\s*(?:export\s+)?(?:const|let|var)\s+(\{[^}]+\}|[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:await\s+)?import\s*\((.+)\)\s*;?\s*$`)
 	reRequireAssign       = regexp.MustCompile(`^\s*(?:export\s+)?(?:const|let|var)\s+(\{[^}]+\}|[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*require\s*\((.+)\)(?:\.[A-Za-z_$][A-Za-z0-9_$]*)?\s*;?\s*$`)
-	reDynamicImportCall   = regexp.MustCompile(`\bimport\s*\(\s*([^)]+)\s*\)`)
-	reRequireCall         = regexp.MustCompile(`\brequire\s*\(\s*([^)]+)\s*\)`)
+	reDynamicImportCall   = regexp.MustCompile(`\bimport\s*\(`)
+	reRequireCall         = regexp.MustCompile(`\brequire\s*\(`)
 	reCJSExportsProp      = regexp.MustCompile(`^\s*(?:module\.)?exports\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(.+?)\s*;?\s*$`)
 	reCJSModuleExports    = regexp.MustCompile(`^\s*module\.exports\s*=\s*(.+?)\s*;?\s*$`)
 	reCJSSimpleIdent      = regexp.MustCompile(`^([A-Za-z_$][A-Za-z0-9_$]*)$`)
@@ -26,8 +26,9 @@ func extractCJSAndDynamic(src []byte, m *Module) {
 	if m == nil {
 		return
 	}
-	cleaned := stripCommentsPreserveLines(src)
-	lines := strings.Split(cleaned, "\n")
+	maskedCode, commentFree := maskNonCodePreserveLayout(src)
+	maskedLines := strings.Split(maskedCode, "\n")
+	origLines := strings.Split(commentFree, "\n")
 
 	seenImports := make(map[string]bool, len(m.Imports))
 	importKey := func(line int, source string) string {
@@ -66,77 +67,89 @@ func extractCJSAndDynamic(src []byte, m *Module) {
 
 	exportedNames := make(map[string]bool)
 
-	for idx, rawLine := range lines {
+	for idx, rawMasked := range maskedLines {
 		lineNum := idx + 1
-		trimmed := strings.TrimSpace(rawLine)
-		if trimmed == "" {
+		if strings.TrimSpace(rawMasked) == "" {
 			continue
 		}
+		rawOrig := origLines[idx]
 
 		// 1. Bare side-effect ESM import: `import './internal.mjs';`
-		if bm := reESMImportBare.FindStringSubmatch(trimmed); bm != nil {
-			addImport(Import{
-				Source:      strings.TrimSpace(bm[1]),
-				NameAliases: make(map[string]string),
-				Line:        lineNum,
-			})
-			continue
+		if loc := reESMImportBare.FindStringSubmatchIndex(rawMasked); len(loc) >= 4 {
+			if target, ok := staticStringArg(rawOrig[loc[2]:loc[3]]); ok {
+				addImport(Import{
+					Source:      target,
+					NameAliases: make(map[string]string),
+					Line:        lineNum,
+				})
+				continue
+			}
 		}
 
 		// 2. Destructured / bound dynamic import or require assignment.
 		handledLine := false
-		if dm := reDynamicImportAssign.FindStringSubmatch(trimmed); dm != nil {
+		if loc := reDynamicImportAssign.FindStringSubmatchIndex(rawMasked); len(loc) >= 6 {
 			handledLine = true
-			if target, ok := staticStringArg(dm[2]); ok {
-				imp := buildBindingImport(dm[1], target, lineNum)
-				addImport(imp)
+			binding := rawOrig[loc[2]:loc[3]]
+			rawArg := rawOrig[loc[4]:loc[5]]
+			if target, ok := staticStringArg(rawArg); ok {
+				addImport(buildBindingImport(binding, target, lineNum))
 			} else {
-				addUnresolved("dynamic_import", dm[2], lineNum)
+				addUnresolved("dynamic_import", rawArg, lineNum)
 			}
-		} else if rm := reRequireAssign.FindStringSubmatch(trimmed); rm != nil {
+		} else if loc := reRequireAssign.FindStringSubmatchIndex(rawMasked); len(loc) >= 6 {
 			handledLine = true
-			if target, ok := staticStringArg(rm[2]); ok {
-				imp := buildBindingImport(rm[1], target, lineNum)
-				addImport(imp)
+			binding := rawOrig[loc[2]:loc[3]]
+			rawArg := rawOrig[loc[4]:loc[5]]
+			if target, ok := staticStringArg(rawArg); ok {
+				addImport(buildBindingImport(binding, target, lineNum))
 			} else {
-				addUnresolved("require", rm[2], lineNum)
+				addUnresolved("require", rawArg, lineNum)
 			}
 		}
 
 		// 3. Inline / bare dynamic import(...) and require(...) calls on the line.
 		if !handledLine {
-			for _, match := range reDynamicImportCall.FindAllStringSubmatch(trimmed, -1) {
-				if target, ok := staticStringArg(match[1]); ok {
-					addImport(Import{
-						Source:      target,
-						NameAliases: make(map[string]string),
-						Line:        lineNum,
-					})
-				} else {
-					addUnresolved("dynamic_import", match[1], lineNum)
+			scanCalls := func(re *regexp.Regexp, kind string) {
+				for _, loc := range re.FindAllStringIndex(rawMasked, -1) {
+					if isMemberOrDeclCall(rawMasked, loc[0]) {
+						continue
+					}
+					openParen := strings.LastIndexByte(rawMasked[:loc[1]], '(')
+					if openParen < 0 {
+						continue
+					}
+					argStart, argEnd, closeParen, ok := extractBalancedParenSpan(rawMasked, openParen)
+					if !ok || isFollowedByBrace(rawMasked, closeParen+1) {
+						continue
+					}
+					rawArg := strings.TrimSpace(rawOrig[argStart:argEnd])
+					if rawArg == "" {
+						continue
+					}
+					if target, isStatic := staticStringArg(rawArg); isStatic {
+						addImport(Import{
+							Source:      target,
+							NameAliases: make(map[string]string),
+							Line:        lineNum,
+						})
+					} else {
+						addUnresolved(kind, rawArg, lineNum)
+					}
 				}
 			}
-			for _, match := range reRequireCall.FindAllStringSubmatch(trimmed, -1) {
-				if target, ok := staticStringArg(match[1]); ok {
-					addImport(Import{
-						Source:      target,
-						NameAliases: make(map[string]string),
-						Line:        lineNum,
-					})
-				} else {
-					addUnresolved("require", match[1], lineNum)
-				}
-			}
+			scanCalls(reDynamicImportCall, "dynamic_import")
+			scanCalls(reRequireCall, "require")
 		}
 
-		// 4. CommonJS exports tracking.
-		if pm := reCJSExportsProp.FindStringSubmatch(trimmed); pm != nil {
-			exportedNames[pm[1]] = true
-			if rhsIdent := reCJSSimpleIdent.FindStringSubmatch(strings.TrimSpace(pm[2])); rhsIdent != nil {
+		// 4. CommonJS exports tracking (match structure on maskedCode, read identifiers from origLine).
+		if loc := reCJSExportsProp.FindStringSubmatchIndex(rawMasked); len(loc) >= 6 {
+			exportedNames[rawOrig[loc[2]:loc[3]]] = true
+			if rhsIdent := reCJSSimpleIdent.FindStringSubmatch(strings.TrimSpace(rawOrig[loc[4]:loc[5]])); rhsIdent != nil {
 				exportedNames[rhsIdent[1]] = true
 			}
-		} else if mm := reCJSModuleExports.FindStringSubmatch(trimmed); mm != nil {
-			rhs := strings.TrimSpace(mm[1])
+		} else if loc := reCJSModuleExports.FindStringSubmatchIndex(rawMasked); len(loc) >= 4 {
+			rhs := strings.TrimSpace(rawOrig[loc[2]:loc[3]])
 			if strings.HasPrefix(rhs, "{") && strings.HasSuffix(rhs, "}") {
 				inner := rhs[1 : len(rhs)-1]
 				for _, entry := range strings.Split(inner, ",") {
@@ -236,53 +249,309 @@ func staticStringArg(raw string) (string, bool) {
 }
 
 // stripCommentsPreserveLines removes // and /* ... */ comments outside strings
-// while preserving newline count so reported line numbers remain exact.
+// while preserving byte positions and newlines.
 func stripCommentsPreserveLines(src []byte) string {
-	var b strings.Builder
-	b.Grow(len(src))
-	var quote byte
+	_, commentFree := maskNonCodePreserveLayout(src)
+	return commentFree
+}
+
+// maskNonCodePreserveLayout produces two strings of identical byte length and
+// newline positions as src:
+//   - maskedCode: comments, string contents ('...'/'...'/`...` outside ${...}),
+//     and regex literal contents are replaced with spaces so regex scanners only
+//     see active JavaScript/TypeScript code tokens.
+//   - commentFree: comments are replaced with spaces while string/template
+//     contents stay intact so original argument literals can be sliced by byte offset.
+func maskNonCodePreserveLayout(src []byte) (string, string) {
+	masked := make([]byte, len(src))
+	commentFree := make([]byte, len(src))
+
+	const (
+		stateCode = iota
+		stateSingle
+		stateDouble
+		stateTemplate
+		stateRegex
+		stateLineComment
+		stateBlockComment
+	)
+
+	state := stateCode
+	regexClass := false
+	canStartRegex := true
+	lastWord := make([]byte, 0, 16)
+	var interpBraces []int
+
+	flushWord := func() {
+		if len(lastWord) == 0 {
+			return
+		}
+		switch string(lastWord) {
+		case "return", "case", "throw", "typeof", "void", "delete", "await", "yield", "in", "of", "else", "new", "do":
+			canStartRegex = true
+		default:
+			canStartRegex = false
+		}
+		lastWord = lastWord[:0]
+	}
+
 	for i := 0; i < len(src); i++ {
 		c := src[i]
-		if quote != 0 {
-			b.WriteByte(c)
+		keepLF := byte(' ')
+		if c == '\n' {
+			keepLF = '\n'
+		}
+
+		switch state {
+		case stateLineComment:
+			masked[i] = keepLF
+			commentFree[i] = keepLF
+			if c == '\n' {
+				state = stateCode
+				canStartRegex = true
+			}
+
+		case stateBlockComment:
+			masked[i] = keepLF
+			commentFree[i] = keepLF
+			if c == '*' && i+1 < len(src) && src[i+1] == '/' {
+				masked[i+1] = ' '
+				commentFree[i+1] = ' '
+				i++
+				state = stateCode
+			}
+
+		case stateSingle, stateDouble:
+			commentFree[i] = c
+			quoteByte := byte('\'')
+			if state == stateDouble {
+				quoteByte = '"'
+			}
 			if c == '\\' && i+1 < len(src) {
+				masked[i] = keepLF
+				next := src[i+1]
+				if next == '\n' {
+					masked[i+1] = '\n'
+				} else {
+					masked[i+1] = ' '
+				}
+				commentFree[i+1] = next
 				i++
-				b.WriteByte(src[i])
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '\'' || c == '"' || c == '`' {
-			quote = c
-			b.WriteByte(c)
-			continue
-		}
-		if c == '/' && i+1 < len(src) {
-			if src[i+1] == '/' {
-				for i < len(src) && src[i] != '\n' {
-					i++
-				}
-				if i < len(src) {
-					b.WriteByte('\n')
-				}
 				continue
 			}
-			if src[i+1] == '*' {
-				i += 2
-				for i+1 < len(src) && !(src[i] == '*' && src[i+1] == '/') {
-					if src[i] == '\n' {
-						b.WriteByte('\n')
+			if c == quoteByte {
+				masked[i] = c
+				state = stateCode
+				canStartRegex = false
+			} else if c == '\n' {
+				masked[i] = '\n'
+				// Unterminated single/double quote at unescaped newline: recover to code state.
+				state = stateCode
+				canStartRegex = true
+			} else {
+				masked[i] = ' '
+			}
+
+		case stateTemplate:
+			commentFree[i] = c
+			if c == '\\' && i+1 < len(src) {
+				masked[i] = keepLF
+				next := src[i+1]
+				if next == '\n' {
+					masked[i+1] = '\n'
+				} else {
+					masked[i+1] = ' '
+				}
+				commentFree[i+1] = next
+				i++
+				continue
+			}
+			if c == '`' {
+				masked[i] = c
+				state = stateCode
+				canStartRegex = false
+			} else if c == '$' && i+1 < len(src) && src[i+1] == '{' {
+				masked[i] = '$'
+				masked[i+1] = '{'
+				commentFree[i+1] = '{'
+				i++
+				interpBraces = append(interpBraces, 1)
+				state = stateCode
+				canStartRegex = true
+			} else {
+				masked[i] = keepLF
+			}
+
+		case stateRegex:
+			commentFree[i] = c
+			if c == '\\' && i+1 < len(src) && src[i+1] != '\n' {
+				masked[i] = ' '
+				masked[i+1] = ' '
+				commentFree[i+1] = src[i+1]
+				i++
+				continue
+			}
+			if c == '\n' {
+				masked[i] = '\n'
+				state = stateCode
+				regexClass = false
+				canStartRegex = true
+				continue
+			}
+			if c == '[' {
+				regexClass = true
+				masked[i] = ' '
+				continue
+			}
+			if c == ']' {
+				regexClass = false
+				masked[i] = ' '
+				continue
+			}
+			if c == '/' && !regexClass {
+				masked[i] = '/'
+				state = stateCode
+				canStartRegex = false
+			} else {
+				masked[i] = ' '
+			}
+
+		case stateCode:
+			if c == '/' && i+1 < len(src) {
+				if src[i+1] == '/' {
+					flushWord()
+					masked[i] = ' '
+					commentFree[i] = ' '
+					masked[i+1] = ' '
+					commentFree[i+1] = ' '
+					i++
+					state = stateLineComment
+					continue
+				}
+				if src[i+1] == '*' {
+					flushWord()
+					masked[i] = ' '
+					commentFree[i] = ' '
+					masked[i+1] = ' '
+					commentFree[i+1] = ' '
+					i++
+					state = stateBlockComment
+					continue
+				}
+				flushWord()
+				if canStartRegex {
+					masked[i] = c
+					commentFree[i] = c
+					state = stateRegex
+					regexClass = false
+					continue
+				}
+			}
+
+			masked[i] = c
+			commentFree[i] = c
+
+			switch c {
+			case '\'':
+				flushWord()
+				state = stateSingle
+			case '"':
+				flushWord()
+				state = stateDouble
+			case '`':
+				flushWord()
+				state = stateTemplate
+			case '{':
+				flushWord()
+				if n := len(interpBraces); n > 0 {
+					interpBraces[n-1]++
+				}
+				canStartRegex = true
+			case '}':
+				flushWord()
+				if n := len(interpBraces); n > 0 {
+					interpBraces[n-1]--
+					if interpBraces[n-1] == 0 {
+						interpBraces = interpBraces[:n-1]
+						state = stateTemplate
+						continue
 					}
-					i++
 				}
-				i++
-				continue
+				canStartRegex = true
+			case '(', '[', ',', ';', ':', '?', '=', '!', '&', '|', '^', '~', '+', '-', '*', '%', '<', '>':
+				flushWord()
+				canStartRegex = true
+			case ')', ']':
+				flushWord()
+				canStartRegex = false
+			case ' ', '\t', '\r', '\n':
+				flushWord()
+			default:
+				if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' {
+					if len(lastWord) < cap(lastWord) {
+						lastWord = append(lastWord, c)
+					} else {
+						canStartRegex = false
+					}
+				} else {
+					flushWord()
+				}
 			}
 		}
-		b.WriteByte(c)
 	}
-	return b.String()
+
+	return string(masked), string(commentFree)
+}
+
+func isMemberOrDeclCall(maskedLine string, callStart int) bool {
+	j := callStart - 1
+	for j >= 0 && (maskedLine[j] == ' ' || maskedLine[j] == '\t') {
+		j--
+	}
+	if j >= 0 && maskedLine[j] == '.' {
+		return true
+	}
+	if j >= len("function")-1 && maskedLine[j-len("function")+1:j+1] == "function" {
+		prev := j - len("function")
+		if prev < 0 || !isIdentChar(maskedLine[prev]) {
+			return true
+		}
+	}
+	return false
+}
+
+func isIdentChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+}
+
+func extractBalancedParenSpan(maskedLine string, openParen int) (int, int, int, bool) {
+	depth := 0
+	for i := openParen; i < len(maskedLine); i++ {
+		switch maskedLine[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return openParen + 1, i, i, true
+			}
+		}
+	}
+	return 0, 0, 0, false
+}
+
+func isFollowedByBrace(maskedLine string, start int) bool {
+	for i := start; i < len(maskedLine); i++ {
+		switch maskedLine[i] {
+		case ' ', '\t':
+			continue
+		case '{':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func itoa(v int) string {
