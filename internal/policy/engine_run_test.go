@@ -419,6 +419,13 @@ func TestPolicyRegistryRetirementKeepsTombstone(t *testing.T) {
 	if err != nil || other.FinalDecision != policy.DecisionBlock {
 		t.Fatalf("other tenant policy changed: %v %v", other, err)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE policies SET statement='POLICY:' WHERE tenant_id=$1 AND workspace_id=$2", otherTenant, otherWorkspace); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(fresh, otherTenant, otherWorkspace, "", policy.RunOptions{DryRun: true}); err == nil || !strings.Contains(err.Error(), "empty registry identifier") {
+		t.Fatalf("malformed persisted identifier did not fail closed: %v", err)
+	}
+
 	if _, err := pool.Exec(ctx, "UPDATE policies SET status = 'superseded' WHERE tenant_id=$1 AND workspace_id=$2", tenant, workspace); err != nil {
 		t.Fatal(err)
 	}

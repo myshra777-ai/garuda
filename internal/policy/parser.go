@@ -122,7 +122,7 @@ func ParseDirectory(root string) ([]ParsedPolicy, error) {
 }
 
 func validate(p *Policy) error {
-	if p.ID == "" {
+	if strings.TrimSpace(p.ID) == "" {
 		return fmt.Errorf("policy id is required")
 	}
 	if p.Version == "" {
