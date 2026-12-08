@@ -163,15 +163,16 @@ var policyValidateCmd = &cobra.Command{
 // ─────────────────────────────────────────────────────────────────────────────
 
 var (
-	policyWorkspaceFlag string
-	policySubjectKind   string
-	policySubjectID     string
-	policyActorFlag     string
-	policyJSONFlag      bool
-	policyFailOnBlock   bool
-	policyTagsFlag      string
-	policyTargetFlag    string
-	policyCGOFlag       bool
+	policyWorkspaceFlag  string
+	policySubjectKind    string
+	policySubjectID      string
+	policyActorFlag      string
+	policyJSONFlag       bool
+	policyFailOnBlock    bool
+	policyTagsFlag       string
+	policyTargetFlag     string
+	policyCGOFlag        bool
+	policyReactivateFlag bool
 )
 
 var policyEvaluateCmd = &cobra.Command{
@@ -206,8 +207,8 @@ var policyEvaluateCmd = &cobra.Command{
 		if actor == "" {
 			actor = "cli-operator"
 		}
-		if policyReconcileFlag && !policySaveFlag {
-			return fmt.Errorf("--reconcile requires --save; both are write operations and must be explicit")
+		if (policyReconcileFlag || policyReactivateFlag) && !policySaveFlag {
+			return fmt.Errorf("--reconcile and --reactivate require --save; both are write operations and must be explicit")
 		}
 		cgoChanged := cmd.Flags().Changed("cgo") || os.Getenv("CGO_ENABLED") != ""
 		cgoVal := policyCGOFlag
@@ -224,6 +225,7 @@ var policyEvaluateCmd = &cobra.Command{
 			policy.RunOptions{
 				DryRun:      !policySaveFlag,
 				Reconcile:   policyReconcileFlag,
+				Reactivate:  policyReactivateFlag,
 				BuildTarget: targetSpec,
 			})
 		if err != nil {
@@ -493,6 +495,8 @@ func init() {
 	policyEvaluateCmd.Flags().BoolVar(&policyFailOnBlock, "fail-on-block", false, "Exit non-zero if any policy returns BLOCK")
 	policyEvaluateCmd.Flags().BoolVar(&policyReconcileFlag, "reconcile", false,
 		"Mark active policies not present in <dir> as superseded. Off by default; a test directory evaluated against a production workspace would otherwise supersede production policies. Requires --save.")
+	policyEvaluateCmd.Flags().BoolVar(&policyReactivateFlag, "reactivate", false,
+		"Explicitly reactivate retired workspace-local policies present in <dir>. Requires --save.")
 	policyEvaluateCmd.Flags().BoolVarP(&policySaveFlag, "save", "s", false,
 		"Persist evaluations and anchor decisions to the Merkle ledger. Off by default; without --save, policy evaluate is a preview.")
 

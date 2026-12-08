@@ -66,16 +66,6 @@ func (e *Evaluator) countInScopeEntities(
 	}
 
 	scopePkg := strings.TrimSpace(p.Scope.Package)
-	if scopePkg == "" {
-		for _, pred := range p.When {
-			if pred.Type == "layer_violation" {
-				if fl := paramString(pred.Params, "from_layer"); fl != "" {
-					scopePkg = fl
-					break
-				}
-			}
-		}
-	}
 	if scopePkg != "" {
 		shortPkg := scopePkg
 		if idx := strings.LastIndex(scopePkg, "/"); idx >= 0 {
@@ -84,6 +74,19 @@ func (e *Evaluator) countInScopeEntities(
 		q += fmt.Sprintf(" AND (COALESCE(e.package, '') ILIKE '%%' || $%d || '%%' OR COALESCE(e.file_path, '') ILIKE '%%' || $%d || '%%' OR COALESCE(e.package, '') = $%d)", argPos, argPos, argPos+1)
 		args = append(args, scopePkg, shortPkg)
 		argPos += 2
+	} else {
+		for _, pred := range p.When {
+			if pred.Type == "layer_violation" {
+				if fl := paramString(pred.Params, "from_layer"); fl != "" {
+					if _, err := regexp.Compile(fl); err == nil {
+						q += fmt.Sprintf(" AND (COALESCE(e.package, '') ~ $%d OR COALESCE(e.file_path, '') ~ $%d OR ($%d = 'internal/api' AND COALESCE(e.package, '') = 'api'))", argPos, argPos, argPos)
+						args = append(args, fl)
+						argPos++
+					}
+					break
+				}
+			}
+		}
 	}
 
 	if p.Scope.Pattern != "" {

@@ -41,10 +41,10 @@ func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID, works
 	if pool != nil {
 		registry = pool
 	}
-	return loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, false, false)
+	return loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, false, false, false)
 }
 
-func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, workspaceID uuid.UUID, policyDir string, save, reconcile bool) ([]ParsedPolicy, []string, []string, error) {
+func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, workspaceID uuid.UUID, policyDir string, save, reconcile, reactivate bool) ([]ParsedPolicy, []string, []string, error) {
 	supersededSet := make(map[string]bool)
 	registryIDs := make(map[string]struct{})
 	now := time.Now().UTC()
@@ -131,6 +131,12 @@ func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, 
 					return nil, nil, nil, fmt.Errorf("unknown policy status %q for %s", status, pid)
 				}
 				if status != "active" || !currentlyValid {
+					if save && reactivate && status == "retired" && currentlyValid && workspaceLocal && source.fromFile {
+						source.registryID = rowID
+						source.registryHash = srcHash
+						byID[pid] = source
+						continue
+					}
 					supersededSet[pid] = true
 					delete(byID, pid)
 					continue
@@ -290,6 +296,7 @@ type RunResult struct {
 type RunOptions struct {
 	DryRun          bool
 	Reconcile       bool
+	Reactivate      bool
 	DiffScope       *DiffScopeFilter
 	RepoDir         string
 	BuildTarget     *analyzer.BuildTargetSpec
@@ -315,8 +322,8 @@ func (e *Engine) Run(
 	if e.pool != nil {
 		registry = e.pool
 	}
-	if opts.Reconcile && dryRun {
-		return nil, fmt.Errorf("reconciliation requires an explicit save")
+	if (opts.Reconcile || opts.Reactivate) && dryRun {
+		return nil, fmt.Errorf("reconciliation/reactivation requires an explicit save")
 	}
 	if !dryRun {
 		if e.pool == nil {
@@ -337,7 +344,7 @@ func (e *Engine) Run(
 		}
 		registry = tx
 	}
-	activePolicies, _, _, err := loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, !dryRun, opts.Reconcile)
+	activePolicies, _, _, err := loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, !dryRun, opts.Reconcile, opts.Reactivate)
 	if err != nil {
 		return nil, fmt.Errorf("load active policies: %w", err)
 	}
@@ -367,7 +374,6 @@ func (e *Engine) Run(
 
 	result := &RunResult{
 		WorkspaceID:      workspaceID,
-		FinalDecision:    DecisionAllow,
 		Preview:          dryRun,
 		BuildContext:     activeBuildCtx,
 		EnvironmentDrift: driftReport,
@@ -423,7 +429,7 @@ func (e *Engine) Run(
 
 		ev.PolicyID = pp.registryID
 		if pp.fromFile {
-			policyUUID, err := upsertPolicy(ctx, tx, tenantID, workspaceID, pp)
+			policyUUID, err := upsertPolicy(ctx, tx, tenantID, workspaceID, pp, opts.Reactivate)
 			if err != nil {
 				return nil, fmt.Errorf("fail-closed: failed to persist policy %s: %w", p.ID, err)
 			}
@@ -440,6 +446,9 @@ func (e *Engine) Run(
 			result.BlockedByPolicyID = p.ID
 			result.BlockedByTitle = p.Title
 		}
+	}
+	if len(result.Evaluations) == 0 {
+		result.FinalDecision = DecisionAllow
 	}
 
 	if !dryRun {
@@ -484,7 +493,7 @@ func (e *Engine) Run(
 	return result, nil
 }
 
-func upsertPolicy(ctx context.Context, tx pgx.Tx, tenantID, workspaceID uuid.UUID, pp ParsedPolicy) (uuid.UUID, error) {
+func upsertPolicy(ctx context.Context, tx pgx.Tx, tenantID, workspaceID uuid.UUID, pp ParsedPolicy, reactivate bool) (uuid.UUID, error) {
 	p := pp.Policy
 	definition, err := yaml.Marshal(p)
 	if err != nil {
@@ -499,17 +508,19 @@ func upsertPolicy(ctx context.Context, tx pgx.Tx, tenantID, workspaceID uuid.UUI
 		ON CONFLICT (tenant_id, workspace_id, statement) WHERE workspace_local AND workspace_id IS NOT NULL
 		DO UPDATE SET scope_domain = EXCLUDED.scope_domain, scope_system = EXCLUDED.scope_system,
 			actor = EXCLUDED.actor, metadata = EXCLUDED.metadata, source_path = EXCLUDED.source_path,
-			source_hash = EXCLUDED.source_hash,
+			source_hash = EXCLUDED.source_hash, status = 'active',
 			updated_at = CASE WHEN policies.metadata->>'definition_yaml_v1'
 			       IS DISTINCT FROM EXCLUDED.metadata->>'definition_yaml_v1'
+			       OR policies.status IS DISTINCT FROM 'active'
 			       THEN clock_timestamp() ELSE policies.updated_at END
-		WHERE policies.status = 'active'
+		WHERE (policies.status = 'active' OR ($12 AND policies.status = 'retired'))
 		  AND ((policies.id = $10 AND COALESCE(policies.source_hash, '') = $11)
-		       OR policies.source_hash = EXCLUDED.source_hash)
+		       OR policies.source_hash = EXCLUDED.source_hash
+		       OR $12)
 		RETURNING id
 	`, tenantID, workspaceID, "POLICY:"+p.ID, p.Scope.Domain, p.Scope.System,
 		p.Authority, policyMetadataJSON(p, string(definition)), pp.SourcePath, pp.SourceHash,
-		pp.registryID, pp.registryHash).Scan(&id)
+		pp.registryID, pp.registryHash, reactivate).Scan(&id)
 	return id, err
 }
 
