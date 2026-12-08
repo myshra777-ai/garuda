@@ -5,8 +5,8 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Deterministic Software Governance</strong><br>
-  <em>Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.</em><br>
+  <strong>Software Intelligence &amp; Change Control</strong><br>
+  <em>Garuda connects code, cloud and engineering knowledge so teams and AI agents understand what changes affect and verify changes against approved rules.</em><br>
   <strong>Understand</strong> the full graph &middot; <strong>Anticipate</strong> what changes affect &middot; <strong>Build</strong> with deterministic, zero-token verification and RFC 6962 Merkle receipts.
 </p>
 
@@ -34,6 +34,12 @@
 </p>
 
 ---
+
+## Vision: software that remembers why
+
+Garuda is building model-independent, code-verified institutional memory: connect historical requirements and decisions to current code, policies and runtime evidence, then help teams decide what to build, revive or retire. The planned Knowledge Base belongs in Teams and Harness; the open-source Engine remains the verification foundation. It is not a released connector product.
+
+[Vision](VISION.md) · [Public roadmap](ROADMAP.md) · [Knowledge Base design](docs/KNOWLEDGE_BASE.md)
 
 ## What Garuda does for you
 
