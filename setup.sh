@@ -389,6 +389,12 @@ init_and_start_pg_cluster() {
             return 1
         fi
         rm -f "$pg_pwfile"
+        # Portable distributions can ship the server without psql. Create the database
+        # while the newly initialized private cluster is still offline.
+        if ! printf '%s\n' 'CREATE DATABASE garuda_test;' | LC_ALL=C LANG=C postgres --single -D "$pg_data" postgres > "${DATA_DIR}/postgres-bootstrap.log" 2>&1; then
+            echo "  [ERROR] Could not create garuda_test in the new private cluster." >&2
+            return 1
+        fi
         if [[ -f "${pg_data}/postgresql.conf" ]]; then
             cat >> "${pg_data}/postgresql.conf" <<PGCONF
 
@@ -448,29 +454,11 @@ ensure_userspace_postgres() {
     fi
 }
 
-ensure_postgres_client() {
-    if command -v psql >/dev/null 2>&1; then
-        return 0
-    fi
-    # The portable server archive need not include a client.
-    if [[ "$PLATFORM_OS" == "darwin" ]] && command -v brew >/dev/null 2>&1; then
-        brew install -q postgresql@16 || return 1
-        local client_dir
-        client_dir="$(brew --prefix postgresql@16)/bin" || return 1
-        export PATH="$client_dir:$PATH"
-    fi
-    command -v psql >/dev/null 2>&1
-}
-
 postgres_sql_ready() {
     PGCONNECT_TIMEOUT=2 psql -X -w -v ON_ERROR_STOP=1 "$DB_URL" -Atqc "SELECT 1" >/dev/null 2>&1
 }
 
 provision_pg_role_and_db() {
-    ensure_postgres_client || {
-        echo "  [ERROR] psql is required to provision and verify the managed database." >&2
-        return 1
-    }
     if postgres_sql_ready; then return 0; fi
     # Only change the Garuda-managed cluster, never another listener on this port.
     local pg_data="${DATA_DIR}/pg" actual_data
@@ -526,11 +514,20 @@ if [[ "$MANAGE_LOCAL_PG" == "true" ]]; then
         done
     fi
 
-    if ! provision_pg_role_and_db; then
-        echo "  [ERROR] Cannot verify the managed PostgreSQL database. Check the listener or set DATABASE_URL for an existing instance. No cluster was reset." >&2
+    if command -v psql >/dev/null 2>&1; then
+        if ! provision_pg_role_and_db; then
+            echo "  [ERROR] Cannot verify the managed PostgreSQL database. Check the listener or set DATABASE_URL for an existing instance. No cluster was reset." >&2
+            exit 1
+        fi
+        echo "  [OK] PostgreSQL connection and 'garuda_test' database verified on 127.0.0.1:5433"
+    elif [[ -f "${DATA_DIR}/pg/PG_VERSION" ]] && [[ "$(sed -n '4p' "${DATA_DIR}/pg/postmaster.pid" 2>/dev/null)" == 5433 ]] && pg_ctl -D "${DATA_DIR}/pg" status >/dev/null 2>&1; then
+        echo "  [OK] Managed PostgreSQL is running; garuda init verifies authenticated database access."
+    elif command -v docker >/dev/null 2>&1 && docker port garuda-postgres 5432/tcp 2>/dev/null | grep -Fxq '127.0.0.1:5433'; then
+        echo "  [OK] Managed PostgreSQL container is running; garuda init verifies authenticated database access."
+    else
+        echo "  [ERROR] Cannot identify the PostgreSQL listener on port 5433. Set DATABASE_URL for an existing instance." >&2
         exit 1
     fi
-    echo "  [OK] PostgreSQL connection and 'garuda_test' database verified on 127.0.0.1:5433"
 else
     if ! test_tcp_port "$DB_HOST" "$DB_PORT"; then
         echo "  [ERROR] DATABASE_URL points at ${DB_HOST}:${DB_PORT}, which is not reachable." >&2
