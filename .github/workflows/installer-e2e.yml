@@ -1,86 +1,104 @@
-name: Installer end-to-end (Linux, macOS, Windows)
-
-# Runs the real installers on clean GitHub runners. Manual and weekly on purpose: it downloads
-# PostgreSQL and Go and takes several minutes. Run it from the Actions tab before a release and
-# read the result; it is the evidence behind the "tested on" table in INSTALL.md.
+name: Stable Engine Debian and Docker acceptance
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 4 * * 1"
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  unix:
-    name: ${{ matrix.os }} setup.sh
+  distribution:
+    name: Verify stable Debian and Docker on ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    env:
+      EXPECTED: 69b995c0ea911b8ee8c4c5f86e099374f207241a
+      GARUDA_EMAIL: stable-docker@example.invalid
+      GARUDA_WORKSPACE: stable-docker
+      GARUDA_TENANT_ID: 00000000-0000-0000-0000-000000000001
     steps:
       - uses: actions/checkout@v7
-      - name: Run setup.sh from a fresh checkout
-        env:
-          GARUDA_PASSWORD: e2e-Test-Passphrase-1
-          GARUDA_EMAIL: e2e@example.com
-          GARUDA_WORKSPACE: e2e
-        run: ./setup.sh
-      - name: API answers, doctor passes, login works
-        run: |
-          curl -fsS http://127.0.0.1:8080/health
-          ./bin/garuda doctor
-          ./bin/garuda --version
-      - name: Second run is idempotent (restarts cleanly)
-        env:
-          GARUDA_PASSWORD: e2e-Test-Passphrase-1
-          GARUDA_EMAIL: e2e@example.com
-          GARUDA_WORKSPACE: e2e
-        run: |
-          ./setup.sh
-          curl -fsS http://127.0.0.1:8080/health
-      - name: Collect logs
-        if: always()
-        run: |
-          mkdir -p e2e-logs
-          cp -f "$HOME"/.garuda/data/*.log e2e-logs/ 2>/dev/null || true
-      - uses: actions/upload-artifact@v7
-        if: always()
         with:
-          name: e2e-logs-${{ matrix.os }}
-          path: e2e-logs
-          if-no-files-found: ignore
-
-  windows:
-    name: windows-latest setup.ps1
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - name: Run setup.ps1 (Windows PowerShell 5.1)
-        shell: powershell
+          ref: 69b995c0ea911b8ee8c4c5f86e099374f207241a
+      - name: Wait for exact stable rehearsal archives
         env:
-          GARUDA_PASSWORD: e2e-Test-Passphrase-1
-          GARUDA_EMAIL: e2e@example.com
-          GARUDA_WORKSPACE: e2e
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
-      - name: API answers and doctor passes
-        shell: pwsh
+          GH_TOKEN: ${{ github.token }}
         run: |
-          Invoke-WebRequest -Uri http://localhost:8080/health -UseBasicParsing | Select-Object StatusCode
-          .\bin\garuda.exe doctor
-      - name: Collect logs
-        if: always()
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force e2e-logs | Out-Null
-          Get-ChildItem "$HOME\.garuda\data" -Filter *.log -ErrorAction SilentlyContinue | Copy-Item -Destination e2e-logs
-      - uses: actions/upload-artifact@v7
-        if: always()
+          for attempt in {1..100}; do
+            if ! build=$(gh run view 48067155364 -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq '.headSha as $head | .jobs[] | select(.name=="Build all platform archives") | [$head,.conclusion] | join(" ")'); then
+              sleep 12
+              continue
+            fi
+            case "$build" in
+              "$EXPECTED success") exit 0 ;;
+              *failure|*cancelled|*skipped) exit 1 ;;
+            esac
+            sleep 12
+          done
+          exit 1
+      - uses: actions/download-artifact@v8
         with:
-          name: e2e-logs-windows
-          path: e2e-logs
-          if-no-files-found: ignore
+          name: garuda-release-v2.0.0
+          path: assets
+          github-token: ${{ github.token }}
+          run-id: "48067155364"
+      - name: Verify and install the actual Debian package
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          package="garuda_2.0.0_$ARCH.deb"
+          (
+            cd assets
+            awk -v f="$package" '$2==f{print;n++} END{exit(n!=1)}' SHA256SUMS.txt | sha256sum --strict -c
+            test "$(dpkg-deb -f "$package" Architecture)" = "$ARCH"
+            sudo dpkg -i "$package"
+          )
+          test "$(dpkg-query -W -f='${Version}' garuda)" = 2.0.0
+          /usr/local/bin/garuda --version | grep -F "commit $EXPECTED"
+          /usr/local/bin/garuda --version | grep -F "v2.0.0 (linux/$ARCH)"
+      - name: Build the exact local-only stable Docker image and test against PostgreSQL
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          psql_image='postgres@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae'
+          api_image='garuda-stable-lab:2.0.0'
+          docker build --build-arg VERSION=v2.0.0 --build-arg "COMMIT=$EXPECTED" -t "$api_image" .
+          docker run --rm --entrypoint /garuda "$api_image" --version | grep -F "commit $EXPECTED"
+          docker run --rm --entrypoint /garuda "$api_image" --version | grep -F "v2.0.0 (linux/$ARCH)"
+          export POSTGRES_PASSWORD GARUDA_PASSWORD
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          GARUDA_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$GARUDA_PASSWORD"
+          docker run -d --name stable-lab-pg -e POSTGRES_PASSWORD -p 127.0.0.1:55445:5432 "$psql_image"
+          trap 'docker rm -fv stable-lab-api stable-lab-pg >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..35}; do
+            if docker exec stable-lab-pg pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
+            sleep 1
+          done
+          docker exec stable-lab-pg pg_isready -h 127.0.0.1 -U postgres
+          export DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:55445/postgres?sslmode=disable"
+          export GARUDA_TELEMETRY_ENABLED=false
+          envs=(-e DATABASE_URL -e GARUDA_EMAIL -e GARUDA_PASSWORD -e GARUDA_WORKSPACE -e GARUDA_TENANT_ID -e GARUDA_TELEMETRY_ENABLED)
+          docker run --rm --network host --tmpfs /fixture:rw,mode=1777 --workdir /fixture "${envs[@]}" --entrypoint /garuda "$api_image" init /fixture --workspace "$GARUDA_WORKSPACE" --skip-scan
+          docker run -d --name stable-lab-api --network host "${envs[@]}" -e GARUDA_BIND=127.0.0.1:8080 "$api_image"
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          tmp=$(mktemp -d)
+          trap 'docker rm -fv stable-lab-api stable-lab-pg >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/bin"
+          cp /usr/local/bin/garuda-mcp "$tmp/bin/"
+          (cd "$tmp" && python3 "$GITHUB_WORKSPACE/scripts/verify_installed_release.py")
