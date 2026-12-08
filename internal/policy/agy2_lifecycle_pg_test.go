@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,7 +17,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
-func openLifecyclePool(t *testing.T) *pgxpool.Pool {
+func openLifecyclePoolWithMaxConns(t *testing.T, maxConns int32) *pgxpool.Pool {
 	t.Helper()
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
@@ -25,12 +26,23 @@ func openLifecyclePool(t *testing.T) *pgxpool.Pool {
 	if err := store.Migrate(dbURL, "../../migrations"); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	pool, err := pgxpool.New(context.Background(), dbURL)
+	cfg, err := pgxpool.ParseConfig(dbURL)
+	if err != nil {
+		t.Fatalf("parse pgxpool config: %v", err)
+	}
+	if maxConns > 0 {
+		cfg.MaxConns = maxConns
+	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("pgxpool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+func openLifecyclePool(t *testing.T) *pgxpool.Pool {
+	return openLifecyclePoolWithMaxConns(t, 0)
 }
 
 func TestAGY2_PolicyLifecycleMatrix(t *testing.T) {
@@ -192,6 +204,67 @@ then:
 	for rErr := range errs {
 		if rErr != nil {
 			t.Fatalf("concurrent policy reconciliation failed: %v", rErr)
+		}
+	}
+}
+
+func TestAGY2_ConcurrentPolicyRunSmallPool(t *testing.T) {
+	pool := openLifecyclePoolWithMaxConns(t, 2)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	tenantID := uuid.New()
+	wsID := uuid.New()
+	wsName := "small-pool-" + uuid.NewString()[:8]
+
+	if _, err := pool.Exec(ctx, `INSERT INTO tenants (id, name) VALUES ($1, $2)`, tenantID, "agy2-smallpool-"+tenantID.String()[:8]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO workspaces (id, tenant_id, name, description) VALUES ($1, $2, $3, 'small pool concurrency')`, wsID, tenantID, wsName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM policy_evaluations WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM policies WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM entities WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM workspaces WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM merkle_roots WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenantID)
+	})
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO entities (id, tenant_id, workspace_id, name, kind, package, file_path, line, is_exported, language)
+		VALUES ($1, $2, $3, 'Process', 'function', 'internal/billing', 'internal/billing/proc.go', 5, true, 'go')
+	`, uuid.New(), tenantID, wsID); err != nil {
+		t.Fatal(err)
+	}
+
+	polDir := t.TempDir()
+	emptyDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(polDir, "gate.yaml"), []byte("id: small-pool-gate\ntitle: Small Pool Gate\nlanguage: go\nscope:\n  package: internal/billing\nwhen:\n  - type: entity_exists\n    params:\n      kind: function\nthen:\n  decision: BLOCK\n  reason: blocked\n"), 0o600)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 6)
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			dir := polDir
+			if idx%2 == 1 {
+				dir = emptyDir
+			}
+			_, err := policy.NewEngine(pool).Run(ctx, tenantID, wsID, dir, "workspace", wsName, "worker", policy.RunOptions{
+				Reconcile:  true,
+				Reactivate: idx%2 == 0,
+			})
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent Run on MaxConns=2 failed (nested pool deadlock regression): %v", err)
 		}
 	}
 }

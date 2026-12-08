@@ -207,6 +207,11 @@ func (s *PostgresStore) SaveAnalysisDecision(
 	return decisionID.String(), revisionID, revNumber, nil
 }
 
+// RowQuerier executes a single-row query against either a connection pool or an open transaction.
+type RowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // GetLatestRecordedBuildContext retrieves the most recent BuildContext stored in
 // decision_revisions (or falls back to repositories metadata) for a tenant/workspace.
 func GetLatestRecordedBuildContext(
@@ -217,9 +222,22 @@ func GetLatestRecordedBuildContext(
 	if pool == nil {
 		return nil
 	}
+	return GetLatestRecordedBuildContextWithQuerier(ctx, pool, tenantID, workspaceID)
+}
+
+// GetLatestRecordedBuildContextWithQuerier retrieves the most recent BuildContext
+// using the supplied pool or open transaction without acquiring another pool connection.
+func GetLatestRecordedBuildContextWithQuerier(
+	ctx context.Context,
+	q RowQuerier,
+	tenantID, workspaceID uuid.UUID,
+) *analyzer.BuildContext {
+	if q == nil {
+		return nil
+	}
 
 	var canonicalJSON []byte
-	err := pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT canonical_json
 		FROM decision_revisions
 		WHERE tenant_id = $1
@@ -236,10 +254,10 @@ func GetLatestRecordedBuildContext(
 		}
 	}
 
-	// Fallback: inspect repositories table for last_commit_sha and language
+	// Fallback: inspect repositories table for current_commit and language
 	var lang, commitSHA string
-	err = pool.QueryRow(ctx, `
-		SELECT COALESCE(language, 'go'), COALESCE(last_commit_sha, '')
+	err = q.QueryRow(ctx, `
+		SELECT COALESCE(language, 'go'), COALESCE(current_commit, '')
 		FROM repositories
 		WHERE workspace_id = $1
 		ORDER BY updated_at DESC NULLS LAST

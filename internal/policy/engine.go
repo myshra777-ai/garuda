@@ -32,6 +32,7 @@ type Engine struct {
 
 type registryReader interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 // LoadActivePolicies returns the effective workspace policy set. Stored definitions
@@ -365,7 +366,10 @@ func (e *Engine) Run(
 	if activeBuildCtx == nil {
 		activeBuildCtx = analyzer.ResolveBuildContext(repoDir, "", wsLabel, opts.BuildTarget)
 	}
-	recordedBuildCtx := store.GetLatestRecordedBuildContext(ctx, e.pool, tenantID, workspaceID)
+	var recordedBuildCtx *analyzer.BuildContext
+	if registry != nil {
+		recordedBuildCtx = store.GetLatestRecordedBuildContextWithQuerier(ctx, registry, tenantID, workspaceID)
+	}
 	if recordedBuildCtx != nil && recordedBuildCtx.GraphFingerprint != "" {
 		activeBuildCtx.GraphFingerprint = recordedBuildCtx.GraphFingerprint
 		activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
@@ -389,13 +393,18 @@ func (e *Engine) Run(
 		}
 	}
 
+	eval := e.evaluator
+	if tx != nil {
+		eval = &Evaluator{pool: e.pool, db: tx}
+	}
+
 	for _, pp := range activePolicies {
 		p := pp.Policy
 		if pp.fromFile {
 			sourceStatements = append(sourceStatements, "POLICY:"+p.ID)
 		}
 
-		ev, evalErr := e.evaluator.EvaluateWithScope(ctx, p, tenantID, workspaceID, subjectKind, subjectID, actor, diffScope)
+		ev, evalErr := eval.EvaluateWithScope(ctx, p, tenantID, workspaceID, subjectKind, subjectID, actor, diffScope)
 		if evalErr != nil {
 			slog.Error("policy evaluation failed (fail-closed)",
 				"policy_id", p.ID, "workspace_id", workspaceID, "error", evalErr)
