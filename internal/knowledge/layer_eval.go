@@ -42,13 +42,14 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 
 	// Verify the subject layer actually has indexed production entities.
 	var subjCount int
+	var hasGoSource bool
 	_ = e.pool.QueryRow(ctx, `
-		SELECT COUNT(*)::int FROM entities e
+		SELECT COUNT(*)::int, COALESCE(bool_or(e.file_path LIKE '%.go'), false) FROM entities e
 		WHERE e.tenant_id = $1 AND e.workspace_id = $2
 		  AND e.kind != 'external'
 		  AND NOT COALESCE(e.is_generated, false)
 		  AND (COALESCE(e.package, '') ~* $3 OR COALESCE(e.file_path, '') ~* $3)
-	`+relativeFilter(prodScopeFilter, "e", "$4"), tenantID, workspaceID, subjRe, root).Scan(&subjCount)
+	`+relativeFilter(prodScopeFilter, "e", "$4"), tenantID, workspaceID, subjRe, root).Scan(&subjCount, &hasGoSource)
 	if subjCount == 0 {
 		return StatusUnverified, "", nil, false
 	}
@@ -96,11 +97,14 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		  AND COALESCE(ef.package, '') ~* $3
 		  AND (COALESCE(et.package, '') ~* $4 OR COALESCE(et.file_path, '') ~* $4 OR LOWER(et.name) = LOWER($5))
 		  AND EXISTS (SELECT 1 FROM entities el
-		              WHERE el.workspace_id = $2 AND el.kind != 'external' AND el.package = ef.package)` +
+		              WHERE el.workspace_id = $2 AND el.tenant_id = $1 AND el.kind != 'external'
+			                AND el.file_path LIKE '%.go' AND el.package = ef.package)` +
 		relativeFilter(strings.ReplaceAll(testPathFilter, "ef.file_path", "cl.file_path"), "cl", "$6")
 	var pkgCount int
-	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+pkgFrom, tenantID, workspaceID, subjRe, objRe, obj, root).Scan(&pkgCount); err != nil {
-		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil, true
+	if hasGoSource {
+		if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+pkgFrom, tenantID, workspaceID, subjRe, objRe, obj, root).Scan(&pkgCount); err != nil {
+			return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil, true
+		}
 	}
 	edgeCount += pkgCount
 
@@ -109,7 +113,11 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		// writes. This also covers code the diff resolution cannot name as a
 		// touched entity: a module-level import in a new Python file, or a
 		// function that did not exist before the change.
-		for _, from := range []string{edgeFrom, pkgFrom} {
+		sources := []string{edgeFrom}
+		if pkgCount > 0 {
+			sources = append(sources, pkgFrom)
+		}
+		for _, from := range sources {
 			rows, qErr := e.pool.Query(ctx, `SELECT DISTINCT COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+from,
 				tenantID, workspaceID, subjRe, objRe, obj, root)
 			if qErr != nil {
