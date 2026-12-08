@@ -1,86 +1,96 @@
-name: Installer end-to-end (Linux, macOS, Windows)
-
-# Runs the real installers on clean GitHub runners. Manual and weekly on purpose: it downloads
-# PostgreSQL and Go and takes several minutes. Run it from the Actions tab before a release and
-# read the result; it is the evidence behind the "tested on" table in INSTALL.md.
+name: Phase Eight native existing PostgreSQL and enforcement
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 4 * * 1"
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  unix:
-    name: ${{ matrix.os }} setup.sh
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+  accept:
+    name: Native existing PostgreSQL and enforcement on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 48
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    env:
+      TAG: v2.0.0-rc.1
+      GARUDA_EMAIL: native-existing@example.invalid
+      GARUDA_WORKSPACE: native-existing
+      ARTIFACT_RUN: "48057157471"
+      EXPECTED_SOURCE: ef30ab229c6482a51cebed3a40976f139578d305
     steps:
       - uses: actions/checkout@v7
-      - name: Run setup.sh from a fresh checkout
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Wait for the exact archive build
+        shell: bash
         env:
-          GARUDA_PASSWORD: e2e-Test-Passphrase-1
-          GARUDA_EMAIL: e2e@example.com
-          GARUDA_WORKSPACE: e2e
-        run: ./setup.sh
-      - name: API answers, doctor passes, login works
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsS http://127.0.0.1:8080/health
-          ./bin/garuda doctor
-          ./bin/garuda --version
-      - name: Second run is idempotent (restarts cleanly)
-        env:
-          GARUDA_PASSWORD: e2e-Test-Passphrase-1
-          GARUDA_EMAIL: e2e@example.com
-          GARUDA_WORKSPACE: e2e
+          for attempt in {1..100}; do
+            state=$(gh run view "$ARTIFACT_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs --jq '.headSha as $head | .jobs[] | select(.name == "Build all platform archives") | [$head,.conclusion] | join(" ")')
+            case "$state" in
+              "$EXPECTED_SOURCE success") exit 0 ;;
+              *failure|*cancelled|*skipped) exit 1 ;;
+            esac
+            sleep 12
+          done
+          exit 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: garuda-release-v2.0.0-rc.1
+          path: assets
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ARTIFACT_RUN }}
+      - name: Verify archive and extract to a path containing spaces
+        shell: bash
         run: |
+          asset="$(python scripts/fetch_release.py --tag "$TAG" --assets-dir assets --output verified)"
+          mkdir 'existing database fixture'
+          case "$asset" in
+            *.zip) python -m zipfile -e "$asset" 'existing database fixture' ;;
+            *) tar -xf "$asset" -C 'existing database fixture' ;;
+          esac
+          target="$(find 'existing database fixture' -mindepth 1 -maxdepth 1 -type d)"
+          test "$(cat "$target/SOURCE_COMMIT")" = "$EXPECTED_SOURCE"
+          cp scripts/check-native-existing-enforcement.py "$target/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            target="$(cygpath -w "$target")"
+          else
+            target="$PWD/$target"
+          fi
+          echo "GARUDA_ACCEPTANCE_PATH=$target" >> "$GITHUB_ENV"
+          password="$(python -c 'import secrets; print(secrets.token_hex(24))')"
+          echo "::add-mask::$password"
+          echo "GARUDA_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Reuse installed PostgreSQL, verify governance, then stop (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd "$GARUDA_ACCEPTANCE_PATH"
           ./setup.sh
-          curl -fsS http://127.0.0.1:8080/health
-      - name: Collect logs
-        if: always()
-        run: |
-          mkdir -p e2e-logs
-          cp -f "$HOME"/.garuda/data/*.log e2e-logs/ 2>/dev/null || true
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: e2e-logs-${{ matrix.os }}
-          path: e2e-logs
-          if-no-files-found: ignore
-
-  windows:
-    name: windows-latest setup.ps1
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - name: Run setup.ps1 (Windows PowerShell 5.1)
+          export DATABASE_URL='postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable&application_name=existing_fixture'
+          ./setup.sh
+          python scripts/verify_installed_release.py
+          python check-native-existing-enforcement.py
+          kill "$(cat "$HOME/.garuda/data/garuda-api.pid")"
+      - name: Reuse installed PostgreSQL and verify governance (Windows)
+        if: runner.os == 'Windows'
         shell: powershell
-        env:
-          GARUDA_PASSWORD: e2e-Test-Passphrase-1
-          GARUDA_EMAIL: e2e@example.com
-          GARUDA_WORKSPACE: e2e
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
-      - name: API answers and doctor passes
-        shell: pwsh
         run: |
-          Invoke-WebRequest -Uri http://localhost:8080/health -UseBasicParsing | Select-Object StatusCode
-          .\bin\garuda.exe doctor
-      - name: Collect logs
-        if: always()
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force e2e-logs | Out-Null
-          Get-ChildItem "$HOME\.garuda\data" -Filter *.log -ErrorAction SilentlyContinue | Copy-Item -Destination e2e-logs
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: e2e-logs-windows
-          path: e2e-logs
-          if-no-files-found: ignore
+          Set-Location $env:GARUDA_ACCEPTANCE_PATH
+          & .\setup.ps1
+          $env:DATABASE_URL = 'postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable&application_name=existing_fixture'
+          & .\setup.ps1
+          python scripts/verify_installed_release.py
+          if ($LASTEXITCODE -ne 0) { throw "existing database verification failed" }
+          python check-native-existing-enforcement.py
+          if ($LASTEXITCODE -ne 0) { throw "native enforcement verification failed" }
