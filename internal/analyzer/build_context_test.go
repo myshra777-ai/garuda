@@ -170,3 +170,37 @@ func PlatformAuditHook() {
 		t.Errorf("expected ReproduceCommand to include --tags legacy_bypass, got %q", drift.ReproduceCommand)
 	}
 }
+
+// TestWorkspaceImporterUsesExplicitBuildTags checks that the source walk and
+// cross-package type resolution select the same build-tagged definition.
+func TestWorkspaceImporterUsesExplicitBuildTags(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		file := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.invalid/tagimport\n\ngo 1.26.0\n")
+	write("dep/base.go", "package dep\n")
+	write("dep/default.go", "//go:build !fixture_feature\n\npackage dep\nfunc Select() string { return \"default\" }\n")
+	write("dep/tagged.go", "//go:build fixture_feature\n\npackage dep\nfunc Select() int { return 1 }\n")
+	write("caller/call.go", "//go:build fixture_feature\n\npackage caller\nimport \"example.invalid/tagimport/dep\"\nfunc Check() int { return dep.Select() }\n")
+	ws, err := DiscoverWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := AnalyzeWorkspaceWithOptions(context.Background(), ws, WorkspaceAnalysisOptions{
+		BuildTarget: &BuildTargetSpec{BuildTags: []string{"fixture_feature"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Stats.TypeErrors != 0 {
+		t.Fatalf("explicit build-tag definitions did not type-check: %v", result.TypeDiagnostics)
+	}
+}

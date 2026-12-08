@@ -46,6 +46,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 	fset := token.NewFileSet()
 	imp := NewMultiModuleImporter(fset, ws)
+	imp.SetBuildContext(goBuildCtx)
 
 	result := &Result{
 		Source:        ws.RootPath,
