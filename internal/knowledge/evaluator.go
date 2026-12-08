@@ -37,14 +37,19 @@ func (e *Evaluator) workspaceRoot(ctx context.Context, tenantID, workspaceID uui
 	if root, ok := e.roots[workspaceID]; ok {
 		return root
 	}
-	var lo, hi string
+	var lo, hi, configured string
 	_ = e.pool.QueryRow(ctx, `
-		SELECT COALESCE(MIN(file_path), ''), COALESCE(MAX(file_path), '')
+		SELECT COALESCE(MIN(file_path), ''), COALESCE(MAX(file_path), ''),
+		       COALESCE((SELECT root_path FROM workspaces WHERE tenant_id = $1 AND id = $2), '')
 		FROM entities
 		WHERE tenant_id = $1 AND workspace_id = $2 AND kind != 'external'
 		  AND file_path LIKE '/%'
-	`, tenantID, workspaceID).Scan(&lo, &hi)
+	`, tenantID, workspaceID).Scan(&lo, &hi, &configured)
 	root := commonDirPrefix(lo, hi)
+	configured = strings.TrimRight(filepath.ToSlash(configured), "/")
+	if filepath.IsAbs(configured) && strings.HasPrefix(lo, configured+"/") && strings.HasPrefix(hi, configured+"/") {
+		root = configured
+	}
 	if e.roots == nil {
 		e.roots = map[uuid.UUID]string{}
 	}
@@ -205,10 +210,22 @@ const nonTestCodeSQL = ` AND NOT (COALESCE(e.file_path, '') ~* '(^|/)(tests?|tes
 	` OR COALESCE(e.file_path, '') ~* '(^|/)(test_[^/]*\.py|conftest\.py)$'` +
 	` OR COALESCE(e.package, '') ~* '^tests?(\.|$)')`
 
+// relativeFilter applies existing path predicates to repository paths, leaving
+// package predicates unchanged. A literal prefix comparison also handles
+// checkout names containing SQL pattern characters.
+func relativeFilter(filter, alias, rootArg string) string {
+	file := "COALESCE(" + alias + ".file_path, '')"
+	relative := "(CASE WHEN " + rootArg + " <> '' AND starts_with(" + file + ", " + rootArg +
+		" || '/') THEN substr(" + file + ", length(" + rootArg + ") + 2) ELSE " + file + " END)"
+	// Keep slash-delimited directory predicates compatible with relative
+	// files, including ones directly under a top-level test directory.
+	return strings.ReplaceAll(filter, file, "('/' || ltrim("+relative+", '/'))")
+}
+
 // prodScopeFilter keeps rule evaluation on production code: fixtures,
 // benchmarks and test files never satisfy or contradict a repository rule.
 var prodScopeFilter = `
-	AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
+	AND COALESCE(e.file_path, '') !~* '/(fixtures?|__fixtures__)/'
 	AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
 	AND COALESCE(e.file_path, '') NOT ILIKE '%active_contradictions%'
 	AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-bench%'
@@ -221,6 +238,8 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	if e.pool == nil || workspaceID == uuid.Nil {
 		return &HealthStats{}, []CodeDriftFinding{}, nil
 	}
+
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 
 	// Deduplicate any stale duplicate (subject, modality, predicate, object) rows from earlier runs
 	// where absolute and relative document_path strings were both inserted.
@@ -306,10 +325,10 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 			WHERE e.tenant_id = $1 AND e.workspace_id = $2
 			  AND e.kind != 'external'
 			  AND (e.name = $3 OR e.name ILIKE $3 OR e.name ILIKE '%.' || $3)
-		`+prodScopeFilter+`
+		`+relativeFilter(prodScopeFilter, "e", "$4")+`
 			ORDER BY e.is_exported DESC
 			LIMIT 1
-		`, tenantID, workspaceID, c.Subject).Scan(&subjectID, &subjectPkg, &subjectFile)
+		`, tenantID, workspaceID, c.Subject, root).Scan(&subjectID, &subjectPkg, &subjectFile)
 
 		if err != nil {
 			predUp := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
@@ -342,10 +361,10 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 			FROM entities e
 			WHERE e.tenant_id = $1 AND e.workspace_id = $2
 			  AND (e.name = $3 OR e.name ILIKE $3 OR e.name ILIKE '%.' || $3)
-		`+prodScopeFilter+`
+		`+relativeFilter(prodScopeFilter, "e", "$4")+`
 			ORDER BY (e.kind != 'external') DESC, e.is_exported DESC
 			LIMIT 1
-		`, tenantID, workspaceID, c.Object).Scan(&objectID)
+		`, tenantID, workspaceID, c.Object, root).Scan(&objectID)
 
 		predUpper := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
 
@@ -463,7 +482,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		  AND e.is_exported = true
 		  AND e.kind IN ('function', 'method', 'struct')
 		  AND dc.id IS NULL
-	`+prodScopeFilter, tenantID, workspaceID).Scan(&totalUndocumented)
+	`+relativeFilter(prodScopeFilter, "e", "$3"), tenantID, workspaceID, root).Scan(&totalUndocumented)
 
 	codeRows, err := e.pool.Query(ctx, `
 		SELECT e.name, e.kind, e.file_path
@@ -477,10 +496,10 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		  AND e.is_exported = true
 		  AND e.kind IN ('function', 'method', 'struct')
 		  AND dc.id IS NULL
-	`+prodScopeFilter+`
+	`+relativeFilter(prodScopeFilter, "e", "$3")+`
 		ORDER BY e.file_path, e.name ASC
 		LIMIT 10
-	`, tenantID, workspaceID)
+	`, tenantID, workspaceID, root)
 
 	var undocumented []CodeDriftFinding
 	if err == nil {
@@ -493,8 +512,8 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		}
 	}
 
-	_ = e.pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM entities e WHERE e.tenant_id = $1 AND e.workspace_id = $2 AND e.kind != 'external'`+prodScopeFilter, tenantID, workspaceID).Scan(&stats.TotalEntities)
-	_ = e.pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM entities e WHERE e.tenant_id = $1 AND e.workspace_id = $2 AND e.is_exported = true AND e.kind != 'external'`+prodScopeFilter, tenantID, workspaceID).Scan(&stats.ExportedEntities)
+	_ = e.pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM entities e WHERE e.tenant_id = $1 AND e.workspace_id = $2 AND e.kind != 'external'`+relativeFilter(prodScopeFilter, "e", "$3"), tenantID, workspaceID, root).Scan(&stats.TotalEntities)
+	_ = e.pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM entities e WHERE e.tenant_id = $1 AND e.workspace_id = $2 AND e.is_exported = true AND e.kind != 'external'`+relativeFilter(prodScopeFilter, "e", "$3"), tenantID, workspaceID, root).Scan(&stats.ExportedEntities)
 	_ = e.pool.QueryRow(ctx, `SELECT COUNT(*)::int FROM claims WHERE tenant_id = $1 AND workspace_id = $2`, tenantID, workspaceID).Scan(&stats.ASTRelationships)
 	stats.UndocumentedCode = len(undocumented)
 	stats.UndocumentedExportedEntities = totalUndocumented
@@ -520,7 +539,7 @@ const testPathFilter = `
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%/test\_%'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%.test.%'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%.spec.%'
-	AND COALESCE(ef.file_path, '') NOT ILIKE '%fixture%'
+	AND COALESCE(ef.file_path, '') !~* '/(fixtures?|__fixtures__)/'
 	AND COALESCE(ef.file_path, '') NOT ILIKE '%/testdata/%'
 	AND COALESCE(ef.file_path, '') !~* '/(testutils?|testhelpers?|testing|testsupport|test-utils?|__mocks__|mocks?|integration-tests?|e2e|examples?)/'
 `
@@ -630,7 +649,7 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		  AND cl.claim_type IN ('CALLS', 'IMPORTS', 'REFERENCES')
 		  AND ef.kind != 'external'
 		  AND NOT COALESCE(ef.is_generated, false)
-		  AND ` + anyCodeTargetSQL + testPathFilter + `
+		  AND ` + anyCodeTargetSQL + relativeFilter(testPathFilter, "ef", "$6") + `
 		  AND ($5 = '' OR ef.file_path ~ $5)`
 	// A rule written for test code (a testing guide, a README under
 	// tests/) cannot be checked by a check that reads production code
@@ -640,10 +659,11 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 	if isTestCodeDoc(c.DocumentPath) {
 		return StatusUnverified, fmt.Sprintf("TEST_CODE_RULE: %s is about test code, and Garuda checks this rule against production code only", c.DocumentPath), nil
 	}
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	scope := ruleScopeDir(c.DocumentPath)
 	scopeRe := ""
 	if scope != "" {
-		scopeRe = scopePattern(e.workspaceRoot(ctx, tenantID, workspaceID), scope)
+		scopeRe = scopePattern(root, scope)
 		var inScope int
 		_ = e.pool.QueryRow(ctx, `
 			SELECT COUNT(*)::int FROM entities ef
@@ -657,9 +677,9 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 	approvedHelpers := extractApprovedHelpers(c.RawStatement)
 	if len(approvedHelpers) > 0 {
 		usersFrom += `
-		  AND LOWER(ef.name) <> ALL($6::text[])
+		  AND LOWER(ef.name) <> ALL($7::text[])
 		  AND NOT EXISTS (
-		        SELECT 1 FROM unnest($6::text[]) AS h
+		        SELECT 1 FROM unnest($7::text[]) AS h
 		        WHERE LOWER(COALESCE(ef.file_path, '')) LIKE '%/' || h || '.%'
 		           OR LOWER(COALESCE(ef.file_path, '')) LIKE '%/' || h || '/%'
 		      )`
@@ -667,9 +687,9 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 	var count int
 	var countErr error
 	if len(approvedHelpers) > 0 {
-		countErr = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers).Scan(&count)
+		countErr = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe, root, approvedHelpers).Scan(&count)
 	} else {
-		countErr = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe).Scan(&count)
+		countErr = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom, tenantID, workspaceID, name, qualifier, scopeRe, root).Scan(&count)
 	}
 	if countErr != nil {
 		return StatusUnverified, "QUERY_FAILED: " + countErr.Error(), nil
@@ -689,10 +709,10 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		var sErr error
 		if len(approvedHelpers) > 0 {
 			siteRows, sErr = e.pool.Query(ctx, `SELECT DISTINCT ef.id, COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+usersFrom,
-				tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers)
+				tenantID, workspaceID, name, qualifier, scopeRe, root, approvedHelpers)
 		} else {
 			siteRows, sErr = e.pool.Query(ctx, `SELECT DISTINCT ef.id, COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+usersFrom,
-				tenantID, workspaceID, name, qualifier, scopeRe)
+				tenantID, workspaceID, name, qualifier, scopeRe, root)
 		}
 		if sErr == nil {
 			touched := e.touchedSet()
@@ -714,11 +734,11 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 		// Does the diff touch one of the offending functions?
 		var touchedCount int
 		if len(approvedHelpers) > 0 {
-			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom+` AND ef.id = ANY($7::uuid[])`,
-				tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom+` AND ef.id = ANY($8::uuid[])`,
+				tenantID, workspaceID, name, qualifier, scopeRe, root, approvedHelpers, e.diff.TouchedEntityIDs).Scan(&touchedCount)
 		} else {
-			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom+` AND ef.id = ANY($6::uuid[])`,
-				tenantID, workspaceID, name, qualifier, scopeRe, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+usersFrom+` AND ef.id = ANY($7::uuid[])`,
+				tenantID, workspaceID, name, qualifier, scopeRe, root, e.diff.TouchedEntityIDs).Scan(&touchedCount)
 		}
 		e.claimTouched = touchedCount > 0
 	}
@@ -734,9 +754,9 @@ func (e *Evaluator) evaluateAnyCodeRule(ctx context.Context, tenantID, workspace
 	var rows pgx.Rows
 	var err error
 	if len(approvedHelpers) > 0 {
-		rows, err = e.pool.Query(ctx, querySQL, tenantID, workspaceID, name, qualifier, scopeRe, approvedHelpers)
+		rows, err = e.pool.Query(ctx, querySQL, tenantID, workspaceID, name, qualifier, scopeRe, root, approvedHelpers)
 	} else {
-		rows, err = e.pool.Query(ctx, querySQL, tenantID, workspaceID, name, qualifier, scopeRe)
+		rows, err = e.pool.Query(ctx, querySQL, tenantID, workspaceID, name, qualifier, scopeRe, root)
 	}
 	if err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil
