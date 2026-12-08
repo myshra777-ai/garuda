@@ -9,7 +9,7 @@
     <licenseUrl>https://github.com/myshra777-ai/garuda/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>garuda ai-governance mcp-server static-analysis ast financial-audit merkle</tags>
-    <summary>Local-first change-control gate, Garuda Talon active AI harness, financial audit engine, and 54-tool MCP server.</summary>
+    <summary>Local-first change-control gate, Garuda Talon active AI harness, financial audit engine, and MCP server.</summary>
     <description>Garuda v1.9.16 guards architecture, business formulas (0.0-1.0 team weights), surface criticality tiers, and financial numbers (48 Cr vs 4.8 Cr) across Go, Python, and TypeScript repositories.</description>
   </metadata>
   <files>

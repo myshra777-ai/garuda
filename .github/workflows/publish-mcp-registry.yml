@@ -37,9 +37,16 @@ jobs:
             echo "::error::Cannot read $img anonymously. Run publish-mcp-image.yml first and make the garuda-mcp package public."
             exit 1
           }
-      - name: Install mcp-publisher
+      - name: Install the verified MCP publisher
         run: |
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          digest=d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+          scratch="$(mktemp -d)"
+          curl --fail --silent --show-error --location --proto '=https'             --retry 3 --max-time 90             "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/$archive"             -o "$scratch/$archive"
+          (cd "$scratch" && printf '%s  %s\n' "$digest" "$archive" | sha256sum --strict -c)
+          tar -xzf "$scratch/$archive" -C "$scratch" mcp-publisher
+          install -m 0755 "$scratch/mcp-publisher" ./mcp-publisher
       - name: Authenticate (GitHub OIDC)
         run: ./mcp-publisher login github-oidc
       - name: Publish server.json

@@ -8,7 +8,7 @@ PackageName: Garuda Software & Financial Intelligence Engine
 PackageUrl: https://github.com/myshra777-ai/garuda
 License: Apache-2.0
 LicenseUrl: https://github.com/myshra777-ai/garuda/blob/main/LICENSE
-ShortDescription: Local-first AI change-control gate, Garuda Talon harness, 0.0-1.0 formula disambiguation, financial audit & 54-tool MCP server.
+ShortDescription: Local-first AI change-control gate, Garuda Talon harness, 0.0-1.0 formula disambiguation, financial audit & MCP server.
 Commands:
   - garuda
   - garuda-api
