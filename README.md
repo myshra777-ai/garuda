@@ -52,7 +52,7 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 ## What Garuda does for you
 
-- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 normalized graph fingerprints repeated, Run 2 reported 12/12 normalized cross-machine matches; later cross-machine evidence is tracked separately, 0 LLM tokens for deterministic indexing).
+- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 repeated graph fingerprints and zero LLM tokens for deterministic indexing; Run 2 separately reported 12/12 normalized cross-machine matches).
 - **Shows what a change may affect.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists detected violations, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, with a targeted brief; historical source-size estimates are not measured live token savings.
