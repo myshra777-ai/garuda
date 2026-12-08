@@ -42,7 +42,7 @@
 - [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
 - [Release history](https://github.com/myshra777-ai/garuda/releases) — stable and historical prerelease downloads, including the December policy and distribution corrections.
 - [Quick start](QUICKSTART.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
-- [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
+- [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Garuda progress over time](GARUDA_PROGRESS.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 
 ## Vision: software that remembers why
 
@@ -52,7 +52,7 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 ## What Garuda does for you
 
-- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 normalized graph fingerprints repeated, six completed cross-machine comparisons matched, 0 LLM tokens for deterministic indexing).
+- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 normalized graph fingerprints repeated, Run 2 reported 12/12 normalized cross-machine matches; later cross-machine evidence is tracked separately, 0 LLM tokens for deterministic indexing).
 - **Shows what a change may affect.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists detected violations, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, with a targeted brief; historical source-size estimates are not measured live token savings.
@@ -77,7 +77,11 @@ Commercial features in a dashboard preview or repository do not imply production
 
 ## December 2026 research — Garuda and existing tools
 
-![Garuda engineering growth, eight reported Codex phases](assets/garuda-growth-dec2026.svg)
+![Garuda engineering progress across historical benchmarks and Antigravity](assets/garuda-progress-timeline.svg)
+
+[Explore the full timeline, architecture diagram and six growth dimensions](GARUDA_PROGRESS.md).
+
+**Development update (9 December 2026):** AGY-1 portable MCP naming and isolation and AGY-2 JavaScript, policy and Doctor corrections are merged. AGY-2 candidate results: 36/36 graph builds, 130/130 selected labels, 12/12 architecture states and 9/9 Talon scenarios. Final merged acceptance is pending. The latest stable download is v1.9.16; #181 remains a distribution gate.
 
 | Evidence | Result |
 |---|---|
@@ -142,6 +146,8 @@ Then open the dashboard at **http://localhost:8080/login**. If anything looks of
 
 ## Connect your AI assistant
 
+Antigravity CLI 1.5.25 was tested on development builds using the opt-in portable naming profile (`GARUDA_MCP_TOOL_NAMING=portable`); the default canonical dotted names remain unchanged. See [progress](GARUDA_PROGRESS.md) for evidence scope.
+
 Add Garuda as a plugin, as a local command, or by URL.
 
 | Tool | How |
@@ -159,7 +165,7 @@ garuda-mcp --http                                    # local only, at http://127
 claude mcp add --transport http garuda http://127.0.0.1:8096/mcp
 ```
 
-This works directly for clients that run on your computer: Claude Code, Cursor, Windsurf, VS Code, Codex CLI and Gemini CLI. Cloud services and web apps (Devin, claude.ai, ChatGPT, the Gemini app) connect through a tunnel: give Devin a workspace key (`garuda-mcp keys create`), and web apps sign in with Garuda's built-in OAuth, approving one workspace per app. Tools only read and write inside your workspace and the folders you allow. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
+This works directly for clients that run on your computer: Claude Code, Cursor, Windsurf, VS Code, Codex CLI and Gemini CLI. Remote clients require a reachable HTTPS endpoint and suitable authentication. The HTTP/OAuth implementation is not evidence of live compatibility with every provider or public multi-user deployment readiness. Use an isolated, scoped test deployment; do not expose a personal development database. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
 
 Your assistant gets **60 tools** (47 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). Plugins and the URL connection need Garuda installed first.
 
@@ -199,6 +205,8 @@ Garuda works alongside architecture tests, linters, static analysers and AI code
 | Dependency graphs | The graph delivered to the AI agent before it edits, not only to a person afterwards |
 
 ## Languages and limits
+
+Pure/mixed JavaScript coverage (.js/.mjs/.cjs/.jsx, CommonJS and statically resolvable dynamic imports) was expanded on main in [#190](https://github.com/myshra777-ai/garuda/pull/190); this is not a claim about the older stable binary. Offline Go dependency gaps and remaining JS diagnostic limitations are documented in [progress](GARUDA_PROGRESS.md).
 
 - **Go** is analysed with the compiler's own type checker; **Python** and **TypeScript** (including monorepos with workspace packages and path aliases) are supported; **Java** is in beta.
 - Calls made through dependency injection, reflection or framework hooks may not appear in a static graph, so some counts are a floor. Runtime traces can be added to close the gap.
