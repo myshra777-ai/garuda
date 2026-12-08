@@ -1,5 +1,7 @@
 # 🦅 Garuda Quickstart: Your First 3 Rules in 10 Minutes
 
+This guide covers the available open-source Engine. Teams and Harness have separate availability boundaries; the proposed institutional-memory connectors are roadmap work, not prerequisites for this guide. See [editions](docs/EDITIONS.md) and [roadmap](ROADMAP.md).
+
 Garuda governs autonomous coding agents (Claude Code, Cursor, OpenAI Codex, Windsurf) and CI/CD pipelines using **compiler-grade AST call graphs**, an **Auto-Synthesized Base Rulebook**, **weighted multi-team formula disambiguation (`0.0–1.0`)**, and an **RFC 6962 SHA-256 Merkle ledger**.
 
 ---
