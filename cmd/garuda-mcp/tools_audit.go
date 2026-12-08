@@ -1869,7 +1869,7 @@ func (s *MCPServer) handleHygieneReport(args map[string]interface{}) (interface{
 			continue
 		}
 		cleanFile := sanitizeMCPFilePath(f.File)
-		if !includeFixtures && (IsFixturePath(cleanFile) || IsThirdPartyValidationPath(cleanFile)) {
+		if !includeFixtures && (IsFixturePath(cleanFile) || IsThirdPartyValidationPath(cleanFile) || hygiene.IsTestSource(cleanFile, f.Package)) {
 			continue
 		}
 		line := f.LineStart
@@ -1903,7 +1903,7 @@ func (s *MCPServer) handleHygieneReport(args map[string]interface{}) (interface{
 		// Filter out third-party/corpus packages from duplicate package lists (B-18)
 		filteredPkgs := make([]string, 0, len(f.Packages))
 		for _, pk := range f.Packages {
-			if !includeFixtures && (IsFixturePath(pk) || IsThirdPartyValidationPath(pk)) {
+			if !includeFixtures && (IsFixturePath(pk) || IsThirdPartyValidationPath(pk) || hygiene.IsTestSource("", pk)) {
 				continue
 			}
 			filteredPkgs = append(filteredPkgs, pk)
