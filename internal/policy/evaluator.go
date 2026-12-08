@@ -6,6 +6,7 @@ package policy
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -46,14 +47,76 @@ func (e *Evaluator) querier() dbQuerier {
 	return nil
 }
 
-func nonFixtureWhere(col string, includeFixtures bool) string {
+func relativePathSQL(col, rootArg string) string {
+	file := "COALESCE(" + col + ", '')"
+	return "('/' || ltrim(CASE WHEN " + rootArg + " <> '' AND starts_with(" + file + ", " + rootArg +
+		" || '/') THEN substr(" + file + ", length(" + rootArg + ") + 2) ELSE " + file + " END, '/'))"
+}
+
+// nonFixtureWhere excludes legitimate repository-relative fixture, testdata,
+// active_contradictions, benchmark, and docs_src paths (and *.fixture.* files)
+// without falsely suppressing repositories whose outer filesystem checkout path
+// happens to contain "fixture" or "garuda-bench".
+func nonFixtureWhere(col, rootArg string, includeFixtures bool) string {
 	if includeFixtures {
 		return ""
 	}
+	rel := relativePathSQL(col, rootArg)
 	return fmt.Sprintf(
-		" AND COALESCE(%s, '') NOT ILIKE '%%fixture%%' AND COALESCE(%s, '') NOT ILIKE '%%/testdata/%%' AND COALESCE(%s, '') NOT ILIKE '%%active_contradictions%%' AND COALESCE(%s, '') NOT ILIKE '%%garuda-bench%%' AND COALESCE(%s, '') NOT ILIKE '%%docs_src%%'",
-		col, col, col, col, col,
+		" AND NOT (%s ~* '/(fixtures?|__fixtures__|testdata|active_contradictions|garuda-bench|docs_src)/' OR %s ~* '/[^/]*\\.(fixture|fixtures)\\.[^/]+$')",
+		rel, rel,
 	)
+}
+
+func (e *Evaluator) workspaceRoot(ctx context.Context, tenantID, workspaceID uuid.UUID) string {
+	qDB := e.querier()
+	if qDB == nil || workspaceID == uuid.Nil {
+		return ""
+	}
+	var lo, hi, configured, repoURL string
+	_ = qDB.QueryRow(ctx, `
+		SELECT COALESCE(MIN(file_path), ''), COALESCE(MAX(file_path), ''),
+		       COALESCE((SELECT root_path FROM workspaces WHERE tenant_id = $1 AND id = $2), ''),
+		       COALESCE((SELECT url FROM repositories WHERE workspace_id = $2 ORDER BY updated_at DESC NULLS LAST LIMIT 1), '')
+		FROM entities
+		WHERE tenant_id = $1 AND workspace_id = $2 AND kind != 'external'
+		  AND file_path LIKE '/%'
+	`, tenantID, workspaceID).Scan(&lo, &hi, &configured, &repoURL)
+	root := commonDirPrefix(lo, hi)
+	for _, candidate := range []string{
+		configured,
+		strings.TrimPrefix(strings.TrimSpace(repoURL), "file://"),
+	} {
+		candidate = strings.TrimRight(filepath.ToSlash(strings.TrimSpace(candidate)), "/")
+		if filepath.IsAbs(candidate) && lo != "" &&
+			strings.HasPrefix(lo, candidate+"/") && strings.HasPrefix(hi, candidate+"/") {
+			root = candidate
+			break
+		}
+	}
+	return root
+}
+
+func commonDirPrefix(a, b string) string {
+	if a == "" || b == "" {
+		return ""
+	}
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	prefix := a[:n]
+	if n == len(a) && n == len(b) {
+		prefix = filepath.Dir(a)
+	} else if i := strings.LastIndex(prefix, "/"); i >= 0 {
+		prefix = prefix[:i]
+	} else {
+		return ""
+	}
+	if prefix == "" || prefix == "/" {
+		return ""
+	}
+	return prefix
 }
 
 // countInScopeEntities counts how many entities in the workspace match the policy's
@@ -76,13 +139,14 @@ func (e *Evaluator) countInScopeEntities(
 		includeFixtures = true
 	}
 
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	q := `
 		SELECT COUNT(*)::int
 		FROM entities e
 		WHERE e.tenant_id = $1 AND e.workspace_id = $2 AND e.kind != 'external'
-	` + nonFixtureWhere("e.file_path", includeFixtures)
-	args := []any{tenantID, workspaceID}
-	argPos := 3
+	` + nonFixtureWhere("e.file_path", "$3", includeFixtures)
+	args := []any{tenantID, workspaceID, root}
+	argPos := 4
 
 	if p.Language != "" && p.Language != "any" {
 		q += fmt.Sprintf(" AND LOWER(COALESCE(e.language, 'go')) = LOWER($%d)", argPos)
@@ -369,13 +433,14 @@ func (e *Evaluator) evalEntityExists(
 		}
 	}
 
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	q := `
 		SELECT id, name, kind, COALESCE(package, ''), COALESCE(file_path, '')
 		FROM entities
 		WHERE tenant_id = $1 AND workspace_id = $2 AND kind != 'external'
-	` + nonFixtureWhere("file_path", false)
-	args := []any{tenantID, workspaceID}
-	argPos := 3
+	` + nonFixtureWhere("file_path", "$3", false)
+	args := []any{tenantID, workspaceID, root}
+	argPos := 4
 
 	if kind != "" {
 		q += fmt.Sprintf(" AND kind = $%d", argPos)
@@ -440,6 +505,7 @@ func (e *Evaluator) evalClaimExists(
 	toPat := paramString(pred.Params, "to_name_pattern")
 	limit := paramInt(pred.Params, "limit", 25)
 
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	q := `
 		SELECT c.id, c.from_entity_id, c.to_entity_id,
 		       e1.name AS from_name, COALESCE(e2.name, '') AS to_name
@@ -447,9 +513,9 @@ func (e *Evaluator) evalClaimExists(
 		JOIN entities e1 ON e1.id = c.from_entity_id
 		LEFT JOIN entities e2 ON e2.id = c.to_entity_id
 		WHERE c.tenant_id = $1 AND c.workspace_id = $2
-	` + nonFixtureWhere("e1.file_path", false)
-	args := []any{tenantID, workspaceID}
-	argPos := 3
+	` + nonFixtureWhere("e1.file_path", "$3", false)
+	args := []any{tenantID, workspaceID, root}
+	argPos := 4
 
 	if claimType != "" {
 		q += fmt.Sprintf(" AND UPPER(c.claim_type) = UPPER($%d)", argPos)
@@ -571,6 +637,7 @@ func (e *Evaluator) evalVerificationMissing(
 	exported := paramBool(pred.Params, "exported")
 	limit := paramInt(pred.Params, "limit", 25)
 
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	q := `
 		SELECT e.id, e.name, e.kind, COALESCE(e.package, '')
 		FROM entities e
@@ -583,9 +650,9 @@ func (e *Evaluator) evalVerificationMissing(
 			  AND cv.workspace_id = e.workspace_id
 			  AND cv.status = 'SUPPORTED'
 		  )
-	` + nonFixtureWhere("e.file_path", false)
-	args := []any{tenantID, workspaceID}
-	argPos := 3
+	` + nonFixtureWhere("e.file_path", "$3", false)
+	args := []any{tenantID, workspaceID, root}
+	argPos := 4
 
 	if kind != "" {
 		q += fmt.Sprintf(" AND e.kind = $%d", argPos)
@@ -642,13 +709,14 @@ func (e *Evaluator) evalLanguageMatches(
 		return true, Evidence{}, nil
 	}
 
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	var count int
 	err := e.querier().QueryRow(ctx, `
 		SELECT COUNT(*)::int FROM entities
 		WHERE tenant_id = $1 AND workspace_id = $2
 		  AND kind != 'external'
 		  AND LOWER(language) = LOWER($3)
-	`+nonFixtureWhere("file_path", false), tenantID, workspaceID, lang).Scan(&count)
+	`+nonFixtureWhere("file_path", "$4", false), tenantID, workspaceID, lang, root).Scan(&count)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("language_matches query: %w", err)
 	}
@@ -870,15 +938,18 @@ func (e *Evaluator) evalLayerViolationWithOpts(
 		  )
 		  AND COALESCE(e1.package, '') != COALESCE(e2.package, '')
 	`
+	args := []any{tenantID, workspaceID, fromLayer, toLayer, limit}
 	if !includeFixtures && !strings.EqualFold(strings.TrimSpace(subjectID), "HandleCheckout") {
-		q += nonFixtureWhere("e1.file_path", false)
+		root := e.workspaceRoot(ctx, tenantID, workspaceID)
+		q += nonFixtureWhere("e1.file_path", "$6", false)
+		args = append(args, root)
 	}
 	if strings.TrimSpace(subjectID) != "" && strings.EqualFold(strings.TrimSpace(subjectID), "HandleCheckout") {
 		q += " AND e1.name = 'HandleCheckout'"
 	}
 	q += " ORDER BY e1.name ASC, e2.name ASC LIMIT $5"
 
-	rows, err := e.querier().Query(ctx, q, tenantID, workspaceID, fromLayer, toLayer, limit)
+	rows, err := e.querier().Query(ctx, q, args...)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("layer_violation query: %w", err)
 	}
