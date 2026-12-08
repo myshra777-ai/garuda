@@ -958,7 +958,7 @@ func (s *MCPServer) handleSynthesizeRulebook(args map[string]interface{}) (inter
 	draftAbsPath, draftDisplayPath := s.resolveWorkspaceSafeOutputPath(ctx, workspaceID, wsName, args, filepath.Join(".garuda", "DRAFT_BASE_RULEBOOK.md"))
 	_ = os.MkdirAll(filepath.Dir(draftAbsPath), 0755)
 
-	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, resolveMCPPolicyDir(""))
+	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, resolveMCPPolicyDir(""))
 
 	var b strings.Builder
 	b.WriteString("# GARUDA AUTO-SYNTHESIZED BASE RULEBOOK (DRAFT FOR HUMAN APPROVAL)\n\n")
@@ -1077,7 +1077,10 @@ func (s *MCPServer) handleApproveBaseRulebook(args map[string]interface{}) (inte
 		return ReadOnlyRejection("garuda.approve_base_rulebook"), nil
 	}
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	suppliedApprover, _ := args["approved_by"].(string)
@@ -1119,6 +1122,15 @@ func (s *MCPServer) handleApproveBaseRulebook(args map[string]interface{}) (inte
 	} else {
 		renderedContent += fmt.Sprintf("\n- **Proposed By MCP Agent**: `%s` at `%s` (Awaiting Human CLI Co-Sign)\n", callerAgent, time.Now().UTC().Format(time.RFC3339))
 	}
+	fingerprint := ""
+	approvedAt := time.Now().UTC()
+	if humanVerified {
+		fingerprint, _, _, err = policy.EffectivePolicyFingerprint(ctx, s.safePool(), tenantID, workspaceID, resolveMCPPolicyDir(""))
+		if err != nil {
+			return nil, err
+		}
+		renderedContent += fmt.Sprintf("- **Policy Set Fingerprint**: %s\n", fingerprint)
+	}
 	contentHashHex, hashHex := computeRFC6962LeafAndContentHash([]byte(renderedContent))
 	renderedContent += fmt.Sprintf("- **Content SHA-256 Digest**: `%s`\n", contentHashHex)
 	renderedContent += fmt.Sprintf("- **RFC 6962 Domain-Separated Merkle Leaf Hash (0x00 || content)**: `%s`\n", hashHex)
@@ -1126,7 +1138,14 @@ func (s *MCPServer) handleApproveBaseRulebook(args map[string]interface{}) (inte
 		return nil, fmt.Errorf("write rulebook to %s: %w", targetDisplayPath, err)
 	}
 
-	if s.store != nil && s.safePool() != nil && workspaceID != uuid.Nil {
+	if humanVerified && s.safePool() != nil {
+		if err := policy.SaveRulebookApproval(ctx, s.safePool(), tenantID, workspaceID, policy.RulebookApproval{
+			Title: "Garuda Base Architecture & Data Logic Rulebook", Content: renderedContent, Approver: approvedBy,
+			Digest: hashHex, Fingerprint: fingerprint, ApprovedAt: approvedAt,
+		}); err != nil {
+			return nil, err
+		}
+	} else if !humanVerified && s.store != nil && s.safePool() != nil && workspaceID != uuid.Nil {
 		_, _ = s.safePool().Exec(ctx, `
 			INSERT INTO synthesized_rulebooks (
 				tenant_id, workspace_id, version_tag, status, title, markdown_content, approved_by, approved_at, merkle_hash
@@ -1136,20 +1155,21 @@ func (s *MCPServer) handleApproveBaseRulebook(args map[string]interface{}) (inte
 	}
 
 	out := map[string]interface{}{
-		"status":                respStatus,
-		"rulebook_status":       rulebookStatus,
-		"workspace":             wsName,
-		"proposed_path":         targetDisplayPath,
-		"output_path":           targetDisplayPath,
-		"approved_by":           approvedBy,
-		"proposed_by":           callerAgent,
-		"actor_channel":         "MCP_AGENT",
-		"human_cli_verified":    humanVerified,
-		"recorded_at":           time.Now().UTC().Format(time.RFC3339),
-		"content_sha256":        contentHashHex,
-		"rfc6962_leaf_hash":     hashHex,
-		"merkle_hash":           hashHex,
-		"human_action_required": fmt.Sprintf("garuda rulebook approve --workspace %s --by <human-name>", wsName),
+		"status":                 respStatus,
+		"rulebook_status":        rulebookStatus,
+		"workspace":              wsName,
+		"proposed_path":          targetDisplayPath,
+		"output_path":            targetDisplayPath,
+		"approved_by":            approvedBy,
+		"proposed_by":            callerAgent,
+		"actor_channel":          "MCP_AGENT",
+		"human_cli_verified":     humanVerified,
+		"recorded_at":            time.Now().UTC().Format(time.RFC3339),
+		"policy_set_fingerprint": fingerprint,
+		"content_sha256":         contentHashHex,
+		"rfc6962_leaf_hash":      hashHex,
+		"merkle_hash":            hashHex,
+		"human_action_required":  fmt.Sprintf("garuda rulebook approve --workspace %s --by <human-name>", wsName),
 	}
 	if humanVerified {
 		out["approved_path"] = targetDisplayPath
@@ -1353,7 +1373,7 @@ func (s *MCPServer) handleDocsGraph(args map[string]interface{}) (interface{}, e
 	}
 
 	// 1. Load all active POLICY documents from Single Policy Registry (B-10: includes all 3 active policies!)
-	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, policyDir)
+	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, policyDir)
 	for _, pp := range activePolicies {
 		if pp.Policy == nil {
 			continue
@@ -2099,7 +2119,10 @@ func (s *MCPServer) handleCreateWorkspace(args map[string]interface{}) (interfac
 // 15. handleVerifyReceipt implements `garuda.verify_receipt`.
 func (s *MCPServer) handleVerifyReceipt(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	expectedReceipt, _ := args["receipt_hash"].(string)
@@ -2108,9 +2131,11 @@ func (s *MCPServer) handleVerifyReceipt(args map[string]interface{}) (interface{
 	snapshot := ComputeSnapshotReceipt(ctx, s.safePool(), tenantID, workspaceID, wsName)
 	recomputedHash, _ := snapshot["receipt_hash"].(string)
 
-	valid := true
-	reason := "Receipt hash verified deterministically against active build context, commit SHA, and graph fingerprint."
-	if expectedReceipt != "" && !strings.EqualFold(expectedReceipt, recomputedHash) && !strings.HasPrefix(recomputedHash, expectedReceipt) {
+	valid := snapshot["policy_set_version"] != "unavailable"
+	reason := "Receipt binds the tenant, workspace, build and current effective policy set."
+	if !valid {
+		reason = "effective policy set unavailable"
+	} else if expectedReceipt != "" && !strings.EqualFold(expectedReceipt, recomputedHash) {
 		valid = false
 		reason = fmt.Sprintf("supplied receipt_hash %q does not match recomputed receipt_hash %q", expectedReceipt, recomputedHash)
 	}

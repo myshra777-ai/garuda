@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/buildinfo"
+	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
@@ -295,31 +296,32 @@ func buildRulebookMarkdown(workspaceName, status string, rules []SynthesizedRule
 	return b.String()
 }
 
-// applyApprovedRulebook replaces the draft with the approved rulebook, if one
-// has been saved for this workspace.
+func rulebookPolicyDir() string {
+	if path := strings.TrimSpace(os.Getenv("GARUDA_POLICY_DIR")); path != "" {
+		return path
+	}
+	return filepath.Join(resolveRepoRoot(), "policies")
+}
+
+// applyApprovedRulebook consults the scoped registry; a file alone is historical evidence.
 func applyApprovedRulebook(ctx context.Context, pgStore *store.PostgresStore, tenantID, workspaceID uuid.UUID, rulebook *SynthesizedRulebookDTO) {
-	approvedPath := filepath.Join(durableTenantStorageDir(tenantID, workspaceID, "rulebooks"), "APPROVED_BASE_RULEBOOK.md")
-	var dbRulebookContent, dbRulebookHash string
-	if pgStore != nil && pgStore.Pool() != nil && workspaceID != uuid.Nil {
-		_ = pgStore.Pool().QueryRow(ctx, `
-			SELECT COALESCE(content, ''), COALESCE(sha256_hash, '')
-			FROM workspace_documents
-			WHERE tenant_id = $1 AND workspace_id = $2 AND path = '.garuda/APPROVED_BASE_RULEBOOK.md'
-			LIMIT 1
-		`, tenantID, workspaceID).Scan(&dbRulebookContent, &dbRulebookHash)
+	if pgStore == nil || pgStore.Pool() == nil || workspaceID == uuid.Nil {
+		return
 	}
-	if dbRulebookContent != "" {
-		rulebook.Status = "APPROVED_BASE_RULEBOOK"
-		rulebook.VersionTag = "approved"
-		rulebook.MarkdownContent = dbRulebookContent
-		rulebook.MerkleHash = dbRulebookHash
-	} else if data, err := os.ReadFile(approvedPath); err == nil && len(data) > 0 {
-		rulebook.Status = "APPROVED_BASE_RULEBOOK"
-		rulebook.VersionTag = "approved"
-		rulebook.MarkdownContent = string(data)
-		sum := sha256.Sum256(data)
-		rulebook.MerkleHash = hex.EncodeToString(sum[:])
+	a, stale, err := policy.CurrentRulebookApproval(ctx, pgStore.Pool(), tenantID, workspaceID, rulebookPolicyDir())
+	if err != nil || stale {
+		rulebook.Status = "DRAFT_AWAITING_HUMAN_APPROVAL"
+		return
 	}
+	if a == nil {
+		return
+	}
+	rulebook.Status = "APPROVED_BASE_RULEBOOK"
+	rulebook.VersionTag = "approved"
+	rulebook.MarkdownContent = a.Content
+	rulebook.MerkleHash = a.Digest
+	rulebook.ApprovedBy = a.Approver
+	rulebook.ApprovedAt = a.ApprovedAt.UTC().Format(time.RFC3339)
 }
 
 // buildHumanDecisionHubPayload assembles the Data & Logic Audit payload. It
@@ -621,7 +623,12 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 	rb := rulebookFromTiers(wsName, tiers)
 	approvedPath := filepath.Join(durableTenantStorageDir(tenantID, workspaceID, "rulebooks"), "APPROVED_BASE_RULEBOOK.md")
 
+	pgStore, _ := s.store.(*store.PostgresStore)
 	if r.Method == http.MethodPost {
+		if pgStore == nil || pgStore.Pool() == nil || workspaceID == uuid.Nil || tenantID == uuid.Nil {
+			s.RespondWithError(w, http.StatusBadRequest, "a scoped workspace is required")
+			return
+		}
 		signedInUser := ""
 		if pgStore, ok := s.store.(*store.PostgresStore); ok && pgStore != nil {
 			if scope, err := workspaceScopeFromRequest(r.Context(), r, pgStore); err == nil {
@@ -634,8 +641,9 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 		}
 		var req RulebookApprovalRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Workspace != "" {
-			wsName = req.Workspace
+		if req.Workspace != "" && req.Workspace != wsName {
+			s.RespondWithError(w, http.StatusBadRequest, "approval workspace does not match request scope")
+			return
 		}
 		if req.Title != "" {
 			rb.Title = req.Title
@@ -657,9 +665,23 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 		} else {
 			rb.MarkdownContent = buildRulebookMarkdown(wsName, rb.Status, rb.Rules)
 		}
+		fingerprint, _, _, err := policy.EffectivePolicyFingerprint(r.Context(), pgStore.Pool(), tenantID, workspaceID, rulebookPolicyDir())
+		if err != nil {
+			s.RespondWithError(w, http.StatusConflict, "effective policies unavailable")
+			return
+		}
+		rb.MarkdownContent += fmt.Sprintf("\n- **Policy Set Fingerprint**: %s\n", fingerprint)
 		sum := sha256.Sum256([]byte(rb.MarkdownContent))
 		rb.MerkleHash = hex.EncodeToString(sum[:])
 
+		approvedAt, _ := time.Parse(time.RFC3339, rb.ApprovedAt)
+		if err := policy.SaveRulebookApproval(r.Context(), pgStore.Pool(), tenantID, workspaceID, policy.RulebookApproval{
+			Title: rb.Title, Content: rb.MarkdownContent, Approver: approver, Digest: rb.MerkleHash,
+			Fingerprint: fingerprint, ApprovedAt: approvedAt,
+		}); err != nil {
+			s.RespondWithError(w, http.StatusInternalServerError, "could not record scoped approval")
+			return
+		}
 		_ = os.MkdirAll(filepath.Dir(approvedPath), 0700)
 		_ = os.WriteFile(approvedPath, []byte(rb.MarkdownContent), 0600)
 		if pgStore, ok := s.store.(*store.PostgresStore); ok && pgStore != nil && pgStore.Pool() != nil && workspaceID != uuid.Nil {
@@ -680,13 +702,7 @@ func (s *Server) HandleDashboardRulebook(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if data, err := os.ReadFile(approvedPath); err == nil && len(data) > 0 {
-		rb.Status = "APPROVED_BASE_RULEBOOK"
-		rb.VersionTag = "approved"
-		rb.MarkdownContent = string(data)
-		sum := sha256.Sum256(data)
-		rb.MerkleHash = hex.EncodeToString(sum[:])
-	}
+	applyApprovedRulebook(r.Context(), pgStore, tenantID, workspaceID, &rb)
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(rb)

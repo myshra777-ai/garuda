@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,9 +16,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"gopkg.in/yaml.v3"
 )
 
 // Engine coordinates policy loading, evaluation, and persistence.
@@ -27,54 +30,32 @@ type Engine struct {
 	anchors   *Anchor
 }
 
-// LoadSupersededPolicyIDs returns the set of policy IDs (lowercase) whose latest
-// status in the tenant's policies table is 'superseded', 'deprecated', or 'disabled'.
-func LoadSupersededPolicyIDs(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID) map[string]bool {
-	superseded := make(map[string]bool)
-	if pool == nil || tenantID == uuid.Nil {
-		return superseded
-	}
-	rows, err := pool.Query(ctx, `
-		SELECT COALESCE(statement, ''), COALESCE(status, 'active')
-		FROM policies
-		WHERE tenant_id = $1
-		ORDER BY created_at ASC
-	`, tenantID)
-	if err != nil {
-		return superseded
-	}
-	defer rows.Close()
-	latestStatus := make(map[string]string)
-	for rows.Next() {
-		var stmt, st string
-		if rows.Scan(&stmt, &st) == nil {
-			key := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(stmt, "POLICY:")))
-			if key != "" {
-				latestStatus[key] = strings.ToLower(strings.TrimSpace(st))
-			}
-		}
-	}
-	for k, st := range latestStatus {
-		if st == "superseded" || st == "deprecated" || st == "disabled" || st == "archived" {
-			superseded[k] = true
-		}
-	}
-	return superseded
+type registryReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-// LoadActivePolicies is the Single Policy Registry across policy.list, policy.evaluate,
-// briefing, docs_graph, talon_pre_edit, and talon_verify_edit (fixes B-03, B-10, B-16).
-// It merges YAML policies from policyDir with active database policies (such as
-// warn-missing-runtime), excludes superseded policies, and assigns one canonical
-// title per policy ID.
-func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, policyDir string) ([]ParsedPolicy, []string, []string, error) {
-	supersededMap := LoadSupersededPolicyIDs(ctx, pool, tenantID)
-	supersededSet := make(map[string]bool)
-	for k := range supersededMap {
-		supersededSet[k] = true
+// LoadActivePolicies returns the effective workspace policy set. Stored definitions
+// take precedence; changing one requires an explicit save.
+func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, policyDir string) ([]ParsedPolicy, []string, []string, error) {
+	var registry registryReader
+	if pool != nil {
+		registry = pool
 	}
+	return loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, false, false)
+}
+
+func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, workspaceID uuid.UUID, policyDir string, save, reconcile bool) ([]ParsedPolicy, []string, []string, error) {
+	supersededSet := make(map[string]bool)
+	registryIDs := make(map[string]struct{})
+	now := time.Now().UTC()
 
 	byID := make(map[string]ParsedPolicy)
+	if reconcile {
+		info, err := os.Stat(policyDir)
+		if err != nil || !info.IsDir() {
+			return nil, nil, nil, fmt.Errorf("reconcile requires an existing policy directory")
+		}
+	}
 	if policyDir != "" {
 		if _, statErr := os.Stat(policyDir); statErr == nil {
 			parsed, err := ParseDirectory(policyDir)
@@ -89,11 +70,7 @@ func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 				if pid == "" {
 					continue
 				}
-				if supersededMap[pid] {
-					supersededSet[pid] = true
-					continue
-				}
-				if pp.Policy.ExpiresAt != nil && time.Now().After(*pp.Policy.ExpiresAt) {
+				if pp.Policy.ExpiresAt != nil && !now.Before(*pp.Policy.ExpiresAt) {
 					supersededSet[pid] = true
 					continue
 				}
@@ -101,64 +78,111 @@ func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 				if strings.TrimSpace(pp.Policy.Title) == "" {
 					pp.Policy.Title = pid
 				}
+				pp.fromFile = true
+				if _, exists := byID[pid]; exists {
+					return nil, nil, nil, fmt.Errorf("duplicate policy ID %s", pid)
+				}
 				byID[pid] = pp
 			}
-		} else if !os.IsNotExist(statErr) {
+		} else if reconcile || !os.IsNotExist(statErr) {
 			return nil, nil, nil, fmt.Errorf("access policy path %s: %w", policyDir, statErr)
 		}
 	}
 
-	if pool != nil && tenantID != uuid.Nil {
-		rows, err := pool.Query(ctx, `
-			SELECT COALESCE(statement, ''), COALESCE(scope_domain, ''),
+	if registry != nil && tenantID != uuid.Nil {
+		rows, err := registry.Query(ctx, `
+			SELECT id, workspace_local, COALESCE(statement, ''), COALESCE(scope_domain, ''),
 			       COALESCE(scope_system, ''), COALESCE(actor, ''), COALESCE(status, 'active'),
-			       COALESCE(metadata, '{}'::jsonb), COALESCE(source_path, ''), COALESCE(source_hash, '')
+			       COALESCE(metadata, '{}'::jsonb), COALESCE(source_path, ''), COALESCE(source_hash, ''),
+			       valid_from <= $3 AND (valid_to IS NULL OR valid_to > $3), updated_at
 			FROM policies
-			WHERE tenant_id = $1
-			ORDER BY created_at ASC
-		`, tenantID)
-		if err == nil {
+			WHERE tenant_id = $1 AND (NOT workspace_local OR workspace_id = $2 OR status = 'scope_unresolved')
+			ORDER BY workspace_local, created_at, id
+		`, tenantID, workspaceID, now)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("query policy registry: %w", err)
+		}
+		defer rows.Close()
+		{
 			for rows.Next() {
 				var stmt, sDom, sSys, actor, status, srcPath, srcHash string
 				var metaBytes []byte
-				if rows.Scan(&stmt, &sDom, &sSys, &actor, &status, &metaBytes, &srcPath, &srcHash) != nil {
-					continue
+				var rowID uuid.UUID
+				var workspaceLocal, currentlyValid bool
+				var revision time.Time
+				if err := rows.Scan(&rowID, &workspaceLocal, &stmt, &sDom, &sSys, &actor, &status, &metaBytes, &srcPath, &srcHash, &currentlyValid, &revision); err != nil {
+					return nil, nil, nil, fmt.Errorf("read policy registry: %w", err)
+				}
+				if status == "scope_unresolved" {
+					return nil, nil, nil, fmt.Errorf("policy %s has unresolved legacy workspace ownership", rowID)
 				}
 				pid := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(stmt, "POLICY:")))
 				if pid == "" {
 					continue
 				}
-				// Starter template and imported tool policies are only active when installed in policyDir
-				if strings.HasPrefix(pid, "tpl-") || strings.HasPrefix(pid, "archunit-") || strings.HasPrefix(pid, "importlinter-") || strings.HasPrefix(pid, "depcruise-") || strings.Contains(filepath.ToSlash(srcPath), "/templates/") {
-					if _, inYAML := byID[pid]; !inYAML {
-						continue
-					}
+				if _, found := registryIDs[pid]; found {
+					return nil, nil, nil, fmt.Errorf("policy %s has conflicting tenant and workspace identities", pid)
 				}
-				if strings.EqualFold(status, "superseded") || supersededMap[pid] {
+				registryIDs[pid] = struct{}{}
+				source := byID[pid]
+				switch status {
+				case "active", "superseded", "retired", "deprecated", "disabled", "archived", "expired":
+				default:
+					return nil, nil, nil, fmt.Errorf("unknown policy status %q for %s", status, pid)
+				}
+				if status != "active" || !currentlyValid {
 					supersededSet[pid] = true
 					delete(byID, pid)
 					continue
 				}
-				if !strings.EqualFold(status, "active") {
+				if workspaceLocal && reconcile && !source.fromFile {
+					supersededSet[pid] = true
 					continue
 				}
-
 				var meta map[string]any
-				_ = json.Unmarshal(metaBytes, &meta)
+				if err := json.Unmarshal(metaBytes, &meta); err != nil || meta == nil {
+					return nil, nil, nil, fmt.Errorf("invalid metadata for policy %s", pid)
+				}
+				if !workspaceLocal && source.fromFile {
+					return nil, nil, nil, fmt.Errorf("policy %s conflicts with a tenant policy", pid)
+				}
+				if workspaceLocal {
+					if save && source.fromFile {
+						source.registryID = rowID
+						source.registryHash = srcHash
+						byID[pid] = source
+						continue
+					}
+					definition, ok := meta["definition_yaml_v1"].(string)
+					restored := new(Policy)
+					decoder := yaml.NewDecoder(strings.NewReader(definition))
+					decoder.KnownFields(true)
+					if !ok || decoder.Decode(restored) != nil || decoder.Decode(new(yaml.Node)) != io.EOF || validate(restored) != nil || restored.ID != pid {
+						return nil, nil, nil, fmt.Errorf("policy %s needs a valid persisted definition or an explicit save from its source", pid)
+					}
+					if restored.ExpiresAt != nil && !now.Before(*restored.ExpiresAt) {
+						supersededSet[pid] = true
+						delete(byID, pid)
+						continue
+					}
+					delete(supersededSet, pid)
+					byID[pid] = ParsedPolicy{Policy: restored, SourcePath: srcPath, SourceHash: srcHash, registryID: rowID, registryHash: srcHash, registryRevision: revision.UTC()}
+					continue
+				}
+				if _, structured := meta["definition_yaml_v1"]; structured {
+					return nil, nil, nil, fmt.Errorf("structured policy %s has no workspace ownership", pid)
+				}
+				if _, structured := meta["then"]; structured {
+					return nil, nil, nil, fmt.Errorf("legacy structured policy %s has no workspace ownership", pid)
+				}
+				if strings.HasPrefix(stmt, "POLICY:") && pid != "warn-missing-runtime" {
+					return nil, nil, nil, fmt.Errorf("policy %s has no recognized tenant definition", pid)
+				}
 				metaTitle, _ := meta["title"].(string)
 				metaDesc, _ := meta["description"].(string)
 				metaVer, _ := meta["version"].(string)
 				if metaVer == "" {
 					metaVer = "v1"
-				}
-
-				// If already loaded from YAML, keep YAML definition and synchronize canonical title
-				if existing, ok := byID[pid]; ok {
-					if existing.Policy.Title == "" && metaTitle != "" {
-						existing.Policy.Title = metaTitle
-						byID[pid] = existing
-					}
-					continue
 				}
 
 				// Reconstruct active DB-only policy (e.g. warn-missing-runtime) so it is NEVER skipped (fixes B-03 & B-10)
@@ -201,12 +225,16 @@ func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 					srcPath = "policies/" + pid + ".yaml"
 				}
 				byID[pid] = ParsedPolicy{
-					Policy:     pol,
-					SourcePath: srcPath,
-					SourceHash: srcHash,
+					Policy:           pol,
+					SourcePath:       srcPath,
+					SourceHash:       srcHash,
+					registryID:       rowID,
+					registryRevision: revision.UTC(),
 				}
 			}
-			rows.Close()
+			if err := rows.Err(); err != nil {
+				return nil, nil, nil, fmt.Errorf("iterate policy registry: %w", err)
+			}
 		}
 	}
 
@@ -282,7 +310,34 @@ func (e *Engine) Run(
 ) (*RunResult, error) {
 	dryRun := opts.DryRun
 
-	activePolicies, _, _, err := LoadActivePolicies(ctx, e.pool, tenantID, policyDir)
+	var tx pgx.Tx
+	var registry registryReader
+	if e.pool != nil {
+		registry = e.pool
+	}
+	if opts.Reconcile && dryRun {
+		return nil, fmt.Errorf("reconciliation requires an explicit save")
+	}
+	if !dryRun {
+		if e.pool == nil {
+			return nil, fmt.Errorf("a database is required to save policies")
+		}
+		var err error
+		tx, err = e.pool.Begin(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("begin policy registry transaction: %w", err)
+		}
+		defer tx.Rollback(context.WithoutCancel(ctx))
+		var owned uuid.UUID
+		err = tx.QueryRow(ctx, `
+			SELECT id FROM workspaces WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE
+		`, tenantID, workspaceID).Scan(&owned)
+		if err != nil {
+			return nil, fmt.Errorf("lock policy workspace: %w", err)
+		}
+		registry = tx
+	}
+	activePolicies, _, _, err := loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, !dryRun, opts.Reconcile)
 	if err != nil {
 		return nil, fmt.Errorf("load active policies: %w", err)
 	}
@@ -318,7 +373,7 @@ func (e *Engine) Run(
 		EnvironmentDrift: driftReport,
 	}
 
-	seenStatements := make(map[string]bool, len(activePolicies))
+	sourceStatements := make([]string, 0, len(activePolicies))
 	diffScope := opts.DiffScope
 	if opts.IncludeFixtures {
 		if diffScope == nil {
@@ -330,7 +385,9 @@ func (e *Engine) Run(
 
 	for _, pp := range activePolicies {
 		p := pp.Policy
-		seenStatements["POLICY:"+p.ID] = true
+		if pp.fromFile {
+			sourceStatements = append(sourceStatements, "POLICY:"+p.ID)
+		}
 
 		ev, evalErr := e.evaluator.EvaluateWithScope(ctx, p, tenantID, workspaceID, subjectKind, subjectID, actor, diffScope)
 		if evalErr != nil {
@@ -364,20 +421,13 @@ func (e *Engine) Run(
 			continue
 		}
 
-		policyUUID, uErr := e.upsertPolicy(ctx, tenantID, pp)
-		if uErr != nil {
-			return nil, fmt.Errorf("fail-closed: failed to persist policy %s: %w", p.ID, uErr)
-		}
-		ev.PolicyID = policyUUID
-
-		blockHeight, proof, aErr := e.anchors.AppendEvaluation(ctx, ev)
-		if aErr != nil {
-			return nil, fmt.Errorf("fail-closed: failed to anchor evaluation for policy %s: %w", p.ID, aErr)
-		}
-		ev.MerkleBlockHeight = &blockHeight
-
-		if pErr := e.persistEvaluation(ctx, ev, proof); pErr != nil {
-			return nil, fmt.Errorf("fail-closed: failed to persist evaluation for policy %s: %w", p.ID, pErr)
+		ev.PolicyID = pp.registryID
+		if pp.fromFile {
+			policyUUID, err := upsertPolicy(ctx, tx, tenantID, workspaceID, pp)
+			if err != nil {
+				return nil, fmt.Errorf("fail-closed: failed to persist policy %s: %w", p.ID, err)
+			}
+			ev.PolicyID = policyUUID
 		}
 
 		result.Evaluations = append(result.Evaluations, ev)
@@ -392,20 +442,36 @@ func (e *Engine) Run(
 		}
 	}
 
-	if !dryRun && opts.Reconcile {
-		seenList := make([]string, 0, len(seenStatements))
-		for s := range seenStatements {
-			seenList = append(seenList, s)
+	if !dryRun {
+		if opts.Reconcile {
+			retired, err := tx.Exec(ctx, `
+				UPDATE policies
+				   SET status = 'retired', updated_at = NOW()
+				 WHERE tenant_id = $1 AND workspace_id = $2 AND workspace_local
+				   AND status = 'active' AND NOT (statement = ANY($3::text[]))
+			`, tenantID, workspaceID, sourceStatements)
+			if err != nil {
+				return nil, fmt.Errorf("reconcile workspace policies: %w", err)
+			}
+			result.ReconcileCount = int(retired.RowsAffected())
 		}
-		if orphaned, oErr := e.pool.Exec(ctx, `
-			UPDATE policies
-			   SET status = 'superseded',
-			       updated_at = NOW()
-			 WHERE tenant_id = $1
-			   AND status = 'active'
-			   AND NOT (statement = ANY($2::text[]))
-		`, tenantID, seenList); oErr == nil {
-			result.ReconcileCount = int(orphaned.RowsAffected())
+		if err := tx.Commit(ctx); err != nil {
+			return nil, fmt.Errorf("commit policy registry: %w", err)
+		}
+		// The policy IDs must exist before evaluation rows can reference them.
+		// Historical receipts describe the evaluated snapshot even if a later update retires it.
+		for _, ev := range result.Evaluations {
+			p := ev.PolicyExternalID
+			blockHeight, proof, aErr := e.anchors.AppendEvaluation(ctx, ev)
+			if aErr != nil {
+				return nil, fmt.Errorf("fail-closed: failed to anchor evaluation for policy %s: %w", p, aErr)
+			}
+			ev.MerkleBlockHeight = &blockHeight
+
+			if pErr := e.persistEvaluation(ctx, ev, proof); pErr != nil {
+				return nil, fmt.Errorf("fail-closed: failed to persist evaluation for policy %s: %w", p, pErr)
+			}
+
 		}
 	}
 
@@ -418,72 +484,33 @@ func (e *Engine) Run(
 	return result, nil
 }
 
-func (e *Engine) upsertPolicy(
-	ctx context.Context,
-	tenantID uuid.UUID,
-	pp ParsedPolicy,
-) (uuid.UUID, error) {
+func upsertPolicy(ctx context.Context, tx pgx.Tx, tenantID, workspaceID uuid.UUID, pp ParsedPolicy) (uuid.UUID, error) {
 	p := pp.Policy
-	statement := "POLICY:" + p.ID
-	metadataJSON := policyMetadataJSON(p)
-
-	var previousID *uuid.UUID
-	{
-		var prev uuid.UUID
-		err := e.pool.QueryRow(ctx, `
-			SELECT id FROM policies
-			 WHERE tenant_id = $1
-			   AND scope_domain = $2
-			   AND scope_system = $3
-			   AND metadata->>'title' = $4
-			   AND statement <> $5
-			   AND status = 'active'
-			 ORDER BY created_at DESC
-			 LIMIT 1
-		`, tenantID, p.Scope.Domain, p.Scope.System, p.Title, statement).Scan(&prev)
-		if err == nil {
-			previousID = &prev
-		}
-	}
-
-	var id uuid.UUID
-	err := e.pool.QueryRow(ctx, `
-		INSERT INTO policies (
-			tenant_id, statement, scope_domain, scope_system,
-			actor, status, metadata, source_path, source_hash,
-			created_at, updated_at
-		) VALUES (
-			$1, $2, $3, $4, $5, 'active', $6, $7, $8, NOW(), NOW()
-		)
-		ON CONFLICT (tenant_id, statement) DO UPDATE SET
-			scope_domain = EXCLUDED.scope_domain,
-			scope_system = EXCLUDED.scope_system,
-			actor        = EXCLUDED.actor,
-			metadata     = EXCLUDED.metadata,
-			source_path  = EXCLUDED.source_path,
-			source_hash  = EXCLUDED.source_hash,
-			updated_at   = NOW()
-		RETURNING id
-	`, tenantID, statement,
-		p.Scope.Domain, p.Scope.System,
-		p.Authority, metadataJSON,
-		pp.SourcePath, pp.SourceHash,
-	).Scan(&id)
+	definition, err := yaml.Marshal(p)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("upsert policy %s: %w", p.ID, err)
+		return uuid.Nil, err
 	}
-
-	if previousID != nil && *previousID != id {
-		_, _ = e.pool.Exec(ctx, `
-			UPDATE policies
-			   SET status = 'superseded',
-			       superseded_by = $1,
-			       updated_at = NOW()
-			 WHERE id = $2 AND tenant_id = $3
-		`, id, *previousID, tenantID)
-	}
-
-	return id, nil
+	var id uuid.UUID
+	err = tx.QueryRow(ctx, `
+		INSERT INTO policies (
+			tenant_id, workspace_id, workspace_local, statement, scope_domain, scope_system,
+			actor, status, metadata, source_path, source_hash
+		) VALUES ($1, $2, TRUE, $3, $4, $5, $6, 'active', $7, $8, $9)
+		ON CONFLICT (tenant_id, workspace_id, statement) WHERE workspace_local AND workspace_id IS NOT NULL
+		DO UPDATE SET scope_domain = EXCLUDED.scope_domain, scope_system = EXCLUDED.scope_system,
+			actor = EXCLUDED.actor, metadata = EXCLUDED.metadata, source_path = EXCLUDED.source_path,
+			source_hash = EXCLUDED.source_hash,
+			updated_at = CASE WHEN policies.metadata->>'definition_yaml_v1'
+			       IS DISTINCT FROM EXCLUDED.metadata->>'definition_yaml_v1'
+			       THEN clock_timestamp() ELSE policies.updated_at END
+		WHERE policies.status = 'active'
+		  AND ((policies.id = $10 AND COALESCE(policies.source_hash, '') = $11)
+		       OR policies.source_hash = EXCLUDED.source_hash)
+		RETURNING id
+	`, tenantID, workspaceID, "POLICY:"+p.ID, p.Scope.Domain, p.Scope.System,
+		p.Authority, policyMetadataJSON(p, string(definition)), pp.SourcePath, pp.SourceHash,
+		pp.registryID, pp.registryHash).Scan(&id)
+	return id, err
 }
 
 func (e *Engine) persistEvaluation(ctx context.Context, ev *Evaluation, proof []byte) error {
@@ -530,16 +557,17 @@ func (e *Engine) persistEvaluation(ctx context.Context, ev *Evaluation, proof []
 	return nil
 }
 
-func policyMetadataJSON(p *Policy) []byte {
+func policyMetadataJSON(p *Policy, definition string) []byte {
 	b, _ := json.Marshal(map[string]any{
-		"external_id": p.ID,
-		"title":       p.Title,
-		"description": p.Description,
-		"priority":    p.Priority,
-		"language":    p.Language,
-		"version":     p.Version,
-		"when":        p.When,
-		"then":        p.Then,
+		"definition_yaml_v1": definition,
+		"external_id":        p.ID,
+		"title":              p.Title,
+		"description":        p.Description,
+		"priority":           p.Priority,
+		"language":           p.Language,
+		"version":            p.Version,
+		"when":               p.When,
+		"then":               p.Then,
 	})
 	return b
 }

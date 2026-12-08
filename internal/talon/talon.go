@@ -221,7 +221,7 @@ func CompileContract(
 			return nil, fmt.Errorf("compile contract: access policy path %s: %w", policyDir, statErr)
 		}
 	}
-	activePolicies, _, _, err := policy.LoadActivePolicies(ctx, pool, tenantID, policyDir)
+	activePolicies, _, _, err := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, policyDir)
 	if err != nil {
 		return nil, fmt.Errorf("compile contract: %w", err)
 	}

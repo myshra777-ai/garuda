@@ -119,7 +119,7 @@ func (s *MCPServer) resolveTenantAndWorkspace(args map[string]interface{}) (uuid
 // so `policy.list`, `briefing`, `policy.evaluate`, and `docs_graph` never use conflicting labels.
 func (s *MCPServer) handlePolicyList(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
-	tenantID, _, err := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,10 @@ func (s *MCPServer) handlePolicyList(args map[string]interface{}) (interface{}, 
 	}
 
 	policyDir := resolveMCPPolicyDir("")
-	activeParsed, activeIDs, supersededIDs, _ := policy.LoadActivePolicies(ctx, s.safePool(), tenantID, policyDir)
+	activeParsed, activeIDs, supersededIDs, err := policy.LoadActivePolicies(ctx, s.safePool(), tenantID, workspaceID, policyDir)
+	if err != nil {
+		return nil, err
+	}
 	titleByExtID := make(map[string]string, len(activeParsed))
 	for _, pp := range activeParsed {
 		if pp.Policy != nil {
@@ -148,9 +151,9 @@ func (s *MCPServer) handlePolicyList(args map[string]interface{}) (interface{}, 
 		       COALESCE(scope_system, ''), COALESCE(actor, ''), COALESCE(status, 'active'),
 		       COALESCE(policy_version::text, '1'), created_at
 		FROM policies
-		WHERE tenant_id = $1
+		WHERE tenant_id = $1 AND (NOT workspace_local OR workspace_id = $2)
 		ORDER BY created_at DESC, id ASC
-	`, tenantID)
+	`, tenantID, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("query policies: %w", err)
 	}
@@ -210,7 +213,7 @@ func (s *MCPServer) handlePolicyList(args map[string]interface{}) (interface{}, 
 		}
 	}
 
-	polVer, _, _ := ComputePolicySetVersion(ctx, s.safePool(), tenantID, policyDir)
+	polVer, _, _ := ComputePolicySetVersion(ctx, s.safePool(), tenantID, workspaceID, policyDir)
 	return map[string]interface{}{
 		"tenant_id":             tenantID.String(),
 		"policy_set_version":    polVer,
@@ -788,7 +791,7 @@ func (s *MCPServer) handlePolicyEvaluate(args map[string]interface{}) (interface
 }
 
 func (s *MCPServer) handleVerifyPolicyEvaluation(args map[string]interface{}) (interface{}, error) {
-	tenantID, _, err := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
 		return nil, err
 	}
@@ -816,7 +819,7 @@ func (s *MCPServer) handleVerifyPolicyEvaluation(args map[string]interface{}) (i
 		return map[string]interface{}{"evaluation_id": evalID.String(), "tenant_id": tenantID.String(), "valid": false, "reason": "evaluation not found for tenant"}, nil
 	}
 	ev, err := policy.LoadEvaluation(context.Background(), s.safePool(), tenantID, evalID)
-	if err != nil {
+	if err != nil || ev.WorkspaceID != workspaceID {
 		return map[string]interface{}{
 			"evaluation_id": evalID.String(),
 			"valid":         false,
@@ -849,7 +852,7 @@ func (s *MCPServer) handleVerifyPolicyEvaluation(args map[string]interface{}) (i
 
 func (s *MCPServer) handleVerifyEvidence(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
-	tenantID, _, err := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
 		return nil, err
 	}
@@ -883,7 +886,7 @@ func (s *MCPServer) handleVerifyEvidence(args map[string]interface{}) (interface
 	if s.store == nil || s.safePool() == nil {
 		return map[string]interface{}{"evidence_id": parsedID.String(), "tenant_id": tenantID.String(), "valid": false, "reason": "evaluation or evidence not found for tenant"}, nil
 	}
-	if ev, err := policy.LoadEvaluation(ctx, s.safePool(), tenantID, parsedID); err == nil && ev != nil {
+	if ev, err := policy.LoadEvaluation(ctx, s.safePool(), tenantID, parsedID); err == nil && ev.WorkspaceID == workspaceID {
 		anchor := policy.NewAnchor(s.safePool())
 		valid, verifyErr := anchor.VerifyEvaluation(ctx, ev)
 		out := map[string]interface{}{
@@ -909,11 +912,11 @@ func (s *MCPServer) handleVerifyEvidence(args map[string]interface{}) (interface
 	var evHash string
 	var decID uuid.UUID
 	err = s.safePool().QueryRow(ctx, `
-		SELECT decision_id, COALESCE(evidence_hash, '')
-		FROM evidence_blocks
-		WHERE tenant_id = $1 AND (id = $2 OR decision_id = $2)
-		ORDER BY created_at DESC LIMIT 1
-	`, tenantID, parsedID).Scan(&decID, &evHash)
+		SELECT e.decision_id, COALESCE(e.evidence_hash, '')
+		FROM evidence_blocks e JOIN decisions d ON d.id = e.decision_id AND d.tenant_id = e.tenant_id
+		WHERE e.tenant_id = $1 AND (e.id = $2 OR e.decision_id = $2) AND d.workspace_id = $3
+		ORDER BY e.created_at DESC LIMIT 1
+	`, tenantID, parsedID, workspaceID).Scan(&decID, &evHash)
 	if err == nil && evHash != "" {
 		return map[string]interface{}{
 			"evidence_id":   parsedID.String(),

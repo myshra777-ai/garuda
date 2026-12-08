@@ -31,6 +31,7 @@ var WorkspaceScopedTables = map[string]bool{
 	"logic_variants_registry":         true,
 	"mcp_agent_watermarks":            true,
 	"mcp_sessions":                    true,
+	"policies":                        true,
 	"policy_evaluations":              true,
 	"relationships":                   true,
 	"repositories":                    true,

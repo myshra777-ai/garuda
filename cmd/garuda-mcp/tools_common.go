@@ -212,14 +212,15 @@ func ExtractSourceSnippet(filePath string, lineStart int) string {
 // ComputePolicySetVersion uses the Single Policy Registry (`policy.LoadActivePolicies`)
 // so policy.list, policy.evaluate, briefing, docs_graph, and snapshot_receipt always
 // agree 100% on active and superseded policy IDs (fixes B-03, B-10, B-16).
-func ComputePolicySetVersion(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, policyDir string) (string, []string, []string) {
+func ComputePolicySetVersion(ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, policyDir string) (string, []string, []string) {
 	if policyDir == "" {
 		policyDir = resolveMCPPolicyDir("")
 	}
-	_, activeIDs, supersededIDs, _ := policy.LoadActivePolicies(ctx, pool, tenantID, policyDir)
-	sum := sha256.Sum256([]byte("active:" + strings.Join(activeIDs, ",") + "|superseded:" + strings.Join(supersededIDs, ",")))
-	ver := "polset-" + hex.EncodeToString(sum[:])[:12]
-	return ver, activeIDs, supersededIDs
+	version, activeIDs, supersededIDs, err := policy.EffectivePolicyFingerprint(ctx, pool, tenantID, workspaceID, policyDir)
+	if err != nil {
+		return "unavailable", nil, nil
+	}
+	return version, activeIDs, supersededIDs
 }
 
 // ComputeSnapshotReceipt builds the unified provenance receipt attached to tool responses.
@@ -235,7 +236,7 @@ func ComputeSnapshotReceipt(ctx context.Context, pool *pgxpool.Pool, tenantID, w
 	if workspaceID == uuid.Nil {
 		workspaceID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(tenantID.String()+":workspace:"+wsName))
 	}
-	polVer, activeIDs, supersededIDs := ComputePolicySetVersion(ctx, pool, tenantID, "")
+	polVer, activeIDs, supersededIDs := ComputePolicySetVersion(ctx, pool, tenantID, workspaceID, "")
 
 	var repoCount, entCount int
 	if pool != nil && workspaceID != uuid.Nil {
@@ -287,6 +288,7 @@ func ComputeSnapshotReceipt(ctx context.Context, pool *pgxpool.Pool, tenantID, w
 			}
 		}
 	}
+	bound := sha256.Sum256([]byte("garuda-governance-v1|" + tenantID.String() + "|" + workspaceID.String() + "|" + activeCtx.ReceiptHash + "|" + polVer))
 	headMatchesIndex := recordedCommit == "" || (recordedCommit == activeCtx.CommitShort && recordedDirty == activeCtx.WorktreeDirty)
 
 	return map[string]interface{}{
@@ -302,7 +304,8 @@ func ComputeSnapshotReceipt(ctx context.Context, pool *pgxpool.Pool, tenantID, w
 		"dirty_files_count":         activeCtx.DirtyFilesCount,
 		"dirty_files_hash":          activeCtx.DirtyFilesHash,
 		"graph_fingerprint":         activeCtx.GraphFingerprint,
-		"receipt_hash":              activeCtx.ReceiptHash,
+		"receipt_hash":              hex.EncodeToString(bound[:]),
+		"build_receipt_hash":        activeCtx.ReceiptHash,
 		"policy_set_version":        polVer,
 		"drift_definition_version":  "v2.0-bidirectional-ast-doc",
 		"scope_filter":              "production_only (include_fixtures=false)",

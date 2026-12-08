@@ -277,7 +277,7 @@ func (s *Server) buildWorkspaceDocsGraph(ctx context.Context, pgStore *store.Pos
 	isCanonicalIndexedWorkspace := hasIndexedCode && tenantID.String() == "00000000-0000-0000-0000-000000000001" && workspaceName == "default"
 	policyDir := filepath.Join(repoRoot, "policies")
 	if isCanonicalIndexedWorkspace {
-		if parsedPolicies, err := policy.ParseDirectory(policyDir); err == nil {
+		if parsedPolicies, _, _, err := policy.LoadActivePolicies(ctx, pgStore.Pool(), tenantID, workspaceID, policyDir); err == nil {
 			for _, pp := range parsedPolicies {
 				p := pp.Policy
 				docID := "doc:policy:" + p.ID

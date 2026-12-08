@@ -55,12 +55,24 @@ var policyListCmd = &cobra.Command{
 
 		tenantID := getTenantID()
 
+		workspace, _ := cmd.Flags().GetString("workspace")
+		if workspace == "" {
+			workspace = os.Getenv("GARUDA_WORKSPACE")
+		}
+		if workspace == "" {
+			workspace = "default"
+		}
+		workspaceID, err := store.ResolveWorkspaceID(cmd.Context(), pool, tenantID, workspace)
+		if err != nil {
+			return fmt.Errorf("resolve workspace %q: %w", workspace, err)
+		}
+
 		rows, err := pool.Query(context.Background(), `
 			SELECT id, statement, scope_domain, scope_system, actor, status, created_at
 			FROM policies
-			WHERE tenant_id = $1
+			WHERE tenant_id = $1 AND (NOT workspace_local OR workspace_id = $2)
 			ORDER BY created_at DESC
-		`, tenantID)
+		`, tenantID, workspaceID)
 		if err != nil {
 			return fmt.Errorf("query policies: %w", err)
 		}
@@ -484,6 +496,7 @@ func init() {
 	policyEvaluateCmd.Flags().BoolVarP(&policySaveFlag, "save", "s", false,
 		"Persist evaluations and anchor decisions to the Merkle ledger. Off by default; without --save, policy evaluate is a preview.")
 
+	policyListCmd.Flags().StringP("workspace", "w", "", "Workspace name (default: GARUDA_WORKSPACE env)")
 	policyCmd.AddCommand(policyListCmd)
 	policyCmd.AddCommand(policyValidateCmd)
 	policyCmd.AddCommand(policyEvaluateCmd)

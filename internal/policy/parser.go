@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
 
@@ -17,9 +19,13 @@ import (
 // values travel together so callers cannot lose the association
 // between a policy and its source.
 type ParsedPolicy struct {
-	Policy     *Policy
-	SourcePath string
-	SourceHash string
+	Policy           *Policy
+	SourcePath       string
+	SourceHash       string
+	fromFile         bool
+	registryID       uuid.UUID
+	registryHash     string
+	registryRevision time.Time
 }
 
 // ParseFile loads a single .yaml or .yml policy file.
