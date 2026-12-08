@@ -282,9 +282,12 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 			result.Stats.Functions++
 		}
 	}
+	unresolved := imp.UnresolvedImports()
+	typeErrors += imp.ExternalTypeErrors()
 	result.Stats.TypeErrors = typeErrors
-	result.Stats.AnalysisComplete = (typeErrors == 0)
+	result.Stats.AnalysisComplete = (typeErrors == 0 && len(unresolved) == 0)
 	result.TypeDiagnostics = typeDiagnostics
+	result.UnresolvedImports = unresolved
 
 	return result, nil
 }

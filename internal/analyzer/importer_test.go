@@ -4,6 +4,7 @@
 package analyzer
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -177,5 +178,136 @@ func TestMultiModuleImporter_CycleDetection(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "import cycle detected") {
 		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestMultiModuleImporter_OfflineGoModCacheAndReplace(t *testing.T) {
+	base := t.TempDir()
+	modCache := filepath.Join(base, "modcache")
+	t.Setenv("GOMODCACHE", modCache)
+
+	// Cached external module with uppercase path escaping per golang.org/x/mod/module (`github.com/!azure/helper@v0.2.0`).
+	cachedDir := filepath.Join(modCache, "github.com", "!azure", "helper@v0.2.0", "sdk")
+	if err := os.MkdirAll(cachedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cachedDir, "sdk.go"), []byte(`package sdk
+type Client struct{ Name string }
+func Connect() *Client { return &Client{Name: "cached"} }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Local replace target outside the workspace module root.
+	localRepDir := filepath.Join(base, "local-replace", "core")
+	if err := os.MkdirAll(localRepDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "local-replace", "go.mod"), []byte("module github.com/example/localcore\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(localRepDir, "core.go"), []byte("package core\nfunc Tag() string { return \"replaced\" }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repoDir := filepath.Join(base, "app")
+	if err := os.MkdirAll(filepath.Join(repoDir, "svc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "go.mod"), []byte(`module github.com/example/app
+
+go 1.22
+
+require (
+	github.com/Azure/helper v0.2.0
+	github.com/example/localcore v0.0.0
+)
+
+replace github.com/example/localcore => ../local-replace
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "svc", "main.go"), []byte(`package svc
+
+import (
+	"github.com/Azure/helper/sdk"
+	"github.com/example/localcore/core"
+)
+
+func Run() (string, string) {
+	c := sdk.Connect()
+	return c.Name, core.Tag()
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := DiscoverWorkspace(repoDir)
+	if err != nil {
+		t.Fatalf("DiscoverWorkspace: %v", err)
+	}
+	res, err := AnalyzeWorkspaceWithOptions(context.Background(), ws, WorkspaceAnalysisOptions{WorkspaceName: "offline-ok"})
+	if err != nil {
+		t.Fatalf("AnalyzeWorkspaceWithOptions: %v", err)
+	}
+	if !res.Stats.AnalysisComplete {
+		t.Fatalf("expected AnalysisComplete=true with GOMODCACHE + replace, got false (errors=%d unresolved=%v diags=%v)",
+			res.Stats.TypeErrors, res.UnresolvedImports, res.TypeDiagnostics)
+	}
+	if res.Stats.TypeErrors != 0 || len(res.UnresolvedImports) != 0 {
+		t.Fatalf("expected 0 type errors and 0 unresolved imports, got errors=%d unresolved=%v",
+			res.Stats.TypeErrors, res.UnresolvedImports)
+	}
+}
+
+func TestMultiModuleImporter_MissingOfflineDepStaysIncomplete(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("GOMODCACHE", filepath.Join(base, "empty-modcache"))
+
+	repoDir := filepath.Join(base, "repo")
+	if err := os.MkdirAll(filepath.Join(repoDir, "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "go.mod"), []byte(`module github.com/example/incomplete
+
+go 1.22
+
+require github.com/absent/offlinepkg v1.4.2
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "api", "handler.go"), []byte(`package api
+
+import "github.com/absent/offlinepkg"
+
+func Handle() int {
+	return offlinepkg.Compute()
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := DiscoverWorkspace(repoDir)
+	if err != nil {
+		t.Fatalf("DiscoverWorkspace: %v", err)
+	}
+	res, err := AnalyzeWorkspaceWithOptions(context.Background(), ws, WorkspaceAnalysisOptions{WorkspaceName: "offline-missing"})
+	if err != nil {
+		t.Fatalf("AnalyzeWorkspaceWithOptions: %v", err)
+	}
+	if res.Stats.AnalysisComplete {
+		t.Fatalf("must NEVER fabricate AnalysisComplete=true when offline dependency is missing")
+	}
+	if res.Stats.TypeErrors == 0 {
+		t.Fatalf("expected TypeErrors > 0 for missing offline dependency")
+	}
+	foundUnresolved := false
+	for _, u := range res.UnresolvedImports {
+		if u == "github.com/absent/offlinepkg" {
+			foundUnresolved = true
+		}
+	}
+	if !foundUnresolved {
+		t.Fatalf("expected github.com/absent/offlinepkg in UnresolvedImports, got %v", res.UnresolvedImports)
 	}
 }

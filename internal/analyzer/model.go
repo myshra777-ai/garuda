@@ -128,15 +128,16 @@ type Stats struct {
 
 // Result is the top-level analysis container.
 type Result struct {
-	Entities        []Entity       `json:"entities"`
-	Relationships   []Relationship `json:"relationships"`
-	Fingerprint     string         `json:"fingerprint,omitempty"`
-	AnalyzedAt      time.Time      `json:"analyzed_at"`
-	Package         string         `json:"package,omitempty"`
-	Source          string         `json:"source,omitempty"`
-	Stats           Stats          `json:"stats"`
-	TypeDiagnostics []string       `json:"type_diagnostics,omitempty"`
-	BuildContext    *BuildContext  `json:"build_context,omitempty"`
+	Entities          []Entity       `json:"entities"`
+	Relationships     []Relationship `json:"relationships"`
+	Fingerprint       string         `json:"fingerprint,omitempty"`
+	AnalyzedAt        time.Time      `json:"analyzed_at"`
+	Package           string         `json:"package,omitempty"`
+	Source            string         `json:"source,omitempty"`
+	Stats             Stats          `json:"stats"`
+	TypeDiagnostics   []string       `json:"type_diagnostics,omitempty"`
+	UnresolvedImports []string       `json:"unresolved_imports,omitempty"`
+	BuildContext      *BuildContext  `json:"build_context,omitempty"`
 }
 
 // RevisionSummary is the lightweight summary stored in canonical revisions.

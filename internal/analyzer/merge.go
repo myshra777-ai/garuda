@@ -6,6 +6,7 @@ package analyzer
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"sort"
 )
 
 // MergeResults adds a second language's analysis of the same repository to
@@ -32,6 +33,19 @@ func MergeResults(primary, secondary *Result) *Result {
 	}
 	primary.Relationships = append(primary.Relationships, secondary.Relationships...)
 	primary.TypeDiagnostics = append(primary.TypeDiagnostics, secondary.TypeDiagnostics...)
+	if len(secondary.UnresolvedImports) > 0 {
+		seenUnres := make(map[string]bool, len(primary.UnresolvedImports)+len(secondary.UnresolvedImports))
+		for _, u := range primary.UnresolvedImports {
+			seenUnres[u] = true
+		}
+		for _, u := range secondary.UnresolvedImports {
+			if !seenUnres[u] {
+				seenUnres[u] = true
+				primary.UnresolvedImports = append(primary.UnresolvedImports, u)
+			}
+		}
+		sort.Strings(primary.UnresolvedImports)
+	}
 
 	s, o := &primary.Stats, secondary.Stats
 	s.Files += o.Files
