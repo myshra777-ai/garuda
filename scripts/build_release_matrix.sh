@@ -24,10 +24,15 @@ cd "$(dirname "$0")/.."
 DEFAULT_VER="$(tr -d '[:space:]' < version.txt 2>/dev/null || true)"
 [[ -z "$DEFAULT_VER" ]] && DEFAULT_VER="dev"
 VERSION="${GARUDA_VERSION:-$DEFAULT_VER}"
+python3 scripts/sync_docs_from_manifest.py --validate-tag "$VERSION"
+[[ "$VERSION" == "$DEFAULT_VER" ]] || { echo "Release build version must match version.txt" >&2; exit 1; }
+python3 scripts/sync_docs_from_manifest.py --check
+SOURCE_COMMIT=$(git rev-parse --verify HEAD)
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Release source has tracked edits" >&2; exit 1; }
 VERSION_NO_V="${VERSION#v}"
 OUT_DIR="${1:-dist/releases}"
-rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
+[[ -z "$(find "$OUT_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo "Use an empty output directory" >&2; exit 1; }
 
 if [[ -x "$HOME/.garuda/toolchain/go/bin/go" ]]; then
     export PATH="$HOME/.garuda/toolchain/go/bin:$PATH"
@@ -103,23 +108,24 @@ for entry in "${TARGETS[@]}"; do
     mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/docs" "${STAGE_DIR}/scripts"
 
     echo "[*] Cross-compiling ${PKG_NAME} (${GOOS}/${GOARCH}, CGO_ENABLED=0)..."
-    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda${EXT}" ./cmd/garuda
-    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda-api${EXT}" ./cmd/garuda-api
-    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda-mcp${EXT}" ./cmd/garuda-mcp
-    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda-talon${EXT}" ./cmd/garuda-talon
+    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda${EXT}" ./cmd/garuda
+    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda-api${EXT}" ./cmd/garuda-api
+    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda-mcp${EXT}" ./cmd/garuda-mcp
+    CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -trimpath -ldflags="$LDFLAGS" -o "${STAGE_DIR}/bin/garuda-talon${EXT}" ./cmd/garuda-talon
     echo "prebuilt" > "${STAGE_DIR}/bin/.build_stamp"
+    printf '%s\n' "$SOURCE_COMMIT" > "${STAGE_DIR}/SOURCE_COMMIT"
 
     cp -r migrations policies cmd internal "${STAGE_DIR}/"
     cp go.mod go.sum capabilities.json version.txt action.yml setup.sh setup.ps1 install.sh install.ps1 README.md INSTALL.md PLAYBOOK.md CHANGELOG.md EVIDENCE.md LICENSE "${STAGE_DIR}/" 2>/dev/null || true
     [[ -f RELEASE_NOTES.md ]] && cp RELEASE_NOTES.md "${STAGE_DIR}/"
     cp docs/*.md "${STAGE_DIR}/docs/" 2>/dev/null || true
-    cp scripts/mcp_verify.py scripts/sync_docs_from_manifest.py "${STAGE_DIR}/scripts/" 2>/dev/null || true
+    cp scripts/mcp_verify.py scripts/sync_docs_from_manifest.py scripts/fetch_release.py scripts/verify_installed_release.py "${STAGE_DIR}/scripts/" 2>/dev/null || true
 
     if [[ "$GOOS" == "windows" ]]; then
         if command -v zip >/dev/null 2>&1; then
             (cd "$OUT_DIR" && zip -qr "${PKG_NAME}.zip" "${PKG_NAME}")
         elif command -v python3 >/dev/null 2>&1; then
-            python3 -c "import shutil; shutil.make_archive('${OUT_DIR}/${PKG_NAME}', 'zip', '${OUT_DIR}', '${PKG_NAME}')"
+            python3 -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", sys.argv[2], sys.argv[3])' "${OUT_DIR}/${PKG_NAME}" "$OUT_DIR" "$PKG_NAME"
         else
             tar -czf "${OUT_DIR}/${PKG_NAME}.tar.gz" -C "$OUT_DIR" "${PKG_NAME}"
         fi
@@ -127,7 +133,7 @@ for entry in "${TARGETS[@]}"; do
     else
         tar -czf "${OUT_DIR}/${PKG_NAME}.tar.gz" -C "$OUT_DIR" "${PKG_NAME}"
         echo "  [OK] Packaged ${OUT_DIR}/${PKG_NAME}.tar.gz"
-        if [[ "$GOOS" == "linux" && "$PKG_NAME" != *"android"* ]]; then
+        if [[ "$GOOS" == "linux" && "$PKG_NAME" != *"android"* && "$VERSION" != *-* ]]; then
             build_deb_package "$GOARCH" "$STAGE_DIR"
         fi
     fi
@@ -138,17 +144,8 @@ done
 # Package lean universal source & 1-command installer archive (strictly excluding dist/, bin/, .git/, .garuda/)
 STAGE_SRC="${OUT_DIR}/garuda-${VERSION}-universal"
 mkdir -p "$STAGE_SRC"
-tar --exclude='./.git' \
-    --exclude="./${OUT_DIR}" \
-    --exclude='./dist' \
-    --exclude='./bin' \
-    --exclude='./.garuda' \
-    --exclude='./refund-api/refund-api' \
-    --exclude='./refund-api/bin' \
-    --exclude='./install_garuda_*.sh' \
-    --exclude='./install_garuda_*.bash' \
-    --exclude='./garuda_v1_*.bash' \
-    -cf - . | (cd "$STAGE_SRC" && tar -xf -)
+git archive "$SOURCE_COMMIT" | tar -xf - -C "$STAGE_SRC"
+printf '%s\n' "$SOURCE_COMMIT" > "$STAGE_SRC/SOURCE_COMMIT"
 tar -czf "${OUT_DIR}/garuda-${VERSION}-universal-source.tar.gz" -C "$OUT_DIR" "garuda-${VERSION}-universal"
 rm -rf "$STAGE_SRC"
 echo "  [OK] Packaged lean ${OUT_DIR}/garuda-${VERSION}-universal-source.tar.gz"
@@ -157,13 +154,26 @@ echo "  [OK] Packaged lean ${OUT_DIR}/garuda-${VERSION}-universal-source.tar.gz"
 cp install.sh install.ps1 setup.sh setup.ps1 capabilities.json version.txt "${OUT_DIR}/" 2>/dev/null || true
 [[ -f RELEASE_NOTES.md ]] && cp RELEASE_NOTES.md "${OUT_DIR}/RELEASE_NOTES_${VERSION}.md"
 
-# Generate SHA256SUMS.txt
+# Generate the exact build identity and checksum every distributable file.
+python3 - "$OUT_DIR" "$VERSION" "$SOURCE_COMMIT" <<'PYTHON'
+import json
+from pathlib import Path
+import subprocess
+import sys
+out, version, commit = sys.argv[1:]
+identity = {"version": version, "source_commit": commit,
+            "go_toolchain": subprocess.check_output(["go", "version"], text=True).strip(),
+            "cgo_enabled": False, "flags": ["-trimpath", "-s -w"]}
+Path(out, "release-provenance.json").write_text(json.dumps(identity, indent=2) + "\n")
+PYTHON
 (
     cd "$OUT_DIR"
+    shopt -s nullglob
+    assets=(*.tar.gz *.zip *.deb *.sh *.ps1 *.json *.md version.txt)
     if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum *.tar.gz *.zip *.deb *.sh *.ps1 *.json 2>/dev/null > SHA256SUMS.txt || true
-    elif command -v shasum >/dev/null 2>&1; then
-        shasum -a 256 *.tar.gz *.zip *.deb *.sh *.ps1 *.json 2>/dev/null > SHA256SUMS.txt || true
+        sha256sum -- "${assets[@]}" > SHA256SUMS.txt
+    else
+        shasum -a 256 -- "${assets[@]}" > SHA256SUMS.txt
     fi
 )
 echo "  [OK] Generated ${OUT_DIR}/SHA256SUMS.txt"

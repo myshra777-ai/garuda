@@ -50,7 +50,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Read version
         id: meta
-        run: echo "version=$(tr -d '[:space:]' < version.txt)" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(tr -d '[:space:]' < version.txt)"
+          python3 scripts/sync_docs_from_manifest.py --validate-tag "$version"
+          [[ "$version" != *-* ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build and push
         id: push
         uses: docker/build-push-action@v7

@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   publish:
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +26,7 @@ jobs:
       - name: server.json matches the release version
         run: |
           want="$(tr -d '[:space:]' < version.txt | sed 's/^v//')"
+          [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Only stable releases enter the default MCP Registry channel."; exit 1; }
           got="$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')"
           test "$want" = "$got" || { echo "::error::server.json version $got != version.txt $want"; exit 1; }
           echo "ver=$want" >> "$GITHUB_ENV"
