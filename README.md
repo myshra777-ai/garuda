@@ -40,7 +40,7 @@
 **Garuda helps people and AI agents understand a software system before changing it.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
 
 - [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
-- [Garuda 2.0 RC1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) — public prerelease with the December policy and distribution corrections. Stable 2.0 publication is tracked separately.
+- [Release history](https://github.com/myshra777-ai/garuda/releases) — stable and historical prerelease downloads, including the December policy and distribution corrections.
 - [Quick start](QUICKSTART.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
 - [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 
@@ -66,7 +66,7 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 | Edition | Availability | What it is for |
 |---|---|---|
-| **Engine — free, Apache-2.0** | Stable release and public RC1 | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
+| **Engine — free, Apache-2.0** | Stable release; historical RC1 evidence available | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
 | **Teams — paid** | Design-partner track; commercial acceptance pending | Organization-level ownership, GitHub App checks, approval and evidence management; AWS Cloud Intelligence in development/early access |
 | **Harness — paid** | Development candidate; commercial acceptance pending | Bounded agent execution, role and budget controls, manifests, recovery and Teams coordination |
 | **Enterprise — custom, planned** | Not generally available | Scoped organizational access, SSO/SAML, SCIM, RBAC, self-hosted control plane, retention and operational assurance |
@@ -92,7 +92,7 @@ We deliberately test for failure, preserve first-run defects and give competitor
 
 [Detailed research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth ledger and CSV](docs/benchmarks/GROWTH.md) · [Competitor comparison and planned tests](docs/benchmarks/COMPETITOR_REGISTER.md) · [Full frozen corpus and reproduction scripts](docs/benchmarks/phase-eight-engine/README.md)
 
-Phase Eight evidence has conflicting binary SHA-256 fields pending reconciliation; see the research record. Stable 2.0 evidence will be appended when publication and acceptance are confirmed.
+Phase Eight evidence has conflicting binary SHA-256 fields pending reconciliation; see the research record. Stable-release-specific benchmark evidence is tracked separately from the historical RC1 results.
 
 ## Historical proof: 11 open-source codebases, one laptop
 
