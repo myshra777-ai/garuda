@@ -15,6 +15,10 @@ Garuda is built around epistemic honesty: every check separates what was determi
 | **Agent enforcement** | Pre-edit and post-edit Talon hooks for Cursor, Claude Code, Codex, and Git. | Local developer/agent hooks can always be bypassed; required GitHub CI status checks are the actual merge enforcement boundary. |
 | **Cryptographic ledger** | Seals check receipts and revisions in a tamper-evident RFC 6962 Merkle tree. | Proves the integrity and reproducibility of recorded evidence—not the completeness or semantic perfection of the underlying analysis. |
 
+## Development candidate boundaries (AGY-2)
+
+Main includes expanded JavaScript support and absent-scope policy corrections. Final merged acceptance is pending. Offline Go module dependencies may leave `analysis_complete=false`. A dynamic-import diagnostic can match string-literal text, and fixture filtering can match an outer directory name. These remain closure items; do not hide incomplete analysis. See [progress timeline](../GARUDA_PROGRESS.md).
+
 ## Institutional memory (planned)
 
 Historical text is not proof of current behavior. No indexed callers does not establish dead code; live production status requires deployment/runtime evidence. Semantic retrieval can omit relevant records and infer incorrect links. Future connectors must preserve source permissions through derived records, retrieval, exports and agent handoff, including revocation and deletion. Knowledge Base capabilities are planned; see [design direction](KNOWLEDGE_BASE.md). Deterministic results require equivalent inputs, build settings, policies and relevant persisted state; graph repeatability is not universal governance verdict parity.
