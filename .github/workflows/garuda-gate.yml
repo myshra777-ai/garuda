@@ -101,7 +101,9 @@ jobs:
 
       - name: Mint Branded garuda[bot] GitHub App Token (Optional)
         id: garuda_app_token
-        if: github.event_name == 'pull_request' && hashFiles('garuda-pr-report.md') != '' && secrets.GARUDA_APP_ID != '' && secrets.GARUDA_APP_PRIVATE_KEY != ''
+        env:
+          GARUDA_APP_CONFIGURED: ${{ secrets.GARUDA_APP_ID != '' && secrets.GARUDA_APP_PRIVATE_KEY != '' }}
+        if: github.event_name == 'pull_request' && hashFiles('garuda-pr-report.md') != '' && env.GARUDA_APP_CONFIGURED == 'true'
         continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
