@@ -1,6 +1,6 @@
 # Garuda Engine v2.0.0
 
-Staged stable release verification follows the published v2.0.0-rc.1 Engine candidate at ef30ab229c6482a51cebed3a40976f139578d305. See the candidate’s public benchmark evidence. Before upgrading, back up PostgreSQL and keep the prior installer. Rebind legacy definitions from trusted sources if prompted. The CLI and MCP names remain unchanged. Teams and Harness follow independent release acceptance.
+Stable distribution acceptance follows the verified Engine v2.0.0-rc.1. Back up PostgreSQL before upgrade, retain the prior binaries, and rebind legacy policy definitions from trusted sources when instructed.
 
 # Garuda v1.9.16
 

@@ -86,13 +86,13 @@ Priority: optional
 Architecture: ${deb_arch}
 Maintainer: Rohit Mishra <myshra777@gmail.com>
 Homepage: https://github.com/myshra777-ai/garuda
-Description: Garuda — Local-First AI Code Change-Control, Data/Logic Audit & 54-Tool MCP Engine
+Description: Garuda — Local-First AI Code Change-Control, Data/Logic Audit & MCP Engine
  Deterministic compiler-grade AST analysis, active AI agent harness (Garuda Talon),
  human-in-the-loop 0.0-1.0 formula weighting, 3-tier surface criticality,
  continuous data & logic discrepancy auditing (48 Cr vs 4.8 Cr), and RFC 6962 Merkle proofs.
 EOF
 
-    dpkg-deb --build --root-owner-group "${deb_root}" "${OUT_DIR}/garuda_${VERSION_NO_V}_${deb_arch}.deb" >/dev/null 2>&1 || true
+    dpkg-deb --build --root-owner-group "${deb_root}" "${OUT_DIR}/garuda_${VERSION_NO_V}_${deb_arch}.deb"
     rm -rf "${deb_root}"
     if [[ -f "${OUT_DIR}/garuda_${VERSION_NO_V}_${deb_arch}.deb" ]]; then
         echo "  [OK] Packaged Debian/Ubuntu installer: ${OUT_DIR}/garuda_${VERSION_NO_V}_${deb_arch}.deb"
