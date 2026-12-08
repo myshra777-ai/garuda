@@ -14,7 +14,7 @@ def put(path,text):
 def git(*args):
     subprocess.run(["git","-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","core.hooksPath=/dev/null",*args],cwd=root,check=True,timeout=20,capture_output=True)
 def command(label,*args):
-    p=subprocess.run([str(cli),*args],cwd=root,capture_output=True,text=True,timeout=120)
+    p=subprocess.run([str(cli),*args],cwd=root,capture_output=True,text=True,encoding="utf-8",timeout=120)
     (lab/"evidence"/f"talon-retry-{label}.stdout").write_text(p.stdout)
     (lab/"evidence"/f"talon-retry-{label}.stderr").write_text(p.stderr)
     return p
