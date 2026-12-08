@@ -149,17 +149,22 @@ jobs:
       - name: Verify and extract the exact archive
         shell: bash
         run: |
-          asset="$(python3 scripts/fetch_release.py --tag "$TAG" --assets-dir dist/releases --output verified)"
+          asset="$(python scripts/fetch_release.py --tag "$TAG" --assets-dir dist/releases --output verified)"
           mkdir extracted
           case "$asset" in
-            *.zip) python3 -m zipfile -e "$asset" extracted ;;
+            *.zip) python -m zipfile -e "$asset" extracted ;;
             *) tar -xf "$asset" -C extracted ;;
           esac
           target="$(find extracted -mindepth 1 -maxdepth 1 -type d)"
           test "$(cat "$target/SOURCE_COMMIT")" = "$(git rev-parse HEAD)"
           test "$(cat "$target/version.txt")" = "$TAG"
-          echo "GARUDA_ACCEPTANCE_PATH=$PWD/$target" >> "$GITHUB_ENV"
-          password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+          if [ "$RUNNER_OS" = Windows ]; then
+            target="$(cygpath -w "$target")"
+          else
+            target="$PWD/$target"
+          fi
+          echo "GARUDA_ACCEPTANCE_PATH=$target" >> "$GITHUB_ENV"
+          password="$(python -c 'import secrets; print(secrets.token_hex(24))')"
           echo "::add-mask::$password"
           echo "GARUDA_PASSWORD=$password" >> "$GITHUB_ENV"
       - name: Native install, verify, and restart (Unix)
@@ -169,6 +174,7 @@ jobs:
           cd "$GARUDA_ACCEPTANCE_PATH"
           ./setup.sh
           ./bin/garuda --version | grep -F "$TAG"
+          ./bin/garuda --version | grep -F "commit $(cat SOURCE_COMMIT)"
           python3 scripts/verify_installed_release.py
           ./setup.sh
           python3 scripts/verify_installed_release.py
@@ -179,6 +185,8 @@ jobs:
           Set-Location $env:GARUDA_ACCEPTANCE_PATH
           & .\setup.ps1
           if (-not ((& .\bin\garuda.exe --version) -match [regex]::Escape($env:TAG))) { throw "unexpected version" }
+          $commit = (Get-Content .\SOURCE_COMMIT -Raw).Trim()
+          if (-not ((& .\bin\garuda.exe --version) -match [regex]::Escape("commit $commit"))) { throw "unexpected source commit" }
           python scripts/verify_installed_release.py
           if ($LASTEXITCODE -ne 0) { throw "installer verification failed" }
           & .\setup.ps1

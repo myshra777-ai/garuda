@@ -26,7 +26,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: v
         name: Read version
-        run: echo "ver=$(tr -d '[:space:]' < version.txt | sed 's/^v//')" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(tr -d '[:space:]' < version.txt)"
+          python3 scripts/sync_docs_from_manifest.py --validate-tag "$version"
+          [[ "$version" != *-* ]]
+          echo "ver=${version#v}" >> "$GITHUB_OUTPUT"
       - name: server.json must point at this version
         run: |
           python3 - <<'PY'
@@ -45,6 +49,7 @@ jobs:
           push: true
           build-args: |
             VERSION=v${{ steps.v.outputs.ver }}
+            COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/myshra777-ai/garuda-mcp:${{ steps.v.outputs.ver }}
             ghcr.io/myshra777-ai/garuda-mcp:latest

@@ -29,12 +29,13 @@ type Info struct {
 }
 
 var (
-	once   sync.Once
-	cached Info
+	once         sync.Once
+	cached       Info
+	sourceCommit string // Linked by release builders that know the exact Git revision.
 )
 
 // Get returns the build record of the running binary. The commit comes from
-// the version-control stamp Go embeds when building inside a Git checkout.
+// release metadata or the version-control stamp Go embeds when available.
 func Get() Info {
 	once.Do(func() {
 		cached = Info{Commit: "unknown", GoVersion: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH}
@@ -48,6 +49,11 @@ func Get() Info {
 				case "vcs.modified":
 					cached.Modified = s.Value == "true"
 				}
+			}
+		}
+		if len(sourceCommit) == 40 {
+			if _, err := hex.DecodeString(sourceCommit); err == nil {
+				cached.Commit = sourceCommit
 			}
 		}
 		cached.BinarySHA256 = executableSHA256()
