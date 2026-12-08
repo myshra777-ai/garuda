@@ -299,3 +299,22 @@ Being upfront about what is and is not covered by automated or manual runs:
 | Download sources (go.dev, Maven Central, EnterpriseDB) | URLs follow the vendors' published layouts; availability depends on your network |
 
 The `installer-e2e` workflow (manual, in GitHub Actions) runs the full installer on Ubuntu, macOS and Windows runners and uploads the logs. Run it from the Actions tab to produce a current result for your commit.
+
+
+### Explicit prerelease archives
+
+Prereleases leave the default install and stable package channels unchanged.
+Select the exact tag shown on the GitHub prerelease page. From a Garuda checkout
+containing the release helper, run:
+
+```sh
+python3 scripts/fetch_release.py --tag "$TAG" --output ./garuda-download
+```
+
+The helper chooses the current platform by default and checks the exact archive
+against the checksum manifest from the same tag. For a staged acceptance run,
+add --assets-dir pointing to the artifact directory instead. Extract the verified
+archive to a new directory and run its setup.sh or setup.ps1. Keep the prior
+installation and back up your database before any migration. SHA-256 checks
+detect archive changes against the manifest. Verify GitHub provenance separately
+when it is provided.

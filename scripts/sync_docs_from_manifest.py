@@ -37,7 +37,19 @@ import re
 import subprocess
 import sys
 
-SEMVER = r"[0-9]+\.[0-9]+\.[0-9]+"
+CORE = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+SEMVER_SYNTAX = rf"{CORE}(?:-{IDENTIFIER}(?:\.{IDENTIFIER})*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+# Restrict release tags to names supported by every artifact channel.
+SEMVER = rf"{CORE}(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?"
+
+
+def validate_release_tag(tag):
+    if re.fullmatch(r"v" + SEMVER_SYNTAX, tag) is None:
+        raise ValueError("invalid SemVer tag")
+    if re.fullmatch(r"v" + SEMVER, tag) is None:
+        raise ValueError("release tags support stable versions or alpha.N, beta.N and rc.N")
+    return tag[1:]
 
 # (path, [regex with exactly ONE capture group holding the bare X.Y.Z], minimum matches)
 VERSION_TARGETS = [
@@ -150,17 +162,29 @@ def render_tool_table(counts, tools):
 
 
 def set_new_release(root, tag, date):
-    if not re.fullmatch(r"v" + SEMVER, tag):
-        raise SystemExit(f"--set expects a tag like v1.9.11, got {tag!r}")
-    path = os.path.join(root, "capabilities.json")
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    text = re.sub(r'("version":\s*)"v[0-9.]+"', rf'\1"{tag}"', text, count=1)
-    text = re.sub(r'("semver":\s*)"[0-9.]+"', rf'\1"{tag[1:]}"', text, count=1)
+    try:
+        version = validate_release_tag(tag)
+    except ValueError as exc:
+        raise SystemExit(f"{exc}: {tag!r}") from exc
+    manifest = json.loads(read(root, "capabilities.json"))
+    previous = manifest["version"]
+    if "-" not in version:
+        manifest["stable_version"] = tag
+    else:
+        manifest.setdefault("stable_version", previous)
+    manifest["version"] = tag
+    manifest["semver"] = version
     if date:
-        text = re.sub(r'("release_date":\s*)"[0-9-]+"', rf'\1"{date}"', text, count=1)
-    with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+            raise SystemExit("expected release date in YYYY-MM-DD form")
+        manifest["release_date"] = date
+    write(root, "capabilities.json", json.dumps(manifest, indent=2) + "\n")
+    for rel in LIVING_DOCS:
+        if os.path.exists(os.path.join(root, rel)):
+            text = read(root, rel)
+            updated = re.sub(r"(?<![A-Za-z0-9.])" + re.escape(previous) + r"(?![A-Za-z0-9.-])", tag, text)
+            if updated != text:
+                write(root, rel, updated)
 
 
 def run(root, check_only):
@@ -176,6 +200,17 @@ def run(root, check_only):
     ver, semver, counts = manifest["version"], manifest["semver"], manifest["counts"]
     if ver != "v" + semver:
         problems.append(f"capabilities.json: version {ver!r} and semver {semver!r} disagree")
+
+    try:
+        validate_release_tag(ver)
+        stable = validate_release_tag(manifest.get("stable_version", ver))
+        if "-" in stable:
+            raise ValueError("stable_version must name a stable release")
+        if "-" not in semver and stable != semver:
+            raise ValueError("stable_version must match a stable release")
+    except ValueError as exc:
+        print(f"DRIFT: capabilities.json: {exc}")
+        return 1
 
     # --- counts that must match the code ---------------------------------------------------
     tools = extract_mcp_tools(root)
@@ -234,17 +269,18 @@ def run(root, check_only):
             problems.append(f"{rel}: file is missing")
             continue
         text = read(root, rel)
-        new_text, olds = sub_groups(text, patterns, semver)
+        expected = stable if rel.startswith("packaging/") else semver
+        new_text, olds = sub_groups(text, patterns, expected)
         if len(olds) < minimum:
             problems.append(f"{rel}: expected at least {minimum} version strings, found {len(olds)} (pattern drift?)")
             continue
-        stale = sorted({o for o in olds if o != semver})
+        stale = sorted({o for o in olds if o != expected})
         if stale:
             if check_only:
-                problems.append(f"{rel}: has version {', '.join(stale)}; expected {semver}")
+                problems.append(f"{rel}: has version {', '.join(stale)}; expected {expected}")
             else:
                 write(root, rel, new_text)
-                fixed.append(f"{rel}: {', '.join(stale)} -> {semver}")
+                fixed.append(f"{rel}: {', '.join(stale)} -> {expected}")
 
     # --- MCP tool table in docs/API.md -----------------------------------------------------
     rel = "docs/API.md"
@@ -274,7 +310,7 @@ def run(root, check_only):
     for rel in LIVING_DOCS:
         if not os.path.exists(os.path.join(root, rel)):
             continue
-        others = sorted({v for v in re.findall(r"\bv1\.[0-9]+\.[0-9]+\b", read(root, rel)) if v != ver})
+        others = sorted({v for v in re.findall(r"\bv(?=[12]\.)" + SEMVER + r"(?![A-Za-z0-9.-])", read(root, rel)) if v not in {ver, "v" + stable}})
         if others:
             problems.append(f"{rel}: mentions {', '.join(others)} but the current release is {ver}")
 
@@ -331,10 +367,17 @@ def run(root, check_only):
 def main():
     parser = argparse.ArgumentParser(description="Check or sync release facts from capabilities.json")
     parser.add_argument("--repo", default=".", help="repository root (default: .)")
+    parser.add_argument("--validate-tag", metavar="TAG", help="validate a release tag without changing files")
     parser.add_argument("--check", action="store_true", help="only report drift, change nothing")
     parser.add_argument("--set", metavar="vX.Y.Z", help="start a new release: set this version in capabilities.json, then sync")
     parser.add_argument("--date", metavar="YYYY-MM-DD", help="release date to record with --set")
     args = parser.parse_args()
+    if args.validate_tag is not None:
+        try:
+            validate_release_tag(args.validate_tag)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return
     root = os.path.abspath(args.repo)
     if args.set:
         if args.check:

@@ -19,6 +19,10 @@ on:
         description: "Existing tag to build and draft a release for (for example v1.9.11)"
         required: true
         type: string
+      source_commit:
+        description: "Optional exact commit for an artifact-only rehearsal without a tag"
+        required: false
+        type: string
       draft:
         description: "Create the release as a draft"
         required: false
@@ -34,6 +38,8 @@ concurrency:
 
 env:
   TAG: ${{ inputs.tag_name || github.ref_name }}
+  SOURCE_REF: ${{ inputs.source_commit || inputs.tag_name || github.ref_name }}
+  REHEARSAL_COMMIT: ${{ inputs.source_commit }}
 
 jobs:
   verify:
@@ -42,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -52,6 +58,11 @@ jobs:
           python-version: "3.12"
       - name: Tag must match version.txt and capabilities.json
         run: |
+          python3 scripts/sync_docs_from_manifest.py --validate-tag "$TAG"
+          if [ -n "$REHEARSAL_COMMIT" ]; then
+            [[ "$REHEARSAL_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+            test "$(git rev-parse HEAD)" = "$REHEARSAL_COMMIT"
+          fi
           want="$(tr -d '[:space:]' < version.txt)"
           if [ "$want" != "$TAG" ]; then
             echo "::error::Tag $TAG does not match version.txt ($want). Run: python3 scripts/sync_docs_from_manifest.py --set $TAG --date YYYY-MM-DD, commit, then re-tag."
@@ -59,6 +70,7 @@ jobs:
           fi
       - name: Release facts and documentation are consistent
         run: |
+          python3 scripts/test_release_version.py
           python3 scripts/sync_docs_from_manifest.py --check
           python3 scripts/check_doc_links.py
       - name: Release notes exist
@@ -80,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -96,6 +108,7 @@ jobs:
           ./scripts/build_release_matrix.sh dist/releases
           ls -lh dist/releases
       - name: Fill checksums into the package-manager manifests
+        if: ${{ !contains(env.TAG, '-') }}
         run: python3 scripts/render_packaging.py --sums dist/releases/SHA256SUMS.txt --out dist/releases/packaging
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
@@ -110,16 +123,79 @@ jobs:
           path: dist/releases
           if-no-files-found: error
 
+  accept-archives:
+    name: Install verified archive on ${{ matrix.runner }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 48
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    env:
+      GARUDA_EMAIL: release-fixture@example.invalid
+      GARUDA_WORKSPACE: release-fixture
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: garuda-release-${{ env.TAG }}
+          path: dist/releases
+      - name: Verify and extract the exact archive
+        shell: bash
+        run: |
+          asset="$(python3 scripts/fetch_release.py --tag "$TAG" --assets-dir dist/releases --output verified)"
+          mkdir extracted
+          case "$asset" in
+            *.zip) python3 -m zipfile -e "$asset" extracted ;;
+            *) tar -xf "$asset" -C extracted ;;
+          esac
+          target="$(find extracted -mindepth 1 -maxdepth 1 -type d)"
+          test "$(cat "$target/SOURCE_COMMIT")" = "$(git rev-parse HEAD)"
+          test "$(cat "$target/version.txt")" = "$TAG"
+          echo "GARUDA_ACCEPTANCE_PATH=$PWD/$target" >> "$GITHUB_ENV"
+          password="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+          echo "::add-mask::$password"
+          echo "GARUDA_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Native install, verify, and restart (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd "$GARUDA_ACCEPTANCE_PATH"
+          ./setup.sh
+          ./bin/garuda --version | grep -F "$TAG"
+          python3 scripts/verify_installed_release.py
+          ./setup.sh
+          python3 scripts/verify_installed_release.py
+      - name: Native install, verify, and restart (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Set-Location $env:GARUDA_ACCEPTANCE_PATH
+          & .\setup.ps1
+          if (-not ((& .\bin\garuda.exe --version) -match [regex]::Escape($env:TAG))) { throw "unexpected version" }
+          python scripts/verify_installed_release.py
+          if ($LASTEXITCODE -ne 0) { throw "installer verification failed" }
+          & .\setup.ps1
+          python scripts/verify_installed_release.py
+          if ($LASTEXITCODE -ne 0) { throw "restart verification failed" }
+
   release:
     name: Create the GitHub release
-    needs: build
+    if: ${{ inputs.source_commit == '' }}
+    needs: accept-archives
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/download-artifact@v8
         with:
           name: garuda-release-${{ env.TAG }}
@@ -130,6 +206,7 @@ jobs:
           tag_name: ${{ env.TAG }}
           name: "Garuda ${{ env.TAG }}"
           body_path: RELEASE_NOTES.md
+          make_latest: ${{ !contains(env.TAG, '-') }}
           draft: ${{ github.event_name == 'push' || inputs.draft }}
           prerelease: ${{ contains(env.TAG, '-') }}
           fail_on_unmatched_files: false
@@ -138,6 +215,7 @@ jobs:
             dist/releases/*.tar.gz
             dist/releases/*.deb
             dist/releases/SHA256SUMS.txt
+            dist/releases/release-provenance.json
             dist/releases/install.sh
             dist/releases/install.ps1
             dist/releases/setup.sh
