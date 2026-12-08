@@ -195,23 +195,20 @@ var doctorCmd = &cobra.Command{
 				mcpPath := filepath.Join(binDir, "garuda-mcp"+ext)
 				_, _ = talon.InstallHooks(wd, selfPath, mcpPath, dbURL, wsName, contract)
 				st.Close()
-				cErr = nil
-				mErr = nil
+				_, cErr = os.Stat(contractPath)
+				_, mErr = os.Stat(cursorMCPPath)
 			}
 		}
-		if cErr == nil && mErr == nil {
-			report.Checks = append(report.Checks, DoctorCheck{
-				Name:   "Garuda Talon Active Harness & MCP Hooks",
-				Status: "PASS",
-				Detail: ".garuda/TALON_CONTRACT.md, .cursor/mcp.json, .claude/settings.json, CLAUDE.md, and AGENTS.md active",
-			})
-		} else {
-			report.Checks = append(report.Checks, DoctorCheck{
-				Name:        "Garuda Talon Active Harness & MCP Hooks",
-				Status:      "WARN",
-				Detail:      "Talon contract or IDE MCP hooks not yet installed in this repository",
-				Remediation: "Run `garuda talon init .` or `garuda doctor --fix` to install active agent hooks.",
-			})
+		homeDir, _ := os.UserHomeDir()
+		hooksCheck := inspectTalonHooks(wd)
+		report.Checks = append(report.Checks, hooksCheck)
+		if hooksCheck.Status == "FAIL" {
+			report.Healthy = false
+		}
+		clientCheck, clientHealthy := inspectMCPClients(wd, homeDir)
+		report.Checks = append(report.Checks, clientCheck)
+		if !clientHealthy {
+			report.Healthy = false
 		}
 
 		// 6. API Gateway Live Reachability
@@ -271,4 +268,185 @@ func init() {
 	doctorCmd.Flags().BoolVar(&doctorFixFlag, "fix", false, "Automatically repair missing .env, database, binaries, and Talon hooks")
 	doctorCmd.Flags().BoolVar(&doctorJSONFlag, "json", false, "Emit diagnostic report as JSON")
 	rootCmd.AddCommand(doctorCmd)
+}
+
+func inspectTalonHooks(wd string) DoctorCheck {
+	candidates := []string{
+		".garuda/TALON_CONTRACT.md",
+		".cursor/mcp.json",
+		".claude/settings.json",
+		"CLAUDE.md",
+		"AGENTS.md",
+		".mcp.json",
+	}
+	var present []string
+	var missing []string
+	for _, rel := range candidates {
+		if _, err := os.Stat(filepath.Join(wd, rel)); err == nil {
+			present = append(present, rel)
+		} else {
+			missing = append(missing, rel)
+		}
+	}
+	hasContract := fileExistsDoctor(filepath.Join(wd, ".garuda", "TALON_CONTRACT.md"))
+	if hasContract && len(present) > 1 {
+		detail := "Active repo hooks: " + strings.Join(present, ", ")
+		if len(missing) > 0 {
+			detail += " (not present: " + strings.Join(missing, ", ") + ")"
+		}
+		return DoctorCheck{
+			Name:   "Garuda Talon Active Harness & MCP Hooks",
+			Status: "PASS",
+			Detail: detail,
+		}
+	}
+	return DoctorCheck{
+		Name:        "Garuda Talon Active Harness & MCP Hooks",
+		Status:      "WARN",
+		Detail:      "Talon contract or IDE MCP hooks not yet installed in this repository",
+		Remediation: "Run `garuda talon init .` or `garuda doctor --fix` to install active agent hooks.",
+	}
+}
+
+type mcpServerEntry struct {
+	Command  string            `json:"command"`
+	Args     []string          `json:"args"`
+	Env      map[string]string `json:"env"`
+	Disabled bool              `json:"disabled"`
+}
+
+func parseJSONMCPServers(path string) (map[string]mcpServerEntry, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var doc struct {
+		MCPServers map[string]mcpServerEntry `json:"mcpServers"`
+	}
+	if json.Unmarshal(data, &doc) != nil {
+		return nil, false
+	}
+	return doc.MCPServers, true
+}
+
+func findGarudaMCPServer(servers map[string]mcpServerEntry) (string, mcpServerEntry, bool) {
+	if s, ok := servers["garuda"]; ok {
+		return "garuda", s, true
+	}
+	for k, s := range servers {
+		if strings.Contains(strings.ToLower(k), "garuda") || strings.Contains(strings.ToLower(s.Command), "garuda-mcp") {
+			return k, s, true
+		}
+	}
+	return "", mcpServerEntry{}, false
+}
+
+func hasPortableNamingProfile(s mcpServerEntry) bool {
+	if strings.EqualFold(strings.TrimSpace(s.Env["GARUDA_MCP_TOOL_NAMING"]), "portable") {
+		return true
+	}
+	for i, arg := range s.Args {
+		if arg == "--tool-naming=portable" {
+			return true
+		}
+		if arg == "--tool-naming" && i+1 < len(s.Args) && strings.EqualFold(strings.TrimSpace(s.Args[i+1]), "portable") {
+			return true
+		}
+	}
+	return false
+}
+
+func inspectMCPClients(wd, homeDir string) (DoctorCheck, bool) {
+	var detected []string
+	var issues []string
+	healthy := true
+
+	// Antigravity CLI (~/.gemini/config/mcp_config.json)
+	if homeDir != "" {
+		agyCfgPath := filepath.Join(homeDir, ".gemini", "config", "mcp_config.json")
+		if servers, ok := parseJSONMCPServers(agyCfgPath); ok {
+			if name, entry, found := findGarudaMCPServer(servers); found {
+				if entry.Disabled {
+					issues = append(issues, fmt.Sprintf("Antigravity (%s entry %q) is disabled", agyCfgPath, name))
+				} else if !hasPortableNamingProfile(entry) {
+					healthy = false
+					issues = append(issues, fmt.Sprintf("Antigravity (%s entry %q) lacks portable tool naming (GARUDA_MCP_TOOL_NAMING=portable or --tool-naming portable)", agyCfgPath, name))
+				} else {
+					detected = append(detected, fmt.Sprintf("Antigravity (%s, profile=portable)", agyCfgPath))
+				}
+			} else {
+				issues = append(issues, fmt.Sprintf("Antigravity config present (%s) without garuda MCP entry", agyCfgPath))
+			}
+		}
+
+		// Codex (~/.codex/config.toml)
+		codexPath := filepath.Join(homeDir, ".codex", "config.toml")
+		if data, err := os.ReadFile(codexPath); err == nil {
+			if strings.Contains(string(data), "[mcp_servers.garuda") {
+				detected = append(detected, fmt.Sprintf("Codex (%s)", codexPath))
+			}
+		}
+
+		// Claude Code user config (~/.claude.json)
+		claudeUserPath := filepath.Join(homeDir, ".claude.json")
+		if servers, ok := parseJSONMCPServers(claudeUserPath); ok {
+			if _, entry, found := findGarudaMCPServer(servers); found && !entry.Disabled {
+				detected = append(detected, fmt.Sprintf("Claude Code (%s)", claudeUserPath))
+			}
+		}
+
+		// Cursor user config (~/.cursor/mcp.json)
+		cursorUserPath := filepath.Join(homeDir, ".cursor", "mcp.json")
+		if servers, ok := parseJSONMCPServers(cursorUserPath); ok {
+			if _, entry, found := findGarudaMCPServer(servers); found && !entry.Disabled {
+				detected = append(detected, fmt.Sprintf("Cursor (%s)", cursorUserPath))
+			}
+		}
+	}
+
+	// Repo-local Cursor (.cursor/mcp.json) and Claude (.mcp.json)
+	for _, local := range []struct {
+		label string
+		rel   string
+	}{
+		{"Cursor (repo .cursor/mcp.json)", filepath.Join(".cursor", "mcp.json")},
+		{"Claude Code (repo .mcp.json)", ".mcp.json"},
+	} {
+		if servers, ok := parseJSONMCPServers(filepath.Join(wd, local.rel)); ok {
+			if _, entry, found := findGarudaMCPServer(servers); found && !entry.Disabled {
+				detected = append(detected, local.label)
+			}
+		}
+	}
+
+	if len(issues) > 0 {
+		detail := strings.Join(issues, "; ")
+		if len(detected) > 0 {
+			detail += "; also detected: " + strings.Join(detected, ", ")
+		}
+		return DoctorCheck{
+			Name:        "MCP Client Configurations (Antigravity, Claude Code, Codex, Cursor)",
+			Status:      "WARN",
+			Detail:      detail,
+			Remediation: "Configure Antigravity with GARUDA_MCP_TOOL_NAMING=portable (`agy mcp add ...`) and ensure client MCP configs point to a valid garuda-mcp binary.",
+		}, healthy
+	}
+	if len(detected) > 0 {
+		return DoctorCheck{
+			Name:   "MCP Client Configurations (Antigravity, Claude Code, Codex, Cursor)",
+			Status: "PASS",
+			Detail: "Detected MCP clients: " + strings.Join(detected, ", "),
+		}, true
+	}
+	return DoctorCheck{
+		Name:        "MCP Client Configurations (Antigravity, Claude Code, Codex, Cursor)",
+		Status:      "WARN",
+		Detail:      "No Garuda MCP client configurations detected in ~/.gemini/config/mcp_config.json, ~/.codex/config.toml, ~/.claude.json, .mcp.json, or .cursor/mcp.json",
+		Remediation: "Run `garuda talon init .` or `agy mcp add` to register Garuda MCP.",
+	}, true
+}
+
+func fileExistsDoctor(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
