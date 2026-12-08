@@ -36,6 +36,7 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 	if subj == "" || obj == "" {
 		return StatusUnverified, "", nil, false
 	}
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
 	subjRe := `(^|/)` + regexp.QuoteMeta(subj) + `(/|$)`
 	objRe := `(^|/)` + regexp.QuoteMeta(obj) + `(/|$)`
 
@@ -47,7 +48,7 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		  AND e.kind != 'external'
 		  AND NOT COALESCE(e.is_generated, false)
 		  AND (COALESCE(e.package, '') ~* $3 OR COALESCE(e.file_path, '') ~* $3)
-	`+prodScopeFilter, tenantID, workspaceID, subjRe).Scan(&subjCount)
+	`+relativeFilter(prodScopeFilter, "e", "$4"), tenantID, workspaceID, subjRe, root).Scan(&subjCount)
 	if subjCount == 0 {
 		return StatusUnverified, "", nil, false
 	}
@@ -72,10 +73,10 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		  AND ef.kind != 'external'
 		  AND NOT COALESCE(ef.is_generated, false)
 		  AND (COALESCE(ef.package, '') ~* $3 OR COALESCE(ef.file_path, '') ~* $3)
-		  AND (COALESCE(et.package, '') ~* $4 OR COALESCE(et.file_path, '') ~* $4 OR LOWER(et.name) = LOWER($5))` + testPathFilter
+		  AND (COALESCE(et.package, '') ~* $4 OR COALESCE(et.file_path, '') ~* $4 OR LOWER(et.name) = LOWER($5))` + relativeFilter(testPathFilter, "ef", "$6")
 
 	var edgeCount int
-	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+edgeFrom, tenantID, workspaceID, subjRe, objRe, obj).Scan(&edgeCount); err != nil {
+	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+edgeFrom, tenantID, workspaceID, subjRe, objRe, obj, root).Scan(&edgeCount); err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil, true
 	}
 
@@ -95,9 +96,10 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		  AND COALESCE(ef.package, '') ~* $3
 		  AND (COALESCE(et.package, '') ~* $4 OR COALESCE(et.file_path, '') ~* $4 OR LOWER(et.name) = LOWER($5))
 		  AND EXISTS (SELECT 1 FROM entities el
-		              WHERE el.workspace_id = $2 AND el.kind != 'external' AND el.package = ef.package)`
+		              WHERE el.workspace_id = $2 AND el.kind != 'external' AND el.package = ef.package)` +
+		relativeFilter(strings.ReplaceAll(testPathFilter, "ef.file_path", "cl.file_path"), "cl", "$6")
 	var pkgCount int
-	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+pkgFrom, tenantID, workspaceID, subjRe, objRe, obj).Scan(&pkgCount); err != nil {
+	if err := e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+pkgFrom, tenantID, workspaceID, subjRe, objRe, obj, root).Scan(&pkgCount); err != nil {
 		return StatusUnverified, "QUERY_FAILED: " + err.Error(), nil, true
 	}
 	edgeCount += pkgCount
@@ -109,7 +111,7 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 		// function that did not exist before the change.
 		for _, from := range []string{edgeFrom, pkgFrom} {
 			rows, qErr := e.pool.Query(ctx, `SELECT DISTINCT COALESCE(NULLIF(cl.file_path, ''), ef.file_path, ''), COALESCE(cl.line_start, 0) `+from,
-				tenantID, workspaceID, subjRe, objRe, obj)
+				tenantID, workspaceID, subjRe, objRe, obj, root)
 			if qErr != nil {
 				continue
 			}
@@ -130,8 +132,8 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 	if e.diff != nil && edgeCount > 0 && !e.claimTouched {
 		if len(e.diff.TouchedEntityIDs) > 0 {
 			var touchedCount int
-			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+edgeFrom+` AND ef.id = ANY($6::uuid[])`,
-				tenantID, workspaceID, subjRe, objRe, obj, e.diff.TouchedEntityIDs).Scan(&touchedCount)
+			_ = e.pool.QueryRow(ctx, `SELECT COUNT(DISTINCT ef.id)::int `+edgeFrom+` AND ef.id = ANY($7::uuid[])`,
+				tenantID, workspaceID, subjRe, objRe, obj, root, e.diff.TouchedEntityIDs).Scan(&touchedCount)
 			e.claimTouched = touchedCount > 0
 		}
 		// An import-only file adds no entity the diff can touch; the
@@ -159,7 +161,7 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 			`+edgeFrom+`
 			ORDER BY ef.file_path, ef.line_start, ef.id, cl.line_start
 			LIMIT 3
-		`, tenantID, workspaceID, subjRe, objRe, obj)
+		`, tenantID, workspaceID, subjRe, objRe, obj, root)
 		var first *uuid.UUID
 		var examples []string
 		if qErr == nil {
@@ -184,7 +186,7 @@ func (e *Evaluator) evaluateLayerRule(ctx context.Context, tenantID, workspaceID
 				`+pkgFrom+`
 				ORDER BY cl.file_path, cl.line_start, ef.id
 				LIMIT 3
-			`, tenantID, workspaceID, subjRe, objRe, obj); pErr == nil {
+			`, tenantID, workspaceID, subjRe, objRe, obj, root); pErr == nil {
 				for pRows.Next() && len(examples) < 3 {
 					var id uuid.UUID
 					var fn, file string
