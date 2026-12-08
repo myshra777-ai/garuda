@@ -118,7 +118,7 @@ func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, 
 				}
 				pid := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(stmt, "POLICY:")))
 				if pid == "" {
-					continue
+					return nil, nil, nil, fmt.Errorf("policy %s has an empty registry identifier", rowID)
 				}
 				if _, found := registryIDs[pid]; found {
 					return nil, nil, nil, fmt.Errorf("policy %s has conflicting tenant and workspace identities", pid)
