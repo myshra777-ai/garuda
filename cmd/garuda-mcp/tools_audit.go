@@ -958,7 +958,7 @@ func (s *MCPServer) handleSynthesizeRulebook(args map[string]interface{}) (inter
 	draftAbsPath, draftDisplayPath := s.resolveWorkspaceSafeOutputPath(ctx, workspaceID, wsName, args, filepath.Join(".garuda", "DRAFT_BASE_RULEBOOK.md"))
 	_ = os.MkdirAll(filepath.Dir(draftAbsPath), 0755)
 
-	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, resolveMCPPolicyDir(""))
+	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, resolveMCPPolicyDirForWorkspace(ctx, pool, workspaceID, wsName, ""))
 
 	var b strings.Builder
 	b.WriteString("# GARUDA AUTO-SYNTHESIZED BASE RULEBOOK (DRAFT FOR HUMAN APPROVAL)\n\n")
@@ -1125,7 +1125,7 @@ func (s *MCPServer) handleApproveBaseRulebook(args map[string]interface{}) (inte
 	fingerprint := ""
 	approvedAt := time.Now().UTC()
 	if humanVerified {
-		fingerprint, _, _, err = policy.EffectivePolicyFingerprint(ctx, s.safePool(), tenantID, workspaceID, resolveMCPPolicyDir(""))
+		fingerprint, _, _, err = policy.EffectivePolicyFingerprint(ctx, s.safePool(), tenantID, workspaceID, resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, wsName, ""))
 		if err != nil {
 			return nil, err
 		}
@@ -1354,12 +1354,15 @@ func (s *MCPServer) handleCriticalityTiers(args map[string]interface{}) (interfa
 // and includes a deterministic hash of `(subject, predicate, object)` in every `doc_id` (fixing B-11).
 func (s *MCPServer) handleDocsGraph(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 	docTypeFilter, _ := args["doc_type"].(string)
 	docTypeFilter = strings.ToUpper(strings.TrimSpace(docTypeFilter))
 
-	policyDir := resolveMCPPolicyDir("")
+	policyDir := resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, wsName, "")
 
 	components := make([]map[string]interface{}, 0)
 	byDocType := map[string]int{"ADR": 0, "SPEC": 0, "POLICY": 0}
@@ -2081,7 +2084,10 @@ func (s *MCPServer) handleCreateWorkspace(args map[string]interface{}) (interfac
 		return ReadOnlyRejection("garuda.create_workspace"), nil
 	}
 	ctx := context.Background()
-	tenantID, _ := s.resolveTenant(args)
+	tenantID, err := s.resolveTenant(args)
+	if err != nil {
+		return nil, err
+	}
 	if tenantID == uuid.Nil {
 		tenantID = defaultTenantID
 	}

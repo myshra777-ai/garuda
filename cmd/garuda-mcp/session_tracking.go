@@ -22,7 +22,10 @@ func (s *MCPServer) recordSessionStart(ctx context.Context, clientName, clientVe
 	if s.store == nil {
 		return
 	}
-	var tenantID uuid.UUID = tenant.CanonicalID
+	tenantID, err := s.resolveTenant(nil)
+	if err != nil {
+		tenantID = tenant.CanonicalID
+	}
 	var workspaceID *uuid.UUID
 
 	// Resolve workspace from env if set. A nil workspace is fine —
@@ -37,7 +40,7 @@ func (s *MCPServer) recordSessionStart(ctx context.Context, clientName, clientVe
 	defer cancel()
 
 	var id uuid.UUID
-	err := s.safePool().QueryRow(writeCtx, `
+	err = s.safePool().QueryRow(writeCtx, `
         INSERT INTO mcp_sessions (
             tenant_id, workspace_id, session_token, client_name, client_version, agent_id
         ) VALUES ($1, $2, $3, $4, $5, $6)
