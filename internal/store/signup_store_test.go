@@ -155,3 +155,40 @@ func TestSignupUser_RejectsDuplicateEmail(t *testing.T) {
 		t.Fatalf("workspace %s owner count = %d; want 1", firstWS.ID, ownerCount)
 	}
 }
+
+func TestProvisionLocalOwnerListsInitializedWorkspace(t *testing.T) {
+	db := getTestPostgresStore(t)
+	ctx := context.Background()
+	tenant, unrelated := uuid.New(), uuid.New()
+	email := "installer-" + tenant.String() + "@example.invalid"
+	hash := "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+	for _, id := range []uuid.UUID{tenant, unrelated} {
+		if _, err := db.Pool().Exec(ctx, "INSERT INTO tenants (id,name) VALUES ($1,$2)", id, id.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = db.Pool().Exec(ctx, "DELETE FROM workspaces WHERE tenant_id IN ($1,$2)", tenant, unrelated)
+		_, _ = db.Pool().Exec(ctx, "DELETE FROM tenants WHERE id IN ($1,$2)", tenant, unrelated)
+		_, _ = db.Pool().Exec(ctx, "DELETE FROM users WHERE email=$1", email)
+	})
+	ws, err := db.CreateWorkspace(ctx, tenant.String(), "installed", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ProvisionLocalOwner(ctx, tenant, email, hash, "Fixture"); err != nil {
+		t.Fatal(err)
+	}
+	user, err := db.GetUserByEmail(ctx, email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := uuid.MustParse(user.ID)
+	list, err := db.ListUserWorkspaces(ctx, uid)
+	if err != nil || len(list) != 1 || list[0].ID != ws.ID {
+		t.Fatalf("initialized workspace not visible: %v %v", list, err)
+	}
+	if err := db.ProvisionLocalOwner(ctx, unrelated, email, hash, "Fixture"); err == nil {
+		t.Fatal("unrelated tenant accepted an existing owner account")
+	}
+}
