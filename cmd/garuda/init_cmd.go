@@ -239,38 +239,22 @@ var initCmd = &cobra.Command{
 
 		// 5. Seed Owner Account dynamically
 		if email != "" && len(password) >= 8 {
-			if hash, hErr := auth.HashPassword(password); hErr == nil {
-				fullName := email
-				if out, gErr := exec.Command("git", "config", "user.name").Output(); gErr == nil {
-					if gn := strings.TrimSpace(string(out)); gn != "" {
-						fullName = gn
-					}
-				} else if at := strings.IndexByte(email, '@'); at > 0 {
-					fullName = email[:at]
-				}
-				user, _, sErr := pgStore.SignupUser(ctx, email, hash, fullName)
-				var userID string
-				if sErr == nil && user != nil {
-					userID = user.ID
-				} else if existing, gErr := pgStore.GetUserByEmail(ctx, email); gErr == nil && existing != nil {
-					userID = existing.ID
-				}
-				if userID != "" {
-					_, _ = pool.Exec(ctx, `
-						INSERT INTO tenant_members (user_id, tenant_id, role, created_at)
-						VALUES ($1, $2, 'owner', NOW())
-						ON CONFLICT (user_id, tenant_id) DO NOTHING
-					`, userID, tenant.CanonicalID)
-					_, _ = pool.Exec(ctx, `
-						INSERT INTO workspace_members (user_id, workspace_id, role, created_at)
-						SELECT $1, w.id, 'owner', NOW()
-						  FROM workspaces w
-						 WHERE w.tenant_id = $2
-						ON CONFLICT (user_id, workspace_id) DO NOTHING
-					`, userID, tenant.CanonicalID)
-					fmt.Printf("  ✓ Account provisioned & linked to all workspaces: %s\n", email)
-				}
+			hash, err := auth.HashPassword(password)
+			if err != nil {
+				return fmt.Errorf("hash installer owner password: %w", err)
 			}
+			fullName := email
+			if out, err := exec.Command("git", "config", "user.name").Output(); err == nil {
+				if name := strings.TrimSpace(string(out)); name != "" {
+					fullName = name
+				}
+			} else if at := strings.IndexByte(email, '@'); at > 0 {
+				fullName = email[:at]
+			}
+			if err := pgStore.ProvisionLocalOwner(ctx, tenantID, email, hash, fullName); err != nil {
+				return fmt.Errorf("provision installation owner: %w", err)
+			}
+			fmt.Printf("  ✓ Account provisioned & linked to installation workspaces: %s\n", email)
 		}
 
 		// 6. Ensure bin/garuda-mcp, bin/garuda-api, and bin/garuda-talon are built (with .exe on Windows)

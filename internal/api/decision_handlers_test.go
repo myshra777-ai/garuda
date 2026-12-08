@@ -286,3 +286,7 @@ func (f *fakeDecisionStore) SubmitDecision(ctx context.Context, req *types.Submi
 	f.decisions[id] = &types.Decision{ID: id, TenantID: req.TenantID, Title: req.Title, Status: types.StatusDraft}
 	return &types.SubmitDecisionResult{DecisionID: id, RevisionID: uuid.New(), RevisionNumber: 1, ContentHash: []byte{}, MerkleRoot: []byte{}}, nil
 }
+
+func (*fakeDecisionStore) ReplaceTenantPolicy(context.Context, uuid.UUID, uuid.UUID, *types.Policy) error {
+	return nil
+}

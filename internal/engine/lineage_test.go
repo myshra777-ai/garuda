@@ -241,3 +241,7 @@ func (s *stubDecisionStore) SubmitDecision(ctx context.Context, req *types.Submi
 		MerkleRoot:     []byte{},
 	}, nil
 }
+
+func (*stubDecisionStore) ReplaceTenantPolicy(context.Context, uuid.UUID, uuid.UUID, *types.Policy) error {
+	return nil
+}

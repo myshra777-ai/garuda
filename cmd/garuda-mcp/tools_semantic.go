@@ -362,7 +362,7 @@ func (s *MCPServer) handleBriefing(args map[string]interface{}) (interface{}, er
 	briefing.Attention.DriftFindings = counts.UndocumentedDriftFindings
 
 	// B-16: Populate briefing policy titles from the Single Policy Registry so policy.list and briefing agree 100%
-	activeParsed, activeIDs, _, _ := policy.LoadActivePolicies(ctx, s.safePool(), tenantID, resolveMCPPolicyDir(""))
+	activeParsed, activeIDs, _, _ := policy.LoadActivePolicies(ctx, s.safePool(), tenantID, workspaceID, resolveMCPPolicyDir(""))
 	canonTitles := make([]string, 0, len(activeParsed))
 	for _, pp := range activeParsed {
 		if pp.Policy != nil {

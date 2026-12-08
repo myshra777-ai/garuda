@@ -150,13 +150,7 @@ func (s *Server) HandleSupersedePolicy(w http.ResponseWriter, r *http.Request) {
 		ValidTo:     req.ValidTo,
 		Metadata:    map[string]interface{}{"supersedes": policyID.String()},
 	}
-	if err := s.store.SavePolicy(r.Context(), newPolicy); err != nil {
-		s.RespondWithError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	// Mark old as superseded
-	if err := s.store.SupersedePolicy(r.Context(), tenantID, policyID, newPolicy.ID); err != nil {
+	if err := s.store.ReplaceTenantPolicy(r.Context(), tenantID, policyID, newPolicy); err != nil {
 		s.RespondWithError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -814,8 +815,28 @@ var rulebookApproveCmd = &cobra.Command{
 			_ = rulebookGenerateCmd.RunE(cmd, args)
 			data, _ = os.ReadFile(draftPath)
 		}
+		st, err := store.NewPostgresStore(getDBURL())
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		tenantID := getTenantID()
+		wsID, err := store.ResolveWorkspaceID(ctx, st.Pool(), tenantID, wsName)
+		if err != nil {
+			return err
+		}
+		dir := os.Getenv("GARUDA_POLICY_DIR")
+		if dir == "" {
+			dir = "policies"
+		}
+		fingerprint, _, _, err := policy.EffectivePolicyFingerprint(ctx, st.Pool(), tenantID, wsID, dir)
+		if err != nil {
+			return err
+		}
+		approvedAt := time.Now().UTC()
 		approvedContent := strings.ReplaceAll(string(data), "DRAFT_AWAITING_HUMAN_APPROVAL", "APPROVED_BASE_RULEBOOK")
-		approvedContent += fmt.Sprintf("\n- **Approved By**: `%s` at `%s`\n", rulebookApproveBy, time.Now().UTC().Format(time.RFC3339))
+		approvedContent += fmt.Sprintf("\n- **Approved By**: `%s` at `%s`\n", rulebookApproveBy, approvedAt.Format(time.RFC3339))
+		approvedContent += fmt.Sprintf("- **Policy Set Fingerprint**: %s\n", fingerprint)
 		sum := sha256.Sum256([]byte(approvedContent))
 		hashHex := hex.EncodeToString(sum[:])
 		approvedContent += fmt.Sprintf("- **RFC 6962 Merkle Leaf Hash**: `%s`\n", hashHex)
@@ -824,17 +845,11 @@ var rulebookApproveCmd = &cobra.Command{
 		}
 		_ = os.WriteFile(trackedApprovedPath, []byte(approvedContent), 0644)
 
-		if st, err := store.NewPostgresStore(getDBURL()); err == nil {
-			defer st.Close()
-			tenantID := getTenantID()
-			if wsID, rErr := store.ResolveWorkspaceID(ctx, st.Pool(), tenantID, wsName); rErr == nil {
-				_, _ = st.Pool().Exec(ctx, `
-					INSERT INTO synthesized_rulebooks (
-						tenant_id, workspace_id, version_tag, status, title, markdown_content, approved_by, approved_at, merkle_hash
-					) VALUES ($1, $2, 'v1.9.9-approved', 'APPROVED_BASE_RULEBOOK',
-						'Garuda Approved Base Architecture & Data Logic Audit Rulebook', $3, $4, NOW(), $5)
-				`, tenantID, wsID, approvedContent, rulebookApproveBy, hashHex)
-			}
+		if err := policy.SaveRulebookApproval(ctx, st.Pool(), tenantID, wsID, policy.RulebookApproval{
+			Title: "Garuda Approved Base Architecture & Data Logic Audit Rulebook", Content: approvedContent,
+			Approver: rulebookApproveBy, Digest: hashHex, Fingerprint: fingerprint, ApprovedAt: approvedAt,
+		}); err != nil {
+			return err
 		}
 		fmt.Printf("✓ Approved and sealed Base Rulebook for workspace '%s' at %s and %s (SHA-256: %s)\n",
 			wsName, approvedPath, trackedApprovedPath, hashHex[:12])

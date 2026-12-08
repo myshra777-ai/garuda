@@ -1629,7 +1629,8 @@ func (s *Server) HandleDashboardPolicies(w http.ResponseWriter, r *http.Request)
 	if hasCode, _ := workspaceHasIndexedCode(ctx, pgStore, tenantID, workspaceID); hasCode {
 		_ = pgStore.Pool().QueryRow(ctx, `
 			SELECT COUNT(*)::int FROM policies WHERE tenant_id = $1 AND status = 'active'
-		`, tenantID).Scan(&resp.ActivePolicies)
+			  AND (NOT workspace_local OR workspace_id = $2)
+		`, tenantID, workspaceID).Scan(&resp.ActivePolicies)
 	}
 
 	_ = pgStore.Pool().QueryRow(ctx, `

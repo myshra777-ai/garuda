@@ -286,12 +286,27 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 	s.markOriented()
 
 	if s.store == nil || s.safePool() == nil {
+		coverage := &talon.EvidenceCoverage{
+			Verdict: talon.CoverageInconclusive,
+			Gaps:    []string{"workspace database unavailable"},
+		}
+		mode := talon.CoverageGateMode("")
+		outcome, gate := talon.ApplyCoverageGate("INCONCLUSIVE", coverage, mode)
+		if outcome == "INCONCLUSIVE" {
+			outcome = "REVIEW"
+			gate.EffectiveOutcome = outcome
+			gate.Raised = true
+			gate.Reason = "workspace database unavailable"
+		}
 		return &talon.GuardVerdict{
 			TenantID:           tenantID.String(),
 			Workspace:          wsName,
 			WorkspaceID:        workspaceID.String(),
-			Outcome:            "ALLOW",
-			AgentShouldProceed: true,
+			Outcome:            outcome,
+			PolicyOutcome:      "INCONCLUSIVE",
+			EvidenceCoverage:   coverage,
+			CoverageGate:       gate,
+			AgentShouldProceed: false,
 			SaveToLedger:       saveLedger,
 			TouchedFiles:       []string{},
 			TouchedSymbols:     []string{},

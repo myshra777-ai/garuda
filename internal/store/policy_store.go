@@ -6,21 +6,31 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/myshra777-ai/garuda/internal/types"
 )
 
 // SavePolicy inserts a new policy.
+type tenantPolicyWriter interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
 func (s *PostgresStore) SavePolicy(ctx context.Context, p *types.Policy) error {
+	return saveTenantPolicy(ctx, s.pool, p)
+}
+
+func saveTenantPolicy(ctx context.Context, db tenantPolicyWriter, p *types.Policy) error {
 	query := `
 		INSERT INTO policies (
-			id, tenant_id, statement, scope_domain, scope_system,
+			id, tenant_id, workspace_id, statement, scope_domain, scope_system,
 			actor, status, valid_from, valid_to, metadata, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+		) VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
 	`
-	_, err := s.pool.Exec(ctx, query,
+	_, err := db.Exec(ctx, query,
 		p.ID, p.TenantID, p.Statement, p.ScopeDomain, p.ScopeSystem,
 		p.Actor, p.Status, p.ValidFrom, p.ValidTo, p.Metadata,
 	)
@@ -35,7 +45,7 @@ func (s *PostgresStore) GetActivePolicies(ctx context.Context, tenantID uuid.UUI
 		       actor, status, valid_from, valid_to, metadata,
 		       created_at, updated_at, superseded_by, merkle_hash
 		FROM policies
-		WHERE tenant_id = $1
+		WHERE tenant_id = $1 AND workspace_id IS NULL AND NOT workspace_local
 		  AND scope_domain = $2
 		  AND scope_system = $3
 		  AND status = 'active'
@@ -85,7 +95,7 @@ func (s *PostgresStore) GetActivePoliciesByScope(ctx context.Context, tenantID u
 		       actor, status, valid_from, valid_to, metadata,
 		       created_at, updated_at, superseded_by, merkle_hash
 		FROM policies
-		WHERE tenant_id = $1
+		WHERE tenant_id = $1 AND workspace_id IS NULL AND NOT workspace_local
 		  AND status = 'active'
 		  AND valid_from <= NOW()
 		  AND (valid_to IS NULL OR valid_to >= NOW())
@@ -101,22 +111,47 @@ func (s *PostgresStore) GetActivePoliciesByScope(ctx context.Context, tenantID u
 	return nil, nil
 }
 
-// SupersedePolicy marks a policy as superseded and creates a new one.
-// SupersedePolicy marks a policy as superseded and records the policy
-// that replaced it.
-//
-// The UPDATE is scoped by tenant_id. Both oldID and newID must belong
-// to the same tenant. The previous version filtered by id only, so a
-// caller could pass two UUIDs from different tenants and the update
-// would cross the tenant boundary silently.
+// SupersedePolicy records a replacement in the tenant-wide policy registry.
 func (s *PostgresStore) SupersedePolicy(ctx context.Context, tenantID, oldID, newID uuid.UUID) error {
-	query := `
-		UPDATE policies
-		SET status = 'superseded', superseded_by = $1, updated_at = NOW()
-		WHERE id = $2 AND tenant_id = $3
-	`
-	_, err := s.pool.Exec(ctx, query, newID, oldID, tenantID)
-	return err
+	return supersedeTenantPolicy(ctx, s.pool, tenantID, oldID, newID)
+}
+
+func supersedeTenantPolicy(ctx context.Context, db tenantPolicyWriter, tenantID, oldID, newID uuid.UUID) error {
+	tag, err := db.Exec(ctx, `
+		UPDATE policies old
+		SET status = 'superseded', superseded_by = replacement.id, updated_at = NOW()
+		FROM policies replacement
+		WHERE old.id = $2 AND replacement.id = $1 AND old.id <> replacement.id
+		  AND old.tenant_id = $3 AND replacement.tenant_id = $3
+		  AND NOT old.workspace_local AND NOT replacement.workspace_local
+		  AND old.status = 'active' AND replacement.status = 'active'
+	`, newID, oldID, tenantID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("active policies not found in tenant registry")
+	}
+	return nil
+}
+
+// ReplaceTenantPolicy inserts its successor and retires the old record atomically.
+func (s *PostgresStore) ReplaceTenantPolicy(ctx context.Context, tenantID, oldID uuid.UUID, p *types.Policy) error {
+	if p.TenantID != tenantID {
+		return fmt.Errorf("replacement tenant does not match")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if err := saveTenantPolicy(ctx, tx, p); err != nil {
+		return err
+	}
+	if err := supersedeTenantPolicy(ctx, tx, tenantID, oldID, p.ID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // LogPolicyViolation records a policy violation.

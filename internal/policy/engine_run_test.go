@@ -9,13 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/myshra777-ai/garuda/internal/policy"
+	"github.com/myshra777-ai/garuda/internal/store"
 )
 
 func openTestPool(t *testing.T) *pgxpool.Pool {
@@ -265,5 +268,162 @@ then:
 	_, err := policy.ParseDirectory(dir)
 	if err == nil {
 		t.Fatalf("expected ParseDirectory to fail closed on malformed policy file, got nil error")
+	}
+}
+
+func TestWorkspacePolicyRegistryPreservesDefinition(t *testing.T) {
+	pool := openTestPool(t)
+	tenant, workspace := seedTenantWorkspace(t, pool)
+	otherTenant, otherWorkspace := seedTenantWorkspace(t, pool)
+	ctx := context.Background()
+	for _, decision := range []string{"BLOCK", "ALLOW", "WARN", "REVIEW"} {
+		t.Run(decision, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "rule.yaml")
+			id := "roundtrip-" + strings.ToLower(decision)
+			body := fmt.Sprintf("id: %s\ntitle: Scoped definition\nlanguage: any\nwhen:\n  - type: language_matches\n    params:\n      language: any\nthen:\n  decision: %s\n  reason: Fixture\n", id, decision)
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := policy.NewEngine(pool).Run(ctx, tenant, workspace, dir, "test", "registry", "tester", policy.RunOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			fresh := openTestPool(t)
+			active, _, _, err := policy.LoadActivePolicies(ctx, fresh, tenant, workspace, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected, _, err := policy.ParseFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, parsed := range active {
+				if parsed.Policy.ID == expected.ID {
+					if !reflect.DeepEqual(parsed.Policy, expected) {
+						t.Fatalf("restored definition %#v differs from source %#v", parsed.Policy, expected)
+					}
+					return
+				}
+			}
+			t.Fatalf("policy %s is missing", expected.ID)
+		})
+	}
+	secondWorkspace := uuid.New()
+	if _, err := pool.Exec(ctx, "INSERT INTO workspaces (id, tenant_id, name) VALUES ($1, $2, 'adjacent')", secondWorkspace, tenant); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, "DELETE FROM workspaces WHERE id = $1", secondWorkspace)
+	})
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		dbURL = os.Getenv("DATABASE_URL")
+	}
+	registry, err := store.NewPostgresStore(dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	for _, tc := range []struct {
+		tenant, workspace uuid.UUID
+		count             int
+	}{{tenant, workspace, 4}, {tenant, secondWorkspace, 0}, {otherTenant, otherWorkspace, 0}} {
+		count, titles, err := registry.CountActivePolicies(ctx, tc.tenant, tc.workspace)
+		if err != nil || count != tc.count || len(titles) != tc.count {
+			t.Fatalf("briefing counted %d policies and %d titles, want %d: %v", count, len(titles), tc.count, err)
+		}
+	}
+	for _, scope := range [][2]uuid.UUID{{tenant, secondWorkspace}, {otherTenant, otherWorkspace}} {
+		active, _, _, err := policy.LoadActivePolicies(ctx, pool, scope[0], scope[1], "")
+		if err != nil || len(active) != 0 {
+			t.Fatalf("unrelated scope loaded %d definitions: %v", len(active), err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "UPDATE policies SET metadata = '{}' WHERE tenant_id = $1 AND workspace_id = $2", tenant, workspace); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := policy.LoadActivePolicies(ctx, pool, tenant, workspace, ""); err == nil {
+		t.Fatal("malformed persisted definition was accepted")
+	}
+}
+
+func TestPolicyRegistryRetirementKeepsTombstone(t *testing.T) {
+	pool := openTestPool(t)
+	tenant, workspace := seedTenantWorkspace(t, pool)
+	otherTenant, otherWorkspace := seedTenantWorkspace(t, pool)
+	ctx := context.Background()
+	dir, empty := t.TempDir(), t.TempDir()
+	source := filepath.Join(dir, "managed.yaml")
+	definition := "id: managed\ntitle: Managed\nwhen:\n  - type: language_matches\n    params:\n      language: any\nthen:\n  decision: BLOCK\n  reason: blocked by test\n"
+	if err := os.WriteFile(source, []byte(definition), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(pool *pgxpool.Pool, tID, wID uuid.UUID, dir string, opts policy.RunOptions) (*policy.RunResult, error) {
+		return policy.NewEngine(pool).Run(ctx, tID, wID, dir, "test", "lifecycle", "tester", opts)
+	}
+	for _, owner := range [][2]uuid.UUID{{tenant, workspace}, {otherTenant, otherWorkspace}} {
+		first, err := run(pool, owner[0], owner[1], dir, policy.RunOptions{})
+		if err != nil || first.FinalDecision != policy.DecisionBlock {
+			t.Fatalf("initial save: %v %v", first, err)
+		}
+	}
+	fresh := openTestPool(t)
+	fingerprint, _, _, err := policy.EffectivePolicyFingerprint(ctx, fresh, tenant, workspace, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.SaveRulebookApproval(ctx, fresh, tenant, workspace, policy.RulebookApproval{
+		Title: "Fixture", Content: "approved fixture", Approver: "owner@example.invalid",
+		Digest: "fixture-integrity", Fingerprint: fingerprint, ApprovedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if a, stale, err := policy.CurrentRulebookApproval(ctx, fresh, tenant, workspace, dir); err != nil || stale || a == nil {
+		t.Fatalf("fresh approval: %v %v %v", a, stale, err)
+	}
+	if _, err := run(fresh, tenant, workspace, dir, policy.RunOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if a, stale, err := policy.CurrentRulebookApproval(ctx, fresh, tenant, workspace, dir); err != nil || stale || a == nil {
+		t.Fatalf("unchanged save invalidated approval: %v %v %v", a, stale, err)
+	}
+	for _, decision := range []string{"WARN", "BLOCK"} {
+		if err := os.WriteFile(source, []byte(strings.Replace(definition, "decision: BLOCK", "decision: "+decision, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := run(fresh, tenant, workspace, dir, policy.RunOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if a, stale, err := policy.CurrentRulebookApproval(ctx, fresh, tenant, workspace, dir); err != nil || !stale || a != nil {
+			t.Fatalf("changed policy approval %s: %v %v %v", decision, a, stale, err)
+		}
+	}
+	missing := filepath.Join(dir, "missing")
+	if _, err := run(fresh, tenant, workspace, missing, policy.RunOptions{Reconcile: true}); err == nil {
+		t.Fatal("reconcile accepted nonexistent directory")
+	}
+	retired, err := run(fresh, tenant, workspace, empty, policy.RunOptions{Reconcile: true})
+	if err != nil || retired.ReconcileCount != 1 || retired.FinalDecision != policy.DecisionAllow {
+		t.Fatalf("retirement: %v %v", retired, err)
+	}
+	if a, stale, err := policy.CurrentRulebookApproval(ctx, fresh, tenant, workspace, dir); err != nil || !stale || a != nil {
+		t.Fatalf("retirement approval: %v %v %v", a, stale, err)
+	}
+	for _, opts := range []policy.RunOptions{{DryRun: true}, {}} {
+		reopened, err := run(fresh, tenant, workspace, dir, opts)
+		if err != nil || len(reopened.Evaluations) != 0 {
+			t.Fatalf("source resurrected retirement: %v %v", reopened, err)
+		}
+	}
+	other, err := run(fresh, otherTenant, otherWorkspace, "", policy.RunOptions{DryRun: true})
+	if err != nil || other.FinalDecision != policy.DecisionBlock {
+		t.Fatalf("other tenant policy changed: %v %v", other, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE policies SET status = 'superseded' WHERE tenant_id=$1 AND workspace_id=$2", tenant, workspace); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := run(fresh, tenant, workspace, dir, policy.RunOptions{DryRun: true})
+	if err != nil || len(reopened.Evaluations) != 0 {
+		t.Fatalf("source resurrected supersession: %v %v", reopened, err)
 	}
 }

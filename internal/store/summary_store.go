@@ -345,13 +345,14 @@ type BriefingDiffDTO struct {
 	HasPriorBriefing   bool `json:"has_prior_briefing"`
 }
 
-// CountActivePolicies returns the number of active policies for a tenant and canonical IDs/titles (B-16).
-func (s *PostgresStore) CountActivePolicies(ctx context.Context, tenantID uuid.UUID) (int, []string, error) {
+// CountActivePolicies returns active policies applicable to the workspace.
+func (s *PostgresStore) CountActivePolicies(ctx context.Context, tenantID, workspaceID uuid.UUID) (int, []string, error) {
 	var count int
 	err := s.pool.QueryRow(ctx, `
 		SELECT COUNT(*)::int FROM policies
 		 WHERE tenant_id = $1 AND status = 'active'
-	`, tenantID).Scan(&count)
+		   AND (NOT workspace_local OR workspace_id = $2)
+	`, tenantID, workspaceID).Scan(&count)
 	if err != nil {
 		return 0, nil, fmt.Errorf("count active policies: %w", err)
 	}
@@ -360,9 +361,10 @@ func (s *PostgresStore) CountActivePolicies(ctx context.Context, tenantID uuid.U
 		SELECT LOWER(TRIM(REGEXP_REPLACE(COALESCE(statement, ''), '^POLICY:', ''))) AS pid
 		  FROM policies
 		 WHERE tenant_id = $1 AND status = 'active'
+		   AND (NOT workspace_local OR workspace_id = $2)
 		 ORDER BY pid ASC
 		 LIMIT 10
-	`, tenantID)
+	`, tenantID, workspaceID)
 	if err != nil {
 		return count, nil, fmt.Errorf("policy titles: %w", err)
 	}
@@ -468,7 +470,7 @@ func (s *PostgresStore) GetBriefing(ctx context.Context, tenantID, workspaceID u
 		blockHeight = merkleRoot.BlockHeight
 	}
 
-	policyCount, policyTitles, err := s.CountActivePolicies(ctx, tenantID)
+	policyCount, policyTitles, err := s.CountActivePolicies(ctx, tenantID, workspaceID)
 	if err != nil {
 		return nil, err
 	}
