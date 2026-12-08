@@ -83,3 +83,7 @@ Garuda Harness (`garuda-harness`, private commercial repository) governs AI codi
 ## 6. Activating a Paid License
 
 Paid dashboard panels (`Teams`, `Harness`, `Cloud Intelligence`, and Granular Exports) unlock immediately with an offline-verifiable Ed25519 access key (`glk1.`). See [`docs/ACCESS_KEYS.md`](ACCESS_KEYS.md) or request an evaluation key at [getgaruda.in](https://getgaruda.in/#talk).
+
+## 7. Planned institutional memory
+
+Garuda Knowledge Base is planned for Teams and Harness, not an included or generally available feature today. Intended scope: authorized engineering-event connectors, source permission preservation, requirement/decision graph, revision-aware code links and governed feasibility briefs. Email/CRM follow only after ACL and privacy acceptance. Packaging and pricing are not yet committed. See [Knowledge Base design](KNOWLEDGE_BASE.md) and [roadmap](../ROADMAP.md).
