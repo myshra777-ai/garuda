@@ -34,7 +34,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for attempt in {1..100}; do
-            build=$(gh run view 48067155364 -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq '.headSha as $head | .jobs[] | select(.name=="Build all platform archives") | [$head,.conclusion] | join(" ")')
+            if ! build=$(gh run view 48067155364 -R "$GITHUB_REPOSITORY" --json headSha,jobs --jq '.headSha as $head | .jobs[] | select(.name=="Build all platform archives") | [$head,.conclusion] | join(" ")'); then
+              sleep 12
+              continue
+            fi
             case "$build" in
               "$EXPECTED success") exit 0 ;;
               *failure|*cancelled|*skipped) exit 1 ;;
