@@ -1,5 +1,7 @@
 # Garuda Paid Tiers & Full Capabilities Guide
 
+> **Availability note (8 December 2026):** Engine is open source; Teams and its AWS Cloud Intelligence module are early access, Harness is under development, and Enterprise capabilities are planned unless explicitly confirmed for a released build. Inclusion in a commercial tier describes intended packaging, not independent acceptance or general availability. See [December benchmark evidence](benchmarks/DECEMBER_2026.md) for current reported testing boundaries. Configured external AI providers have their own source-data handling policies.
+
 This document defines exactly what is included in the **Free Open-Source Engine (`garuda`)** versus the **Paid Commercial Tiers (`Garuda Teams`, `Garuda Cloud Intelligence`, `Garuda Harness`, and `Garuda Enterprise`)**, including dashboard panels, granular filtered report exports, and data-privacy boundaries.
 
 ---
@@ -74,7 +76,7 @@ Garuda Harness (`garuda-harness`, private commercial repository) governs AI codi
 | :--- | :--- | :--- |
 | **Garuda Engine (Free)** | 100% local machine or customer CI | Nothing. Zero cloud upload, telemetry off by default. |
 | **Garuda Teams & Cloud (Paid)** | Analysis in customer CI / local; metadata control plane hosted or self-hosted | Allowlisted symbol metadata, verdicts, receipt hashes, and sanitized cloud topology — never source files, diffs, or secrets. |
-| **Garuda Harness (Paid)** | Customer CI runners or local isolated git worktrees | Allowlisted run manifests, action logs, and receipts — zero chat transcripts or source code. |
+| **Garuda Harness (Paid)** | Customer CI runners or local isolated git worktrees | Allowlisted run manifests, action logs, and receipts — Garuda control-plane metadata only by design; external agent providers have separate data boundaries. |
 
 ---
 
