@@ -71,6 +71,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	sort.Strings(sortedPkgPaths)
 
 	var packagesToParse []string
+	cachedActiveFiles := 0
 
 	for _, pkgPath := range sortedPkgPaths {
 		dirPath := ws.PackageRoots[pkgPath]
@@ -91,7 +92,8 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 		var cacheHit bool
 		if opts.Cache != nil {
 			cached, hit, err := opts.Cache.GetPackage(ctx, opts.TenantID, pkgPath, treeHash)
-			if err == nil && hit && cached != nil {
+			if err == nil && hit && cached != nil && cached.ActiveFiles > 0 {
+				cachedActiveFiles += cached.ActiveFiles
 				result.Entities = append(result.Entities, cached.Entities...)
 				result.Relationships = append(result.Relationships, cached.Relationships...)
 				cacheHit = true
@@ -179,7 +181,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 	// Graph fingerprint is derived deterministically from build context and package tree hashes (identical across cold & warm cached runs)
 	result.Fingerprint = fmt.Sprintf("%x", repoHasher.Sum(nil))
-	buildCtx.ActiveFilesCount = result.Stats.Files
+	buildCtx.ActiveFilesCount = result.Stats.Files + cachedActiveFiles
 	buildCtx.SkippedByBuildTagsCount = skippedCount
 	buildCtx.SkippedFilesSample = skippedSample
 	buildCtx.GraphFingerprint = result.Fingerprint
@@ -243,6 +245,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 		if opts.Cache != nil {
 			_ = opts.Cache.PutPackage(ctx, opts.TenantID, cp.pkgPath, packageHashes[cp.pkgPath], CachedPackageData{
+				ActiveFiles:   len(cp.files),
 				Entities:      cp.entities,
 				Relationships: pkgRels,
 			})

@@ -47,6 +47,10 @@ func TestIncrementalWorkspaceAnalysis_CacheSkipping(t *testing.T) {
 		t.Fatalf("expected 0 files parsed in warm run due to cache hit, got %d", res2.Stats.Files)
 	}
 
+	if res2.BuildContext.ActiveFilesCount != res1.BuildContext.ActiveFilesCount {
+		t.Fatalf("active files changed on cache hit: cold=%d, warm=%d", res1.BuildContext.ActiveFilesCount, res2.BuildContext.ActiveFilesCount)
+	}
+
 	// 3. Assert results are equivalent
 	if len(res1.Entities) != len(res2.Entities) {
 		t.Errorf("entity count mismatch: cold=%d, warm=%d", len(res1.Entities), len(res2.Entities))

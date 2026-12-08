@@ -193,7 +193,7 @@ func handleAnalyze(path string) {
 			fmt.Fprintf(os.Stderr, "❌ Analysis failed: %v\n", err)
 			os.Exit(1)
 		}
-		if goResult.Stats.Files == 0 && len(goResult.Entities) == 0 {
+		if goResult.BuildContext.ActiveFilesCount == 0 && len(goResult.Entities) == 0 {
 			fmt.Fprintf(os.Stderr, "❌ No Go files found in '%s'. Aborting.\n", path)
 			os.Exit(1)
 		}

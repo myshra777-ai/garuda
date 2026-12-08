@@ -32,7 +32,7 @@ func (s *PostgresStore) SaveAnalysisDecision(
 		return "", uuid.Nil, 0, fmt.Errorf("invalid tenant UUID string: %w", err)
 	}
 
-	if result == nil || result.Stats.Files == 0 {
+	if result == nil || (result.Stats.Files == 0 && (result.BuildContext == nil || result.BuildContext.ActiveFilesCount == 0)) {
 		return "", uuid.Nil, 0, fmt.Errorf("cannot store empty analysis result into cryptographic ledger")
 	}
 

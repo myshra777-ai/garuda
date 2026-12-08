@@ -12,6 +12,7 @@ import (
 
 // CachedPackageData encapsulates cached entities and relationships for a package.
 type CachedPackageData struct {
+	ActiveFiles   int            `json:"active_files"`
 	Entities      []Entity       `json:"entities"`
 	Relationships []Relationship `json:"relationships"`
 }
