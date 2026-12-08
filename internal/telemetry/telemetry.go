@@ -237,7 +237,7 @@ func (c *Collector) Flush() error {
 		InstanceHash:          c.instanceHash,
 		SessionID:             c.sessionID,
 		Mode:                  c.cfg.Mode,
-		GarudaVersion:         "1.9.16",
+		GarudaVersion:         "2.0.0",
 		TotalDecisions:        totalDecisions,
 		TotalContradictions:   totalContradictions,
 		TokensSaved:           c.cost.TokensSaved,

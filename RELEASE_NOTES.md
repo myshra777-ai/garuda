@@ -1,3 +1,7 @@
+# Garuda Engine v2.0.0
+
+Stable distribution acceptance follows the verified Engine v2.0.0-rc.1. Back up PostgreSQL before upgrade, retain the prior binaries, and rebind legacy policy definitions from trusted sources when instructed.
+
 # Garuda v1.9.16
 
 **Release date:** 2026-12-04 · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Install guide](INSTALL.md) · [Limitations](docs/LIMITATIONS.md)
