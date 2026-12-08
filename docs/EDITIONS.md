@@ -2,11 +2,11 @@
 
 Garuda Engine is free forever under Apache-2.0. Commercial products extend the Engine; they do not replace its open-source capabilities.
 
-[Stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) · [2.0 RC1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) · [Research record](benchmarks/RESEARCH_RECORD.md)
+[Stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) · [Release history](https://github.com/myshra777-ai/garuda/releases) · [Research record](benchmarks/RESEARCH_RECORD.md)
 
 | Edition | Availability | Purpose |
 |---|---|---|
-| Engine | Released; 2.0 RC1 also public | Local software intelligence and change control |
+| Engine | Released; historical RC1 evidence available | Local software intelligence and change control |
 | Teams | Paid design-partner track; acceptance pending | Shared organizational governance |
 | Cloud Intelligence | Intended paid Teams module; AWS static MVP | Code-to-cloud impact and drift |
 | Harness | Paid development candidate | Bounded AI-agent execution |
