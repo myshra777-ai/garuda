@@ -1,0 +1,590 @@
+[
+  {
+    "rule": "session.commit",
+    "file": "server/polar/backoffice/organizations_v2/orders_import.py",
+    "symbol": "orders_import",
+    "function_line": 108,
+    "lines": [
+      369
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/checkout/endpoints.py",
+    "symbol": "client_stream",
+    "function_line": 540,
+    "lines": [
+      549
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/cli/endpoints.py",
+    "symbol": "listen",
+    "function_line": 80,
+    "lines": [
+      98
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/customer_portal/endpoints/customer.py",
+    "symbol": "stream",
+    "function_line": 58,
+    "lines": [
+      64
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/customer_seat/endpoints.py",
+    "symbol": "claim_stream",
+    "function_line": 304,
+    "lines": [
+      317
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/eventstream/endpoints.py",
+    "symbol": "user_stream",
+    "function_line": 86,
+    "lines": [
+      92
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/eventstream/endpoints.py",
+    "symbol": "org_stream",
+    "function_line": 98,
+    "lines": [
+      104
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/kit/services.py",
+    "symbol": "_db_upsert_many",
+    "function_line": 80,
+    "lines": [
+      107
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/middlewares.py",
+    "symbol": "send_wrapper",
+    "function_line": 153,
+    "lines": [
+      159
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/oauth2/dependencies.py",
+    "symbol": "get_authorization_server",
+    "function_line": 46,
+    "lines": [
+      58
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/webhook/service.py",
+    "symbol": "archive_events",
+    "function_line": 994,
+    "lines": [
+      1024
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/webhook/service.py",
+    "symbol": "delete_expired_deliveries",
+    "function_line": 1031,
+    "lines": [
+      1049
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/webhook/tasks.py",
+    "symbol": "_webhook_event_send",
+    "function_line": 102,
+    "lines": [
+      278
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/polar/worker/_sqlalchemy.py",
+    "symbol": "transaction",
+    "function_line": 122,
+    "lines": [
+      127
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/anonymize_expired_checkouts.py",
+    "symbol": "anonymize_expired_checkouts",
+    "function_line": 21,
+    "lines": [
+      59
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/assign_organization_owner.py",
+    "symbol": "run",
+    "function_line": 75,
+    "lines": [
+      201
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/audit_webhook_signing_secrets.py",
+    "symbol": "main",
+    "function_line": 152,
+    "lines": [
+      187
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_billing_address_state.py",
+    "symbol": "apply_corrections",
+    "function_line": 312,
+    "lines": [
+      342
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_customer_first_user_event_at.py",
+    "symbol": "backfill",
+    "function_line": 211,
+    "lines": [
+      250
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_discord_guild_connections.py",
+    "symbol": "backfill_discord_guild_connections",
+    "function_line": 42,
+    "lines": [
+      77
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_generated_sepa.py",
+    "symbol": "backfill",
+    "function_line": 116,
+    "lines": [
+      143
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_generated_sepa.py",
+    "symbol": "recover_order_command",
+    "function_line": 253,
+    "lines": [
+      270
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_meter_events.py",
+    "symbol": "run_backfill",
+    "function_line": 76,
+    "lines": [
+      198
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_missing_balance_order_event.py",
+    "symbol": "backfill",
+    "function_line": 26,
+    "lines": [
+      166
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_trial_redemption_customer_email.py",
+    "symbol": "_apply",
+    "function_line": 67,
+    "lines": [
+      69
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_usage_reducer_buckets.py",
+    "symbol": "backfill_organization",
+    "function_line": 108,
+    "lines": [
+      148,
+      165
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/backfill_webhook_delivery_organization_id.py",
+    "symbol": "backfill_batch",
+    "function_line": 42,
+    "lines": [
+      71
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/batch_orders_refund.py",
+    "symbol": "batch_orders_refund",
+    "function_line": 54,
+    "lines": [
+      109,
+      116
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/batch_subscriptions_cancel.py",
+    "symbol": "batch_subscriptions_cancel",
+    "function_line": 53,
+    "lines": [
+      116
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/cleanup_orphan_order_events.py",
+    "symbol": "run",
+    "function_line": 79,
+    "lines": [
+      161
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/cleanup_stale_oauth2_clients.py",
+    "symbol": "cleanup_stale_oauth2_clients",
+    "function_line": 18,
+    "lines": [
+      44
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/compensate_meter_credit_clawbacks.py",
+    "symbol": "run",
+    "function_line": 130,
+    "lines": [
+      153
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/create_subscription.py",
+    "symbol": "create_subscription",
+    "function_line": 70,
+    "lines": [
+      271
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/deduplicate_benefit_grants.py",
+    "symbol": "run",
+    "function_line": 52,
+    "lines": [
+      122
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/dev_login_code.py",
+    "symbol": "run",
+    "function_line": 67,
+    "lines": [
+      71
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/e2e_setup.py",
+    "symbol": "run",
+    "function_line": 159,
+    "lines": [
+      173
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/emit_meter_reset_events.py",
+    "symbol": "run",
+    "function_line": 81,
+    "lines": [
+      157
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/enable_payments.py",
+    "symbol": "run",
+    "function_line": 26,
+    "lines": [
+      90
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/helper.py",
+    "symbol": "run_batched_update",
+    "function_line": 100,
+    "lines": [
+      167
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/loadtest_setup.py",
+    "symbol": "create_loadtest_data",
+    "function_line": 39,
+    "lines": [
+      149
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/order_balance_recovery.py",
+    "symbol": "order_balance_recovery",
+    "function_line": 65,
+    "lines": [
+      128
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/payment_transaction_recovery.py",
+    "symbol": "payment_transaction_recovery",
+    "function_line": 47,
+    "lines": [
+      64
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/prune_webhook_deliveries.py",
+    "symbol": "prune_webhook_deliveries",
+    "function_line": 29,
+    "lines": [
+      97
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/refunds_recovery.py",
+    "symbol": "refunds_recovery",
+    "function_line": 50,
+    "lines": [
+      99
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/rehash_oauth2_client_secrets.py",
+    "symbol": "run_rehash",
+    "function_line": 76,
+    "lines": [
+      152
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/reingest_missing_events.py",
+    "symbol": "reingest_missing_events",
+    "function_line": 221,
+    "lines": [
+      248
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/reset_organizations_for_review.py",
+    "symbol": "reset_organizations_for_review",
+    "function_line": 101,
+    "lines": [
+      141
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/reset_unconfigured_grandfathered_orgs.py",
+    "symbol": "_run_reset",
+    "function_line": 226,
+    "lines": [
+      347
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/reset_user_mfa.py",
+    "symbol": "run",
+    "function_line": 47,
+    "lines": [
+      105
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/review_grandfathered_orgs.py",
+    "symbol": "_run_reviews",
+    "function_line": 206,
+    "lines": [
+      299
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/sanitize_svgs.py",
+    "symbol": "sanitize",
+    "function_line": 36,
+    "lines": [
+      110
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/seeds_load.py",
+    "symbol": "create_simple_seed_data",
+    "function_line": 2371,
+    "lines": [
+      2383
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/seeds_load.py",
+    "symbol": "create_simple_complement_seed_data",
+    "function_line": 2717,
+    "lines": [
+      2749
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/seeds_load.py",
+    "symbol": "ensure_cli_oauth2_client",
+    "function_line": 2773,
+    "lines": [
+      2792
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/seeds_load.py",
+    "symbol": "create_single_org_seed",
+    "function_line": 2870,
+    "lines": [
+      3022
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/seeds_load.py",
+    "symbol": "run",
+    "function_line": 3094,
+    "lines": [
+      3223
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/seeds_load.py",
+    "symbol": "run",
+    "function_line": 3256,
+    "lines": [
+      3318
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/snooze_stale_reviews.py",
+    "symbol": "_run_snooze",
+    "function_line": 116,
+    "lines": [
+      180
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/soft_delete_overdue_metered_billing_entries.py",
+    "symbol": "backfill",
+    "function_line": 115,
+    "lines": [
+      169
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/subscription_tax_exempt.py",
+    "symbol": "subscription_tax_exempt",
+    "function_line": 42,
+    "lines": [
+      111
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/tax_filing_imports.py",
+    "symbol": "tax_filing_import",
+    "function_line": 222,
+    "lines": [
+      309,
+      326
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/touch_customer_search_vector.py",
+    "symbol": "touch_customer_search_vector",
+    "function_line": 23,
+    "lines": [
+      75
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/transfer_products_between_organizations.py",
+    "symbol": "main",
+    "function_line": 1606,
+    "lines": [
+      1647
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/void_eligible_orders.py",
+    "symbol": "main",
+    "function_line": 184,
+    "lines": [
+      241
+    ]
+  },
+  {
+    "rule": "session.commit",
+    "file": "server/scripts/write_balance_credit_order_event.py",
+    "symbol": "write",
+    "function_line": 31,
+    "lines": [
+      100
+    ]
+  }
+]

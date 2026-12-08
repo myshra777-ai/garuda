@@ -1,0 +1,12 @@
+{"repo": "garuda", "state": "baseline", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "garuda", "state": "control", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "garuda", "state": "planted", "expected": "BLOCK", "observed": "BLOCK", "exit_code": 0}
+{"repo": "garuda", "state": "reverted", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "polar", "state": "baseline", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "polar", "state": "control", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "polar", "state": "planted", "expected": "BLOCK", "observed": "BLOCK", "exit_code": 0}
+{"repo": "polar", "state": "reverted", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "lightdash", "state": "baseline", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "lightdash", "state": "control", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
+{"repo": "lightdash", "state": "planted", "expected": "BLOCK", "observed": "BLOCK", "exit_code": 0}
+{"repo": "lightdash", "state": "reverted", "expected": "ALLOW", "observed": "ALLOW", "exit_code": 0}
