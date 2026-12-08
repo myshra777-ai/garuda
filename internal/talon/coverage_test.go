@@ -227,3 +227,31 @@ func TestCoverage_SummaryLines(t *testing.T) {
 		t.Fatalf("summary lines = %q", lines)
 	}
 }
+
+func TestCoverageFileClassesPreserveGate(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		files, resolved []string
+		classes         map[string][]string
+		outcome, want   string
+	}{
+		{"clean production", []string{"src/main.go"}, []string{"src/main.go"}, map[string][]string{"production_source": {"src/main.go"}}, "ALLOW", "ALLOW"},
+		{"test only missing", []string{"src/main_test.go"}, nil, map[string][]string{"test_source": {"src/main_test.go"}}, "ALLOW", "REVIEW"},
+		{"mixed", []string{"src/main.go", "src/main_test.go"}, []string{"src/main.go"}, map[string][]string{"production_source": {"src/main.go"}, "test_source": {"src/main_test.go"}}, "ALLOW", "REVIEW"},
+		{"docs and configuration", []string{"README.md", "policy.yaml"}, nil, map[string][]string{"documentation": {"README.md"}, "configuration_or_data": {"policy.yaml"}}, "ALLOW", "ALLOW"},
+		{"unsupported", []string{"src/main.rs"}, nil, map[string][]string{"unsupported_source": {"src/main.rs"}}, "ALLOW", "REVIEW"},
+		{"generated does not exempt", []string{"src/api.pb.go"}, nil, map[string][]string{"generated_path_convention": {"src/api.pb.go"}}, "ALLOW", "REVIEW"},
+		{"policy block remains", []string{"src/main.go", "src/main_test.go"}, []string{"src/main.go"}, map[string][]string{"production_source": {"src/main.go"}, "test_source": {"src/main_test.go"}}, "BLOCK", "BLOCK"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cov := ComputeEvidenceCoverage(CoverageInputs{ChangedFiles: tt.files, ResolvedFiles: tt.resolved, GraphAvailable: true})
+			if !reflect.DeepEqual(cov.FileClasses, tt.classes) {
+				t.Fatalf("classes=%v, want %v", cov.FileClasses, tt.classes)
+			}
+			got, _ := ApplyCoverageGate(tt.outcome, cov, CoverageGateStandard)
+			if got != tt.want {
+				t.Fatalf("outcome=%s, want %s", got, tt.want)
+			}
+		})
+	}
+}

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/myshra777-ai/garuda/internal/analyzer"
 )
 
 // Coverage verdicts. A guard verdict of ALLOW only means "nothing found";
@@ -21,19 +23,20 @@ const (
 // EvidenceCoverage reports what the guard analyzed and what it could not.
 // It is additive to GuardVerdict: existing fields keep their meaning.
 type EvidenceCoverage struct {
-	ChangedFilesTotal    int            `json:"changed_files_total"`
-	ChangedFilesAnalyzed int            `json:"changed_files_analyzed"`
-	LanguagesAnalyzed    []string       `json:"languages_analyzed"`
-	UnresolvedFiles      []string       `json:"unresolved_files"`
-	UnsupportedCodeFiles []string       `json:"unsupported_code_files"`
-	NonCodeFiles         int            `json:"non_code_files"`
-	GraphAvailable       bool           `json:"graph_available"`
-	TouchedEntities      int            `json:"touched_entities"`
-	ImpactedEntities     int            `json:"impacted_entities"`
-	PoliciesEvaluated    int            `json:"policies_evaluated"`
-	PolicyDecisions      map[string]int `json:"policy_decisions"`
-	Verdict              string         `json:"verdict"`
-	Gaps                 []string       `json:"gaps"`
+	FileClasses          map[string][]string `json:"file_classes"`
+	ChangedFilesTotal    int                 `json:"changed_files_total"`
+	ChangedFilesAnalyzed int                 `json:"changed_files_analyzed"`
+	LanguagesAnalyzed    []string            `json:"languages_analyzed"`
+	UnresolvedFiles      []string            `json:"unresolved_files"`
+	UnsupportedCodeFiles []string            `json:"unsupported_code_files"`
+	NonCodeFiles         int                 `json:"non_code_files"`
+	GraphAvailable       bool                `json:"graph_available"`
+	TouchedEntities      int                 `json:"touched_entities"`
+	ImpactedEntities     int                 `json:"impacted_entities"`
+	PoliciesEvaluated    int                 `json:"policies_evaluated"`
+	PolicyDecisions      map[string]int      `json:"policy_decisions"`
+	Verdict              string              `json:"verdict"`
+	Gaps                 []string            `json:"gaps"`
 }
 
 // CoverageInputs is everything ComputeEvidenceCoverage needs, as plain
@@ -75,8 +78,42 @@ func normalizeChangedPath(p string) string {
 	return filepath.ToSlash(strings.TrimPrefix(strings.TrimSpace(p), "./"))
 }
 
+// classifyChangedFile labels path conventions for evidence reporting. In
+// particular, a test or generated-looking filename is never a coverage exemption.
+func classifyChangedFile(path, ext string, analyzable bool) string {
+	base := strings.ToLower(filepath.Base(path))
+	if analyzable {
+		switch {
+		case base == "conftest.py", strings.HasSuffix(base, "_test.go"),
+			ext == ".py" && (strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py")),
+			(ext == ".ts" || ext == ".tsx" || ext == ".js" || ext == ".jsx") &&
+				(strings.HasSuffix(base, ".test"+ext) || strings.HasSuffix(base, ".spec"+ext)):
+			return "test_source"
+		case analyzer.IsGeneratedPath(path):
+			return "generated_path_convention"
+		default:
+			return "production_source"
+		}
+	}
+	if unanalyzedCodeExts[ext] {
+		return "unsupported_source"
+	}
+	switch ext {
+	case ".md", ".rst", ".adoc", ".txt":
+		return "documentation"
+	case ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".conf", ".mod", ".sum":
+		return "configuration_or_data"
+	}
+	switch base {
+	case "dockerfile", "makefile", ".gitignore", ".gitattributes", ".dockerignore":
+		return "configuration_or_data"
+	}
+	return "other_unclassified"
+}
+
 func ComputeEvidenceCoverage(in CoverageInputs) *EvidenceCoverage {
 	cov := &EvidenceCoverage{
+		FileClasses:          map[string][]string{},
 		LanguagesAnalyzed:    []string{},
 		UnresolvedFiles:      []string{},
 		UnsupportedCodeFiles: []string{},
@@ -105,6 +142,8 @@ func ComputeEvidenceCoverage(in CoverageInputs) *EvidenceCoverage {
 
 		ext := strings.ToLower(filepath.Ext(f))
 		lang, analyzable := analyzedLanguages[ext]
+		class := classifyChangedFile(f, ext, analyzable)
+		cov.FileClasses[class] = append(cov.FileClasses[class], f)
 		switch {
 		case analyzable:
 			sourceFiles++
@@ -126,6 +165,9 @@ func ComputeEvidenceCoverage(in CoverageInputs) *EvidenceCoverage {
 	sort.Strings(cov.LanguagesAnalyzed)
 	sort.Strings(cov.UnresolvedFiles)
 	sort.Strings(cov.UnsupportedCodeFiles)
+	for _, files := range cov.FileClasses {
+		sort.Strings(files)
+	}
 
 	inconclusivePolicies := 0
 	for _, d := range in.PolicyDecisions {
@@ -150,7 +192,7 @@ func ComputeEvidenceCoverage(in CoverageInputs) *EvidenceCoverage {
 		cov.Gaps = append(cov.Gaps, "the code graph was not available, so call paths and blast radius were not checked; run `garuda index` and retry")
 	}
 	if in.GraphAvailable && len(cov.UnresolvedFiles) > 0 {
-		cov.Gaps = append(cov.Gaps, fmt.Sprintf("%d changed source file(s) are not in the indexed graph (new or moved since the last index); re-index to analyze them", len(cov.UnresolvedFiles)))
+		cov.Gaps = append(cov.Gaps, fmt.Sprintf("%d changed source file(s) have no indexed evidence; re-index expected graph files and review files excluded by the active analyzer", len(cov.UnresolvedFiles)))
 	}
 	if len(cov.UnsupportedCodeFiles) > 0 {
 		cov.Gaps = append(cov.Gaps, fmt.Sprintf("%d changed file(s) are in languages Garuda does not analyze yet", len(cov.UnsupportedCodeFiles)))
