@@ -1,7 +1,3 @@
-# Garuda Engine v2.0.0-rc.1
-
-This Engine candidate uses the Garuda 2.0 platform name and retains the garuda CLI, MCP identities, and stable installer endpoints. The scoped policy lifecycle conservatively rejects legacy policy records until rebound to trusted source definitions. Back up the database before upgrading. A prerelease requires explicit selection. Teams and Harness are independently versioned.
-
 # Garuda v1.9.16
 
 **Release date:** 2026-12-04 · **License:** Apache-2.0 · [Full changelog](CHANGELOG.md) · [Install guide](INSTALL.md) · [Limitations](docs/LIMITATIONS.md)
