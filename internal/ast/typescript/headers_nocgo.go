@@ -27,6 +27,7 @@ const identPattern = `[A-Za-z_$][A-Za-z0-9_$]*`
 var (
 	reFuncStart  = regexp.MustCompile(`^\s*(export\s+)?(default\s+)?(?:declare\s+)?(async\s+)?function\s*\*?\s*(` + identPattern + `)`)
 	reArrowStart = regexp.MustCompile(`^\s*(export\s+)?(?:declare\s+)?(?:const|let|var)\s+(` + identPattern + `)\s*`)
+	reCJSFnStart = regexp.MustCompile(`^\s*(?:module\.)?exports\.(` + identPattern + `)\s*=`)
 	reClassStart = regexp.MustCompile(`^\s*(export\s+)?(?:default\s+)?(?:declare\s+)?(abstract\s+)?class\s+(` + identPattern + `)`)
 	reIfaceStart = regexp.MustCompile(`^\s*(export\s+)?(?:declare\s+)?interface\s+(` + identPattern + `)`)
 	// A class member that may be a method: modifiers, optional get/set, a
@@ -232,31 +233,40 @@ func parseFuncHeader(s string) (declHeader, headerStatus) {
 	return h, parseParamsAndBody(s, m[1], false, &h)
 }
 
-// parseArrowHeader parses `export const name: T = async <T>(params): Ret =>`.
+// parseArrowHeader parses `export const name: T = async <T>(params): Ret =>`
+// as well as `const name = async function(params) {` function expressions.
 func parseArrowHeader(s string) (declHeader, headerStatus) {
-	m := reArrowStart.FindStringSubmatchIndex(s)
-	if m == nil {
-		return declHeader{}, headerFail
-	}
-	h := declHeader{name: s[m[4]:m[5]], exported: m[2] >= 0, arrow: true}
-	i := skipSpace(s, m[1])
-	if i >= len(s) {
-		return h, headerNeedMore
-	}
-	if s[i] == ':' {
-		_, at, found := scanTypeUntil(s, i+1, "=;", false, true)
-		if !found {
+	var h declHeader
+	var i int
+	if cm := reCJSFnStart.FindStringSubmatchIndex(s); cm != nil {
+		h = declHeader{name: s[cm[2]:cm[3]], exported: true}
+		i = cm[1]
+	} else {
+		m := reArrowStart.FindStringSubmatchIndex(s)
+		if m == nil {
+			return declHeader{}, headerFail
+		}
+		h = declHeader{name: s[m[4]:m[5]], exported: m[2] >= 0, arrow: true}
+		i = skipSpace(s, m[1])
+		if i >= len(s) {
 			return h, headerNeedMore
 		}
-		if s[at] != '=' {
+		if s[i] == ':' {
+			_, at, found := scanTypeUntil(s, i+1, "=;", false, true)
+			if !found {
+				return h, headerNeedMore
+			}
+			if s[at] != '=' {
+				return h, headerFail
+			}
+			i = at
+		}
+		if s[i] != '=' || (i+1 < len(s) && (s[i+1] == '=' || s[i+1] == '>')) {
 			return h, headerFail
 		}
-		i = at
+		i++
 	}
-	if s[i] != '=' || (i+1 < len(s) && (s[i+1] == '=' || s[i+1] == '>')) {
-		return h, headerFail
-	}
-	i = skipSpace(s, i+1)
+	i = skipSpace(s, i)
 	if i >= len(s) {
 		return h, headerNeedMore
 	}
@@ -266,6 +276,20 @@ func parseArrowHeader(s string) (declHeader, headerStatus) {
 		if i >= len(s) {
 			return h, headerNeedMore
 		}
+	}
+	// Function expression assigned to variable or CJS export: `= function [name](...) {`
+	if strings.HasPrefix(s[i:], "function") && (i+8 == len(s) || !isIdentByte(s[i+8])) {
+		h.arrow = false
+		i = skipSpace(s, i+8)
+		if i < len(s) && s[i] == '*' {
+			i = skipSpace(s, i+1)
+		}
+		if i < len(s) && isIdentStart(s[i]) {
+			for i < len(s) && isIdentByte(s[i]) {
+				i++
+			}
+		}
+		return h, parseParamsAndBody(s, i, false, &h)
 	}
 	// A single unparenthesised parameter: `x => ...`.
 	if isIdentStart(s[i]) {
@@ -283,6 +307,7 @@ func parseArrowHeader(s string) (declHeader, headerStatus) {
 		}
 		return h, headerFail
 	}
+	h.arrow = true
 	return h, parseParamsAndBody(s, i, true, &h)
 }
 

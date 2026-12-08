@@ -201,18 +201,21 @@ func handleAnalyze(path string) {
 		language = "go"
 
 	case analyzer.IsTypeScriptProject(absPath):
-		fmt.Printf("🟦 Analyzing TypeScript project %s...\n", absPath)
+		fmt.Printf("🟦 Analyzing TypeScript/JavaScript project %s...\n", absPath)
 		tsResult, err := analyzer.AnalyzeTypeScriptWorkspace(ctx, absPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "❌ TypeScript analysis failed: %v\n", err)
+			fmt.Fprintf(os.Stderr, "❌ TypeScript/JavaScript analysis failed: %v\n", err)
 			os.Exit(1)
 		}
 		if len(tsResult.Entities) == 0 {
-			fmt.Fprintf(os.Stderr, "❌ No TypeScript entities extracted from '%s'. Aborting.\n", path)
+			fmt.Fprintf(os.Stderr, "❌ No TypeScript/JavaScript entities extracted from '%s'. Aborting.\n", path)
 			os.Exit(1)
 		}
 		result = tsResult
 		language = "typescript"
+		if result.BuildContext != nil && result.BuildContext.Language == "javascript" {
+			language = "javascript"
+		}
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
 		// A TypeScript monorepo can keep its backend in Python (server/).
@@ -265,9 +268,25 @@ func handleAnalyze(path string) {
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
 
+	case analyzer.IsJavaScriptProject(absPath):
+		fmt.Printf("🟨 Analyzing JavaScript project %s...\n", absPath)
+		jsResult, err := analyzer.AnalyzeTypeScriptWorkspace(ctx, absPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "❌ JavaScript analysis failed: %v\n", err)
+			os.Exit(1)
+		}
+		if len(jsResult.Entities) == 0 {
+			fmt.Fprintf(os.Stderr, "❌ No JavaScript entities extracted from '%s'. Aborting.\n", path)
+			os.Exit(1)
+		}
+		result = jsResult
+		language = "javascript"
+		fmt.Printf("✓ %d entities, %d relationships extracted\n",
+			len(result.Entities), len(result.Relationships))
+
 	default:
-		fmt.Fprintf(os.Stderr, "❌ No supported project marker found in '%s'.\n", absPath)
-		fmt.Fprintf(os.Stderr, "   Expected one of: go.mod, tsconfig.json, package.json, pyproject.toml, setup.py, pom.xml, build.gradle, build.gradle.kts\n")
+		fmt.Fprintf(os.Stderr, "❌ No supported project marker or JavaScript/TypeScript source found in '%s'.\n", absPath)
+		fmt.Fprintf(os.Stderr, "   Expected one of: go.mod, tsconfig.json, jsconfig.json, package.json (with TS/JS sources), pyproject.toml, setup.py, pom.xml, build.gradle, build.gradle.kts\n")
 		fmt.Fprintf(os.Stderr, "   (requirements.txt alone is not sufficient — it can appear in non-Python projects.)\n")
 		os.Exit(1)
 	}
@@ -418,7 +437,7 @@ func handleAnalyze(path string) {
 				if modulePath == "" {
 					modulePath = filepath.Base(absPath)
 				}
-			case "typescript":
+			case "typescript", "javascript":
 				pkgJSONPath := filepath.Join(path, "package.json")
 				if data, err := os.ReadFile(pkgJSONPath); err == nil {
 					var pkgMeta struct {

@@ -116,17 +116,23 @@ func loadTSConfig(path string, depth int) *tsConfigFile {
 	return cfg
 }
 
-// nearestConfig returns the closest tsconfig.json at or above dir (within
-// the root) that defines paths or a baseUrl.
+// nearestConfig returns the closest tsconfig.json or jsconfig.json at or above dir
+// (within the root) that defines paths or a baseUrl.
 func (r *tsResolver) nearestConfig(dir string) *tsConfigFile {
 	if c, ok := r.cfgCache[dir]; ok {
 		return c
 	}
 	var found *tsConfigFile
-	if cfg := loadTSConfig(filepath.Join(dir, "tsconfig.json"), 0); cfg != nil && (len(cfg.paths) > 0 || cfg.baseURL != "") {
-		found = cfg
-	} else if parent := filepath.Dir(dir); parent != dir && strings.HasPrefix(parent, r.root) {
-		found = r.nearestConfig(parent)
+	for _, name := range []string{"tsconfig.json", "jsconfig.json"} {
+		if cfg := loadTSConfig(filepath.Join(dir, name), 0); cfg != nil && (len(cfg.paths) > 0 || cfg.baseURL != "") {
+			found = cfg
+			break
+		}
+	}
+	if found == nil {
+		if parent := filepath.Dir(dir); parent != dir && strings.HasPrefix(parent, r.root) {
+			found = r.nearestConfig(parent)
+		}
 	}
 	r.cfgCache[dir] = found
 	return found
@@ -145,6 +151,29 @@ func (r *tsResolver) resolve(currentDir, importPath string) string {
 		return mod
 	}
 	return resolveTSImportTarget(r.root, currentDir, importPath, r.moduleByPath, r.moduleIDs, r.rootCfg)
+}
+
+func (r *tsResolver) matchesConfiguredAlias(currentDir, importPath string) bool {
+	check := func(paths map[string][]string) bool {
+		for pattern := range paths {
+			if star := strings.Index(pattern, "*"); star >= 0 {
+				prefix, suffix := pattern[:star], pattern[star+1:]
+				if strings.HasPrefix(importPath, prefix) && strings.HasSuffix(importPath, suffix) && len(importPath) >= len(prefix)+len(suffix) {
+					return true
+				}
+			} else if pattern == importPath {
+				return true
+			}
+		}
+		return false
+	}
+	if cfg := r.nearestConfig(currentDir); cfg != nil && check(cfg.paths) {
+		return true
+	}
+	if r.rootCfg != nil && check(r.rootCfg.CompilerOptions.Paths) {
+		return true
+	}
+	return false
 }
 
 func resolveWithPaths(baseDir string, paths map[string][]string, importPath string, moduleByPath map[string]string) string {

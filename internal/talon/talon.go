@@ -632,11 +632,15 @@ func BuildPreEditBriefingWithOpts(
 	}
 
 	if matchedLang == "" {
-		if strings.HasSuffix(strings.ToLower(target), ".py") {
+		lower := strings.ToLower(target)
+		switch {
+		case strings.HasSuffix(lower, ".py"):
 			matchedLang = "python"
-		} else if strings.HasSuffix(strings.ToLower(target), ".ts") || strings.HasSuffix(strings.ToLower(target), ".tsx") {
+		case strings.HasSuffix(lower, ".ts"), strings.HasSuffix(lower, ".tsx"):
 			matchedLang = "typescript"
-		} else {
+		case strings.HasSuffix(lower, ".js"), strings.HasSuffix(lower, ".jsx"), strings.HasSuffix(lower, ".mjs"), strings.HasSuffix(lower, ".cjs"):
+			matchedLang = "javascript"
+		default:
 			matchedLang = "go"
 		}
 	}

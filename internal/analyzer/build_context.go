@@ -445,6 +445,9 @@ func detectRepoLanguage(absDir string) string {
 	if IsJavaProject(absDir) {
 		return "java"
 	}
+	if IsJavaScriptProject(absDir) {
+		return "javascript"
+	}
 	return "go"
 }
 
@@ -505,8 +508,8 @@ func computeConfigManifestHash(absDir, language string) string {
 	switch language {
 	case "python":
 		candidates = []string{"pyproject.toml", "requirements.txt", "setup.py", "Pipfile.lock"}
-	case "typescript":
-		candidates = []string{"tsconfig.json", "package.json", "package-lock.json", "pnpm-lock.yaml"}
+	case "typescript", "javascript":
+		candidates = []string{"tsconfig.json", "jsconfig.json", "package.json", "package-lock.json", "pnpm-lock.yaml"}
 	default:
 		candidates = []string{"go.mod", "go.sum", ".garudarules"}
 	}

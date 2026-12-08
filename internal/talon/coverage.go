@@ -60,6 +60,8 @@ var analyzedLanguages = map[string]string{
 	".tsx": "typescript",
 	".js":  "javascript",
 	".jsx": "javascript",
+	".mjs": "javascript",
+	".cjs": "javascript",
 }
 
 // unanalyzedCodeExts are source languages Garuda does not index yet. A change
@@ -86,7 +88,7 @@ func classifyChangedFile(path, ext string, analyzable bool) string {
 		switch {
 		case base == "conftest.py", strings.HasSuffix(base, "_test.go"),
 			ext == ".py" && (strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py")),
-			(ext == ".ts" || ext == ".tsx" || ext == ".js" || ext == ".jsx") &&
+			(ext == ".ts" || ext == ".tsx" || ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs") &&
 				(strings.HasSuffix(base, ".test"+ext) || strings.HasSuffix(base, ".spec"+ext)):
 			return "test_source"
 		case analyzer.IsGeneratedPath(path):
