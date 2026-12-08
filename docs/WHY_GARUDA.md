@@ -1,10 +1,9 @@
 # Why Garuda: the two-minute version for engineering leaders
 
-**AI agents now write a large share of your code, and delivery stability falls as AI adoption rises ([DORA 2024](https://cloud.google.com/blog/products/devops-sre/announcing-the-2024-dora-report)).**
-Garuda checks every AI change against your architecture and business rules, blocks what breaks them, and tells the agent how to fix it.
+AI-assisted engineering makes software changes faster; organizations still need to understand consequences and enforce their own rules. Garuda checks supported changes against approved machine-checkable policies, reports coverage gaps and supplies evidence for review.
 You can see it work on your laptop with one command: `./bin/garuda demo`.
 
-**Proof on real code:** on 11 open-source codebases (12.8 million lines) Garuda built the full dependency map in 11.5 minutes on an 8 GB laptop, work worth about 6,400 engineer-hours by hand, and found the teams' own written rules broken in production code. [Read the case study](case-studies/OPEN_SOURCE_AUDIT_2026.md).
+**Proof on real code:** December Run 4 reported 13.4M LOC across 12 frozen repositories, 36/36 repeatable graph builds and 130/130 selected labeled violations. Codex reproduced the selected graph and rule results. Broader governance discrepancies remain open. [Benchmark scope and limitations](benchmarks/DECEMBER_2026.md).
 
 ---
 
@@ -95,3 +94,7 @@ These tools are good at what they do. Garuda can import your existing ArchUnit, 
 **Want to see what your agents are changing?** [Open an issue](https://github.com/myshra777-ai/garuda/issues/new/choose) and ask for an architecture scan. We help you run Garuda on your own repository, on your machine or in your CI, so your code does not leave your hands. You get a report of the rules your code breaks today and which parts are most at risk.
 
 Garuda is free and open source (Apache 2.0). Start with the [README](../README.md), or read [how the before-and-after check works](TALON.md).
+
+## Durable engineering knowledge
+
+The longer-term opportunity is not merely faster review: preserve why software exists and verify whether historical decisions still apply. The planned Knowledge Base connects authorized requirements and decisions to current code evidence; Harness would help evaluate building, reviving or retiring a feature. This is a roadmap capability, not a shipped enterprise search product. [Vision](../VISION.md) · [Roadmap](../ROADMAP.md).
