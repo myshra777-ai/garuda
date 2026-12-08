@@ -49,3 +49,7 @@ Start with [`QUICKSTART.md`](../QUICKSTART.md).
 - **Will the free engine lose features?** No. Single-repo AST checks, 60 MCP tools, policies, `garuda contract`, `garuda overview`, `garuda runtime reconcile`, local Merkle receipts, and Detailed Summary PDF stay free under Apache-2.0.
 - **How are paid features unlocked?** Via offline Ed25519 signed access keys (`glk1.`, see [`docs/ACCESS_KEYS.md`](ACCESS_KEYS.md)) or hosted Garuda Teams subscriptions.
 - **How do I join early access?** Visit [getgaruda.in](https://getgaruda.in/#talk) or write to `contact@getgaruda.in`.
+
+## Planned: Garuda Knowledge Base
+
+Code-verified institutional memory is a planned commercial capability across Teams (authorized event ingestion, decision graph and permission-aware retrieval) and Harness (bounded Build vs. Revive workflow). Engine supplies supported deterministic checks locally. No existing open-source capability is moved behind a paid tier. See [design direction](KNOWLEDGE_BASE.md), [vision](../VISION.md) and [roadmap](../ROADMAP.md). External connectors and feature lifecycle classification are not currently available as a released KB product.
