@@ -1,0 +1,599 @@
+[
+  {
+    "rule": "context",
+    "file": "api/v3/server/server.go",
+    "symbol": "RegisterRoutes",
+    "function_line": 429,
+    "lines": [
+      431
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "app/common/openmeter_sinkworker.go",
+    "symbol": "NewFlushHandlerManager",
+    "function_line": 73,
+    "lines": [
+      102
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "app/common/telemetry.go",
+    "symbol": "NewTelemetryResource",
+    "function_line": 94,
+    "lines": [
+      97
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "app/common/telemetry.go",
+    "symbol": "NewLoggerProvider",
+    "function_line": 114,
+    "lines": [
+      123
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "app/common/telemetry.go",
+    "symbol": "NewMeterProvider",
+    "function_line": 176,
+    "lines": [
+      185
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "app/common/telemetry.go",
+    "symbol": "NewTracerProvider",
+    "function_line": 198,
+    "lines": [
+      210
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "app/common/termination.go",
+    "symbol": "NewTerminationCheckerActor",
+    "function_line": 139,
+    "lines": [
+      164
+    ]
+  },
+  {
+    "rule": "slog.Default",
+    "file": "app/common/termination.go",
+    "symbol": "NewTerminationCheckerActor",
+    "function_line": 139,
+    "lines": [
+      145
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "app/config/telemetry.go",
+    "symbol": "GetSampler",
+    "function_line": 127,
+    "lines": [
+      138
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/balance-worker/main.go",
+    "symbol": "main",
+    "function_line": 17,
+    "lines": [
+      21
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "cmd/balance-worker/main.go",
+    "symbol": "main",
+    "function_line": 17,
+    "lines": [
+      43,
+      49
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/billing-worker/main.go",
+    "symbol": "main",
+    "function_line": 17,
+    "lines": [
+      21
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "cmd/billing-worker/main.go",
+    "symbol": "main",
+    "function_line": 17,
+    "lines": [
+      43,
+      49
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/jobs/main.go",
+    "symbol": "main",
+    "function_line": 24,
+    "lines": [
+      31
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/notification-service/main.go",
+    "symbol": "main",
+    "function_line": 23,
+    "lines": [
+      27
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "cmd/notification-service/main.go",
+    "symbol": "main",
+    "function_line": 23,
+    "lines": [
+      49,
+      55
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/rte/main.go",
+    "symbol": "main",
+    "function_line": 17,
+    "lines": [
+      18
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/server/main.go",
+    "symbol": "main",
+    "function_line": 32,
+    "lines": [
+      36,
+      245,
+      286
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "cmd/server/main.go",
+    "symbol": "main",
+    "function_line": 32,
+    "lines": [
+      59,
+      65
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/server/main.go",
+    "symbol": "initNamespace",
+    "function_line": 343,
+    "lines": [
+      346
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "cmd/sink-worker/main.go",
+    "symbol": "main",
+    "function_line": 21,
+    "lines": [
+      24
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/bloblang/parse_resource.go",
+    "symbol": "init",
+    "function_line": 9,
+    "lines": [
+      39
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/input/kubernetes.go",
+    "symbol": "init",
+    "function_line": 47,
+    "lines": [
+      52
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/input/otel_log.go",
+    "symbol": "init",
+    "function_line": 41,
+    "lines": [
+      46
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/input/prometheus.go",
+    "symbol": "init",
+    "function_line": 74,
+    "lines": [
+      79
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/input/run_ai.go",
+    "symbol": "init",
+    "function_line": 124,
+    "lines": [
+      138
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/input/schedule.go",
+    "symbol": "init",
+    "function_line": 27,
+    "lines": [
+      32
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "collector/benthos/internal/message/transaction.go",
+    "symbol": "NewTransaction",
+    "function_line": 44,
+    "lines": [
+      48
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "collector/benthos/internal/message/transaction.go",
+    "symbol": "NewTransactionFunc",
+    "function_line": 54,
+    "lines": [
+      58
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/output/openmeter.go",
+    "symbol": "init",
+    "function_line": 62,
+    "lines": [
+      83
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "collector/benthos/output/otel_log.go",
+    "symbol": "init",
+    "function_line": 29,
+    "lines": [
+      50
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "collector/cmd/main.go",
+    "symbol": "main",
+    "function_line": 18,
+    "lines": [
+      19
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/app/stripe/client/appclient.go",
+    "symbol": "providerError",
+    "function_line": 306,
+    "lines": [
+      319
+    ]
+  },
+  {
+    "rule": "slog.Default",
+    "file": "openmeter/billing/charges/usagebased/service/statemachine.go",
+    "symbol": "newStateMachineBase",
+    "function_line": 102,
+    "lines": [
+      111
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "openmeter/ledger/transactions/codes.go",
+    "symbol": "TemplateCode",
+    "function_line": 113,
+    "lines": [
+      116
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/meter/mockadapter/adapter.go",
+    "symbol": "SetDBClient",
+    "function_line": 72,
+    "lines": [
+      77
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/notification/eventhandler/dispatch.go",
+    "symbol": "Dispatch",
+    "function_line": 13,
+    "lines": [
+      29
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/notification/eventhandler/handler.go",
+    "symbol": "Start",
+    "function_line": 86,
+    "lines": [
+      102
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/notification/webhook/svix/svix.go",
+    "symbol": "New",
+    "function_line": 85,
+    "lines": [
+      104
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/server/server.go",
+    "symbol": "NewServer",
+    "function_line": 89,
+    "lines": [
+      231
+    ]
+  },
+  {
+    "rule": "slog.Default",
+    "file": "openmeter/server/server.go",
+    "symbol": "NewServer",
+    "function_line": 89,
+    "lines": [
+      125,
+      191
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/sink/flushhandler/handler.go",
+    "symbol": "start",
+    "function_line": 147,
+    "lines": [
+      174
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/sink/flushhandler/handler.go",
+    "symbol": "invokeCallbackWithTimeout",
+    "function_line": 188,
+    "lines": [
+      191
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/watermill/driver/kafka/metrics/adapter.go",
+    "symbol": "Mark",
+    "function_line": 175,
+    "lines": [
+      176
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/watermill/driver/kafka/metrics/adapter.go",
+    "symbol": "Inc",
+    "function_line": 186,
+    "lines": [
+      187
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/watermill/driver/kafka/metrics/adapter.go",
+    "symbol": "Dec",
+    "function_line": 191,
+    "lines": [
+      192
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/watermill/driver/kafka/metrics/adapter.go",
+    "symbol": "Update",
+    "function_line": 202,
+    "lines": [
+      203
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/watermill/driver/kafka/metrics/adapter.go",
+    "symbol": "Update",
+    "function_line": 213,
+    "lines": [
+      214
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "openmeter/watermill/driver/kafka/metrics/adapter.go",
+    "symbol": "Update",
+    "function_line": 224,
+    "lines": [
+      225
+    ]
+  },
+  {
+    "rule": "slog.Default",
+    "file": "openmeter/watermill/eventbus/eventbus.go",
+    "symbol": "NewMock",
+    "function_line": 159,
+    "lines": [
+      167
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "pkg/errorsx/handler.go",
+    "symbol": "Handle",
+    "function_line": 38,
+    "lines": [
+      39
+    ]
+  },
+  {
+    "rule": "slog.Default",
+    "file": "pkg/framework/commonhttp/errors.go",
+    "symbol": "HandleIssueIfHTTPStatusKnown",
+    "function_line": 117,
+    "lines": [
+      144,
+      185
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/framework/tracex/tracex.go",
+    "symbol": "Wrap",
+    "function_line": 43,
+    "lines": [
+      56
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/framework/tracex/v2/span.go",
+    "symbol": "Do2",
+    "function_line": 76,
+    "lines": [
+      94
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/framework/transaction/transaction.go",
+    "symbol": "manage",
+    "function_line": 101,
+    "lines": [
+      109
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/idempotency/key.go",
+    "symbol": "MustKey",
+    "function_line": 20,
+    "lines": [
+      23
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "pkg/kafka/log.go",
+    "symbol": "LogProcessor",
+    "function_line": 22,
+    "lines": [
+      23
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "pkg/kafka/log.go",
+    "symbol": "processLog",
+    "function_line": 48,
+    "lines": [
+      50
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "pkg/kafka/topicprovisioner.go",
+    "symbol": "NewTopicProvisioner",
+    "function_line": 75,
+    "lines": [
+      143
+    ]
+  },
+  {
+    "rule": "context",
+    "file": "pkg/kafka/topicprovisioner.go",
+    "symbol": "evictCallback",
+    "function_line": 177,
+    "lines": [
+      178
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/log/panic.go",
+    "symbol": "PanicLogger",
+    "function_line": 51,
+    "lines": [
+      71
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/models/structured_error.go",
+    "symbol": "WithAttr",
+    "function_line": 118,
+    "lines": [
+      120,
+      124
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/models/structured_error.go",
+    "symbol": "WithAttrs",
+    "function_line": 132,
+    "lines": [
+      139,
+      143
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/models/structured_error.go",
+    "symbol": "WithAttribute",
+    "function_line": 265,
+    "lines": [
+      267,
+      271
+    ]
+  },
+  {
+    "rule": "panic",
+    "file": "pkg/treex/node.go",
+    "symbol": "NewNode",
+    "function_line": 10,
+    "lines": [
+      12,
+      16
+    ]
+  }
+]
