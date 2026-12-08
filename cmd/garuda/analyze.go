@@ -307,6 +307,10 @@ func handleAnalyze(path string) {
 				result.BuildContext.ActiveFilesCount, result.BuildContext.SkippedByBuildTagsCount)
 		}
 	}
+	if !result.Stats.AnalysisComplete {
+		fmt.Printf("   ⚠️  Incomplete Analysis: %d type error(s), %d unresolved external import(s) (dependencies missing/uncached offline)\n",
+			result.Stats.TypeErrors, len(result.UnresolvedImports))
+	}
 
 	// ─────────────────────────────────────────────────────────────
 	// JSON output
