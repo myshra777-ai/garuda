@@ -175,7 +175,7 @@ func TestCoverage_ExtensionTableMatchesAnalyzers(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{".go", ".js", ".jsx", ".py", ".ts", ".tsx"}
+	want := []string{".cjs", ".go", ".js", ".jsx", ".mjs", ".py", ".ts", ".tsx"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("analyzed extensions = %v, want %v", got, want)
 	}

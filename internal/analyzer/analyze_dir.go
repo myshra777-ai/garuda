@@ -45,6 +45,9 @@ func AnalyzeDirectory(ctx context.Context, path string) (*Result, error) {
 	if IsJavaProject(path) {
 		return AnalyzeJavaWorkspace(ctx, path)
 	}
+	if IsJavaScriptProject(path) {
+		return AnalyzeTypeScriptWorkspace(ctx, path)
+	}
 	return nil, fmt.Errorf("discover workspace: %w", err)
 }
 

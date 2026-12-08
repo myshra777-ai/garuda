@@ -3,17 +3,81 @@
 
 package typescript
 
-import "strings"
+import (
+	"path/filepath"
+	"strings"
+)
 
-// Module is the parsed representation of a single TypeScript file.
+// DynamicImportRef captures a dynamically constructed import() or require()
+// call whose module target cannot be resolved statically.
+type DynamicImportRef struct {
+	Kind string // "dynamic_import" | "require"
+	Expr string
+	Line int
+}
+
+// Module is the parsed representation of a single TypeScript or JavaScript file.
 type Module struct {
-	Path       string
-	Module     string // derived from file path
-	Classes    []Class
-	Interfaces []Interface
-	Functions  []Function
-	Imports    []Import
-	ReExports  []Import // export { X as Y } from './mod' or export * from './mod'
+	Path              string
+	Module            string // derived from file path
+	Classes           []Class
+	Interfaces        []Interface
+	Functions         []Function
+	Imports           []Import
+	ReExports         []Import // export { X as Y } from './mod' or export * from './mod'
+	UnresolvedDynamic []DynamicImportRef
+}
+
+var (
+	tsFileExts   = []string{".tsx", ".ts", ".mts", ".cts"}
+	jsFileExts   = []string{".jsx", ".js", ".mjs", ".cjs"}
+	jstsFileExts = []string{".tsx", ".ts", ".mts", ".cts", ".jsx", ".js", ".mjs", ".cjs"}
+)
+
+// IsTSExtension returns true for TypeScript source extensions (.ts, .tsx, .mts, .cts).
+func IsTSExtension(ext string) bool {
+	ext = strings.ToLower(ext)
+	for _, candidate := range tsFileExts {
+		if ext == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// IsJSExtension returns true for JavaScript source extensions (.js, .jsx, .mjs, .cjs).
+func IsJSExtension(ext string) bool {
+	ext = strings.ToLower(ext)
+	for _, candidate := range jsFileExts {
+		if ext == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// IsJSOrTSExtension returns true for supported JavaScript or TypeScript extensions.
+func IsJSOrTSExtension(ext string) bool {
+	return IsTSExtension(ext) || IsJSExtension(ext)
+}
+
+// LanguageForFile returns "javascript" for JS extensions and "typescript" otherwise.
+func LanguageForFile(path string) string {
+	if IsJSExtension(filepath.Ext(path)) {
+		return "javascript"
+	}
+	return "typescript"
+}
+
+// TrimJSOrTSExtension removes a known JS/TS extension from p.
+func TrimJSOrTSExtension(p string) string {
+	lower := strings.ToLower(p)
+	for _, ext := range jstsFileExts {
+		if strings.HasSuffix(lower, ext) {
+			return p[:len(p)-len(ext)]
+		}
+	}
+	return p
 }
 
 type Class struct {

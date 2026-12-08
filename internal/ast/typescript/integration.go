@@ -6,7 +6,6 @@ package typescript
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,6 +46,7 @@ type Result struct {
 	Relationships []RelationRecord
 	Fingerprint   string
 	Stats         Stats
+	Diagnostics   []string
 }
 
 type Stats struct {
@@ -62,27 +62,39 @@ type tsConfigPaths struct {
 	CompilerOptions struct {
 		BaseURL string              `json:"baseUrl"`
 		Paths   map[string][]string `json:"paths"`
+		AllowJS *bool               `json:"allowJs"`
 	} `json:"compilerOptions"`
 }
 
-// AnalyzeDirectory parses all TypeScript files under rootPath and resolves
-// cross-file imports (including tsconfig.json paths & barrel index.ts re-exports),
-// interface implementations, class inheritance, constructor/field types,
-// return-type propagation, and method/function calls.
+// AnalyzeDirectory parses TypeScript and JavaScript files under rootPath and resolves
+// cross-file imports (including tsconfig/jsconfig paths, workspace package.json exports,
+// CommonJS require, dynamic import literals, and barrel re-exports), interface
+// implementations, class inheritance, constructor/field types, return-type propagation,
+// and method/function calls.
 func AnalyzeDirectory(rootPath string) (*Result, error) {
 	result := &Result{}
 	parser := NewParser()
 	defer parser.Close()
 
 	var tsCfg *tsConfigPaths
-	if rawCfg, err := os.ReadFile(filepath.Join(rootPath, "tsconfig.json")); err == nil {
-		var parsedCfg tsConfigPaths
-		if json.Unmarshal(rawCfg, &parsedCfg) == nil {
-			tsCfg = &parsedCfg
+	hasRootTSConfig := false
+	hasJSConfig := false
+	for _, cfgName := range []string{"tsconfig.json", "jsconfig.json"} {
+		if rawCfg, err := os.ReadFile(filepath.Join(rootPath, cfgName)); err == nil {
+			if cfgName == "tsconfig.json" {
+				hasRootTSConfig = true
+			} else {
+				hasJSConfig = true
+			}
+			var parsedCfg tsConfigPaths
+			if parseJSONC(rawCfg, &parsedCfg) == nil && tsCfg == nil {
+				tsCfg = &parsedCfg
+			}
 		}
 	}
 
-	var files []string
+	var tsFiles []string
+	var jsFiles []string
 	err := filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
@@ -101,14 +113,27 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			return nil
 		}
 		ext := filepath.Ext(path)
-		if ext == ".ts" || ext == ".tsx" {
-			files = append(files, path)
+		if IsTSExtension(ext) {
+			tsFiles = append(tsFiles, path)
+		} else if IsJSExtension(ext) {
+			jsFiles = append(jsFiles, path)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
+	includeJS := len(tsFiles) == 0 || hasJSConfig || !hasRootTSConfig || (tsCfg != nil && tsCfg.CompilerOptions.AllowJS != nil && *tsCfg.CompilerOptions.AllowJS)
+	if hasRootTSConfig && tsCfg != nil && tsCfg.CompilerOptions.AllowJS != nil && !*tsCfg.CompilerOptions.AllowJS && len(tsFiles) > 0 {
+		includeJS = false
+	}
+	files := make([]string, 0, len(tsFiles)+len(jsFiles))
+	files = append(files, tsFiles...)
+	if includeJS {
+		files = append(files, jsFiles...)
+	}
+	sort.Strings(files)
 
 	moduleIDs := make(map[string]string)       // moduleName → moduleEntityID
 	qualifiedIDs := make(map[string]string)    // fullyQualified → entityID
@@ -128,6 +153,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			continue
 		}
 		moduleName := deriveModuleName(rootPath, filePath)
+		lang := LanguageForFile(filePath)
 		m, err := parser.Parse(ctx, src, filePath, moduleName)
 		if err != nil {
 			continue
@@ -151,7 +177,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			LineStart:  1,
 			LineEnd:    strings.Count(string(src), "\n") + 1,
 			IsExported: !strings.HasPrefix(filepath.Base(filePath), "_"),
-			Language:   "typescript",
+			Language:   lang,
 			Hash:       hashOf(src),
 		})
 
@@ -170,7 +196,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 				LineEnd:    cls.LineEnd,
 				IsExported: cls.IsExported,
 				Signature:  classSignature(cls),
-				Language:   "typescript",
+				Language:   lang,
 			})
 			result.Stats.Classes++
 
@@ -192,7 +218,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 					LineEnd:    mth.LineEnd,
 					IsExported: mth.IsExported,
 					Signature:  functionSignature(mth),
-					Language:   "typescript",
+					Language:   lang,
 				})
 				result.Stats.Methods++
 			}
@@ -212,7 +238,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 				LineEnd:    iface.LineEnd,
 				IsExported: iface.IsExported,
 				Signature:  interfaceSignature(iface),
-				Language:   "typescript",
+				Language:   lang,
 			})
 			result.Stats.Interfaces++
 		}
@@ -235,7 +261,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 				LineEnd:    fn.LineEnd,
 				IsExported: fn.IsExported,
 				Signature:  functionSignature(fn),
-				Language:   "typescript",
+				Language:   lang,
 			})
 			result.Stats.Functions++
 		}
@@ -250,7 +276,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 				FilePath:  filePath,
 				LineStart: imp.Line,
 				LineEnd:   imp.Line,
-				Language:  "typescript",
+				Language:  lang,
 			})
 			result.Stats.Imports++
 		}
@@ -303,6 +329,10 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		for _, reExp := range m.ReExports {
 			targetMod := resolver.resolve(filepath.Dir(filePath), reExp.Source)
 			if targetMod == "" {
+				if strings.HasPrefix(reExp.Source, ".") || resolver.matchesConfiguredAlias(filepath.Dir(filePath), reExp.Source) {
+					result.Diagnostics = append(result.Diagnostics,
+						fmt.Sprintf("UNRESOLVED_REEXPORT: %s:%d -> %s", repoRelativeFile(rootPath, filePath), reExp.Line, reExp.Source))
+				}
 				continue
 			}
 			if modID, ok := moduleIDs[m.Module]; ok {
@@ -390,11 +420,18 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		importedNamespaces := make(map[string]string) // localNS → targetModule
 		importedSymbols := make(map[string]string)    // localAlias → targetModule + "." + exportedName
 
+		for _, dyn := range m.UnresolvedDynamic {
+			result.Diagnostics = append(result.Diagnostics,
+				fmt.Sprintf("UNRESOLVABLE_DYNAMIC_%s: %s:%d -> %s", strings.ToUpper(dyn.Kind), repoRelativeFile(rootPath, filePath), dyn.Line, dyn.Expr))
+		}
+
 		for _, imp := range m.Imports {
 			targetModule := resolver.resolve(filepath.Dir(filePath), imp.Source)
 
+			resolvedInternal := false
 			if targetModule != "" {
 				if targetID, ok := moduleIDs[targetModule]; ok {
+					resolvedInternal = true
 					result.Relationships = append(result.Relationships, RelationRecord{
 						FromID:           moduleID,
 						ToID:             targetID,
@@ -420,6 +457,15 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 					if _, exists := importedSymbols[origName]; !exists {
 						importedSymbols[origName] = targetModule + "." + origName
 					}
+				}
+			}
+			if !resolvedInternal {
+				if strings.HasPrefix(imp.Source, ".") {
+					result.Diagnostics = append(result.Diagnostics,
+						fmt.Sprintf("UNRESOLVED_RELATIVE_IMPORT: %s:%d -> %s", repoRelativeFile(rootPath, filePath), imp.Line, imp.Source))
+				} else if resolver.matchesConfiguredAlias(filepath.Dir(filePath), imp.Source) {
+					result.Diagnostics = append(result.Diagnostics,
+						fmt.Sprintf("UNRESOLVED_ALIAS_IMPORT: %s:%d -> %s", repoRelativeFile(rootPath, filePath), imp.Line, imp.Source))
 				}
 			}
 		}
@@ -826,6 +872,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 		return a.ClaimType < b.ClaimType
 	})
+	sort.Strings(result.Diagnostics)
 
 	result.Fingerprint = computeFingerprint(result)
 	return result, nil
@@ -879,23 +926,20 @@ func resolveTSImportTarget(rootPath, currentDir, importPath string, moduleByPath
 }
 
 func resolveRelativeImport(currentDir, importPath string, moduleByPath map[string]string) string {
-	for _, ext := range []string{".tsx", ".ts", ".jsx", ".js"} {
-		importPath = strings.TrimSuffix(importPath, ext)
-	}
-	joined := filepath.Join(currentDir, importPath)
-	joined = filepath.Clean(joined)
-
-	if mod, ok := moduleByPath[joined+".ts"]; ok {
+	exact := filepath.Clean(filepath.Join(currentDir, importPath))
+	if mod, ok := moduleByPath[exact]; ok {
 		return mod
 	}
-	if mod, ok := moduleByPath[joined+".tsx"]; ok {
-		return mod
+	stem := filepath.Clean(filepath.Join(currentDir, TrimJSOrTSExtension(importPath)))
+	for _, ext := range jstsFileExts {
+		if mod, ok := moduleByPath[stem+ext]; ok {
+			return mod
+		}
 	}
-	if mod, ok := moduleByPath[filepath.Join(joined, "index.ts")]; ok {
-		return mod
-	}
-	if mod, ok := moduleByPath[filepath.Join(joined, "index.tsx")]; ok {
-		return mod
+	for _, ext := range jstsFileExts {
+		if mod, ok := moduleByPath[filepath.Join(stem, "index"+ext)]; ok {
+			return mod
+		}
 	}
 	return ""
 }
@@ -905,9 +949,7 @@ func deriveModuleName(root, filePath string) string {
 	if err != nil {
 		rel = filePath
 	}
-	for _, ext := range []string{".tsx", ".ts", ".jsx", ".js"} {
-		rel = strings.TrimSuffix(rel, ext)
-	}
+	rel = TrimJSOrTSExtension(rel)
 	rel = strings.ReplaceAll(rel, string(filepath.Separator), ".")
 	rel = strings.TrimSuffix(rel, ".index")
 	if rel == "index" || rel == "" {

@@ -256,7 +256,7 @@ func CollectGitDeltas(repoDir string, staged bool, rev string, explicitFiles []s
 }
 
 // HasSourceFileDeltas returns true if at least one FileDelta touches a supported
-// source code file (.go, .py, .ts, .tsx, .js, .jsx).
+// source code file (.go, .py, .ts, .tsx, .js, .jsx, .mjs, .cjs).
 func HasSourceFileDeltas(deltas []FileDelta) bool {
 	for _, d := range deltas {
 		if isSupportedSourceFile(d.FilePath) {
@@ -269,7 +269,7 @@ func HasSourceFileDeltas(deltas []FileDelta) bool {
 func isSupportedSourceFile(p string) bool {
 	ext := strings.ToLower(filepath.Ext(p))
 	switch ext {
-	case ".go", ".py", ".ts", ".tsx", ".js", ".jsx":
+	case ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
 		return true
 	default:
 		return false
@@ -393,7 +393,7 @@ func ResolveTouchedEntities(
 	// violations in that directory are always classified as Net-New.
 	for _, tf := range res.TouchedFiles {
 		switch strings.ToLower(filepath.Ext(tf)) {
-		case ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".java":
+		case ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".java":
 			dir := filepath.ToSlash(filepath.Dir(strings.TrimPrefix(tf, "./")))
 			if dir != "" && dir != "." {
 				pkgSet[dir] = true

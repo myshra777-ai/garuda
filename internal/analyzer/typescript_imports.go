@@ -33,10 +33,12 @@ import (
 // part of the workspace; external packages remain as-is.
 
 var (
-	// import ... from 'path'
-	tsImportFromRe = regexp.MustCompile(`^\s*import\s+.*?from\s+['"]([^'"]+)['"]`)
+	// import ... from 'path' / export ... from 'path'
+	tsImportFromRe = regexp.MustCompile(`^\s*(?:import|export)\s+.*?from\s+['"]([^'"]+)['"]`)
 	// import 'path'  (bare side-effect import)
 	tsImportBareRe = regexp.MustCompile(`^\s*import\s+['"]([^'"]+)['"]`)
+	// import('path') dynamic import with string literal
+	tsDynamicImportRe = regexp.MustCompile(`\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)`)
 	// const X = require('path')
 	tsRequireRe = regexp.MustCompile(`require\s*\(\s*['"]([^'"]+)['"]\s*\)`)
 )
@@ -86,18 +88,12 @@ func buildTSModuleIndex(absPath string) *tsModuleIndex {
 			return nil
 		}
 		ext := filepath.Ext(path)
-		if ext != ".ts" && ext != ".tsx" && ext != ".js" && ext != ".jsx" {
+		if !typescript.IsJSOrTSExtension(ext) {
 			return nil
 		}
 		rel, _ := filepath.Rel(absPath, path)
 		rel = filepath.ToSlash(rel)
-		// Strip extension so "foo.ts" and "foo.tsx" and "foo/index.ts"
-		// all resolve from the same path
-		noExt := rel
-		noExt = strings.TrimSuffix(noExt, ".tsx")
-		noExt = strings.TrimSuffix(noExt, ".ts")
-		noExt = strings.TrimSuffix(noExt, ".jsx")
-		noExt = strings.TrimSuffix(noExt, ".js")
+		noExt := typescript.TrimJSOrTSExtension(rel)
 		noExt = strings.TrimSuffix(noExt, "/index")
 		idx.byCleanPath[noExt] = path
 		return nil
@@ -113,11 +109,7 @@ func (idx *tsModuleIndex) resolveImport(fromFile, specifier string) string {
 		base := filepath.Dir(fromFile)
 		full := filepath.Join(base, specifier)
 		rel, _ := filepath.Rel(idx.rootDir, full)
-		rel = filepath.ToSlash(rel)
-		rel = strings.TrimSuffix(rel, ".tsx")
-		rel = strings.TrimSuffix(rel, ".ts")
-		rel = strings.TrimSuffix(rel, ".jsx")
-		rel = strings.TrimSuffix(rel, ".js")
+		rel = typescript.TrimJSOrTSExtension(filepath.ToSlash(rel))
 		if f, ok := idx.byCleanPath[rel]; ok {
 			return f
 		}
@@ -179,7 +171,7 @@ func ResolveTypeScriptImports(absPath string, fileEntityByPath map[string]uuid.U
 			return nil
 		}
 		ext := filepath.Ext(path)
-		if ext != ".ts" && ext != ".tsx" && ext != ".js" && ext != ".jsx" {
+		if !typescript.IsJSOrTSExtension(ext) {
 			return nil
 		}
 
@@ -207,6 +199,11 @@ func ResolveTypeScriptImports(absPath string, fileEntityByPath map[string]uuid.U
 			}
 			if m := tsImportBareRe.FindStringSubmatch(line); m != nil {
 				specifiers = append(specifiers, m[1])
+			}
+			for _, m := range tsDynamicImportRe.FindAllStringSubmatch(line, -1) {
+				if len(m) > 1 {
+					specifiers = append(specifiers, m[1])
+				}
 			}
 			for _, m := range tsRequireRe.FindAllStringSubmatch(line, -1) {
 				if len(m) > 1 {
@@ -256,11 +253,7 @@ func ResolveTypeScriptImports(absPath string, fileEntityByPath map[string]uuid.U
 //
 // This matches the naming convention in internal/ast/typescript/integration.go.
 func tsEntityNameFromPath(relPath string) string {
-	rel := filepath.ToSlash(relPath)
-	rel = strings.TrimSuffix(rel, ".tsx")
-	rel = strings.TrimSuffix(rel, ".ts")
-	rel = strings.TrimSuffix(rel, ".jsx")
-	rel = strings.TrimSuffix(rel, ".js")
+	rel := typescript.TrimJSOrTSExtension(filepath.ToSlash(relPath))
 	rel = strings.TrimSuffix(rel, "/index")
 	return strings.ReplaceAll(rel, "/", ".")
 }

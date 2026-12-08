@@ -14,33 +14,50 @@ import (
 	"github.com/myshra777-ai/garuda/internal/ast/typescript"
 )
 
-// IsTypeScriptProject returns true if absPath looks like a TypeScript project.
+// IsTypeScriptProject returns true if absPath has tsconfig.json, jsconfig.json,
+// or package.json alongside TypeScript/JavaScript sources.
 func IsTypeScriptProject(absPath string) bool {
 	if _, err := os.Stat(filepath.Join(absPath, "tsconfig.json")); err == nil {
 		return true
 	}
+	if _, err := os.Stat(filepath.Join(absPath, "jsconfig.json")); err == nil {
+		return true
+	}
 	if _, err := os.Stat(filepath.Join(absPath, "package.json")); err == nil {
-		tsCount := 0
-		_ = filepath.Walk(absPath, func(path string, info os.FileInfo, err error) error {
-			if err != nil {
-				return nil
-			}
-			if info.IsDir() {
-				base := info.Name()
-				if strings.HasPrefix(base, ".") || base == "node_modules" || base == "dist" || base == "build" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			ext := filepath.Ext(path)
-			if ext == ".ts" || ext == ".tsx" {
-				tsCount++
-			}
-			return nil
-		})
-		return tsCount > 0
+		return hasJSOrTSSources(absPath)
 	}
 	return false
+}
+
+// IsJavaScriptProject returns true when absPath contains standalone JavaScript
+// sources without Go, Python, or Java markers, enabling markerless JS repositories.
+func IsJavaScriptProject(absPath string) bool {
+	return hasJSOrTSSources(absPath)
+}
+
+func hasJSOrTSSources(absPath string) bool {
+	found := false
+	_ = filepath.Walk(absPath, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			if path == absPath {
+				return nil
+			}
+			base := info.Name()
+			if strings.HasPrefix(base, ".") || base == "node_modules" || base == "dist" || base == "build" || base == "out" || base == "coverage" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if typescript.IsJSOrTSExtension(filepath.Ext(path)) {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // AnalyzeTypeScriptWorkspace converts a TypeScript Result to analyzer.Result
@@ -51,16 +68,31 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 		return nil, err
 	}
 
-	buildCtx := ResolveBuildContext(absPath, "typescript", "", nil)
+	hasTS := false
+	hasJS := false
+	for _, e := range tsResult.Entities {
+		if e.Language == "javascript" {
+			hasJS = true
+		} else {
+			hasTS = true
+		}
+	}
+	repoLang := "typescript"
+	if !hasTS && hasJS {
+		repoLang = "javascript"
+	}
+
+	buildCtx := ResolveBuildContext(absPath, repoLang, "", nil)
 	buildCtx.ActiveFilesCount = tsResult.Stats.Files
 	buildCtx.GraphFingerprint = tsResult.Fingerprint
 	buildCtx.ReceiptHash = buildCtx.ComputeReceiptHash()
 
 	result := &Result{
-		Fingerprint:  tsResult.Fingerprint,
-		AnalyzedAt:   time.Now().UTC(),
-		Source:       absPath,
-		BuildContext: buildCtx,
+		Fingerprint:     tsResult.Fingerprint,
+		AnalyzedAt:      time.Now().UTC(),
+		Source:          absPath,
+		TypeDiagnostics: append([]string(nil), tsResult.Diagnostics...),
+		BuildContext:    buildCtx,
 		Stats: Stats{
 			Files:            tsResult.Stats.Files,
 			Packages:         countUniquePackagesTS(tsResult.Entities),
@@ -73,6 +105,10 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 	}
 
 	for _, e := range tsResult.Entities {
+		lang := e.Language
+		if lang == "" {
+			lang = repoLang
+		}
 		result.Entities = append(result.Entities, Entity{
 			ID:          e.ID,
 			Kind:        mapTSKindToEntityKind(e.Kind),
@@ -85,7 +121,7 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 			LineStart:   e.LineStart,
 			LineEnd:     e.LineEnd,
 			Exported:    e.IsExported,
-			Language:    "typescript",
+			Language:    lang,
 			Signature:   e.Signature,
 		})
 	}
@@ -159,6 +195,8 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 				key := fromID + "|" + toID + "|" + ir.Type
 				if !seenEdges[key] {
 					seenEdges[key] = true
+					ir.From = fromID
+					ir.To = toID
 					result.Relationships = append(result.Relationships, ir)
 				}
 			}

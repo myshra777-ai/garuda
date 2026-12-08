@@ -163,12 +163,15 @@ func (p *Parser) Parse(_ context.Context, src []byte, path, moduleName string) (
 			}
 		}
 
-		// Top-level arrow function: `export const f = (...) => ...`, and
-		// unexported module-level helpers (only at column 0, so locals of
-		// a skipped body are not mistaken for module functions).
-		if reArrowStart.MatchString(line) && (strings.HasPrefix(trimmed, "export") || line == trimmed) {
+		// Top-level arrow/function expression or CommonJS exports assignment.
+		if (reArrowStart.MatchString(line) || reCJSFnStart.MatchString(line)) && (strings.HasPrefix(trimmed, "export") || strings.HasPrefix(trimmed, "module.") || line == trimmed) {
 			if ah, _, ok := parseMultiline(lines, i, parseArrowHeader); ok {
-				endIdx := findArrowBodyEnd(lines, i)
+				var endIdx int
+				if ah.arrow {
+					endIdx = findArrowBodyEnd(lines, i)
+				} else {
+					endIdx = findMatchingBraceLine(lines, i)
+				}
 				m.Functions = append(m.Functions, functionFromHeader(lines, ah, i, endIdx, ""))
 				i = endIdx
 				continue
@@ -180,6 +183,7 @@ func (p *Parser) Parse(_ context.Context, src []byte, path, moduleName string) (
 		// lines are not read as declarations.
 	}
 
+	extractCJSAndDynamic(src, m)
 	return m, nil
 }
 
