@@ -38,7 +38,7 @@ if [[ -x "$HOME/.garuda/toolchain/go/bin/go" ]]; then
     export PATH="$HOME/.garuda/toolchain/go/bin:$PATH"
 fi
 
-LDFLAGS="-s -w -X main.version=${VERSION}"
+LDFLAGS="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${SOURCE_COMMIT}"
 
 TARGETS=(
     "windows/amd64/garuda-${VERSION}-windows-amd64"
@@ -163,7 +163,7 @@ import sys
 out, version, commit = sys.argv[1:]
 identity = {"version": version, "source_commit": commit,
             "go_toolchain": subprocess.check_output(["go", "version"], text=True).strip(),
-            "cgo_enabled": False, "flags": ["-trimpath", "-s -w"]}
+            "cgo_enabled": False, "flags": ["-mod=readonly", "-trimpath", "-s -w", "-X main.version", "-X buildinfo.sourceCommit"]}
 Path(out, "release-provenance.json").write_text(json.dumps(identity, indent=2) + "\n")
 PYTHON
 (

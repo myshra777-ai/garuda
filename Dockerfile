@@ -14,12 +14,12 @@ COPY . .
 
 # Compile all 4 fully static, stripped binaries with version metadata
 ARG VERSION=v2.0.0-rc.1
-ARG COMMIT=release
+ARG COMMIT
 RUN mkdir -p /out && \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o /out/garuda ./cmd/garuda && \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o /out/garuda-api ./cmd/garuda-api && \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o /out/garuda-mcp ./cmd/garuda-mcp && \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o /out/garuda-talon ./cmd/garuda-talon
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${COMMIT}" -o /out/garuda ./cmd/garuda && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${COMMIT}" -o /out/garuda-api ./cmd/garuda-api && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${COMMIT}" -o /out/garuda-mcp ./cmd/garuda-mcp && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${COMMIT}" -o /out/garuda-talon ./cmd/garuda-talon
 
 # Stage 2: Minimal non-root runtime containing CLI, API, MCP Server & Talon Harness
 FROM scratch
