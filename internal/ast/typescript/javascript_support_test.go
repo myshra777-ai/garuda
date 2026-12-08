@@ -222,3 +222,73 @@ func TestAllowJSAndMixedJS_TSSelection(t *testing.T) {
 		t.Fatalf("no tsconfig mixed repo: expected 3 files, got %d", resNoTSC.Stats.Files)
 	}
 }
+
+func TestDynamicImportAndRequireIgnoreNonCodeLiterals(t *testing.T) {
+	tmp := t.TempDir()
+	writeJSFiles(t, tmp, map[string]string{
+		"package.json": `{"name":"string-literal-guard","private":true}`,
+		"real.mjs":     `export const ok = 1;`,
+		"interpolated.mjs": `export const dyn = 2;
+`,
+		"spec.ts": `import { describe } from 'vitest';
+export function verifyCSP() {
+  describe('CSP: dbt/validation must not generate code at import (#21276)', () => {});
+  const pgErr = 'Connect with sslmode=require (or verify-full)';
+  const dbl = "avoid calling import(untrusted) or require(dynamicPath) here";
+  const multi = ` + "`" + `
+    const fake = require('./nonexistent');
+    await import(fakeExpr);
+    exports.fakeFn = notReal;
+  ` + "`" + `;
+  const re = /import\(([^)]+)\)|require\(([^)]+)\)/g;
+  const member = { import(x: string) { return x; }, require(y: string) { return y; } };
+  member.import(pgErr);
+  member.require(dbl);
+  // Real interpolated dynamic import inside a template literal must still resolve:
+  const interpolated = ` + "`prefix ${await import('./interpolated.mjs')}`" + `;
+  // Real block-commented dynamic import must still resolve statically:
+  const staticCall = import(/* webpackChunkName: "real" */ './real.mjs');
+  // Real unresolvable nested-paren dynamic import must report full expression cleanly:
+  const nestedDyn = import(resolvePath(baseDir).href);
+  return { pgErr, dbl, multi, re, interpolated, staticCall, nestedDyn };
+}
+`,
+	})
+
+	res, err := AnalyzeDirectory(tmp)
+	if err != nil {
+		t.Fatalf("AnalyzeDirectory: %v", err)
+	}
+
+	modIDs := map[string]string{}
+	for _, e := range res.Entities {
+		if e.Kind == "module" {
+			modIDs[e.Name] = e.ID
+		}
+	}
+	hasImport := func(to string) bool {
+		for _, r := range res.Relationships {
+			if r.FromID == modIDs["spec"] && r.ToID == modIDs[to] && r.ClaimType == "IMPORTS" {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasImport("real") {
+		t.Errorf("expected spec -> real IMPORTS edge through webpack block comment")
+	}
+	if !hasImport("interpolated") {
+		t.Errorf("expected spec -> interpolated IMPORTS edge inside template interpolation")
+	}
+
+	diagJoined := strings.Join(res.Diagnostics, "\n")
+	for _, forbidden := range []string{"#21276", "or verify-full", "untrusted", "dynamicPath", "nonexistent", "fakeExpr", "pgErr", "dbl", "[^)]+"} {
+		if strings.Contains(diagJoined, forbidden) {
+			t.Errorf("unexpected string/regex/member false-positive diagnostic containing %q:\n%s", forbidden, diagJoined)
+		}
+	}
+	wantDyn := "UNRESOLVABLE_DYNAMIC_DYNAMIC_IMPORT: spec.ts:20 -> resolvePath(baseDir).href"
+	if !strings.Contains(diagJoined, wantDyn) {
+		t.Errorf("expected full balanced dynamic import diagnostic %q, got:\n%s", wantDyn, diagJoined)
+	}
+}
