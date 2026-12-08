@@ -1,10 +1,10 @@
 # Garuda engineering growth ledger
 
-Updated 2026-12-08. Append new results rather than replacing prior failures. The subject is Garuda and comparable tools, not the speed of AI agents.
+Updated 2026-12-09. Append new results rather than replacing prior failures. The subject is Garuda and comparable tools, not the speed of AI agents.
 
 ![Graph verification and architecture growth](../../assets/garuda-growth-dec2026.svg)
 
-[Machine-readable growth data](growth.csv) · [Detailed research record](RESEARCH_RECORD.md) · [Competitor register](COMPETITOR_REGISTER.md)
+[Full progress timeline](../../GARUDA_PROGRESS.md) · [Cross-series CSV](progress-timeline.csv) · [Machine-readable growth data](growth.csv) · [Detailed research record](RESEARCH_RECORD.md) · [Competitor register](COMPETITOR_REGISTER.md)
 
 ## Six dimensions
 
@@ -46,3 +46,8 @@ Historical broad governance parity is not the architecture matrix: P1 5/12, P2 3
 ## Append-only update schema
 
 For each future run record date, operator/tool, exact source/binary hashes, corpus version, configuration class, environment, ground truth, cases passed/failed/skipped/unsupported, timings and overhead, proof links, changes, limitations and release status. Add P9 Teams, P10 Harness and P11 competitor rows only after evidence is received. Do not backfill missing measurements as zero.
+
+## Antigravity research (AGY-0–2)
+
+Founder-supplied execution reports, not independently rerun here. [#186](https://github.com/myshra777-ai/garuda/pull/186) and [#187](https://github.com/myshra777-ai/garuda/pull/187) merged portable MCP naming, tenant/workspace isolation and hygiene fixes. [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8) consolidated BudgetExceeded. AGY-1 recorded 60/60 accepted schemas (from 0/60), 21/21 equivalent representative invocations, read-only rejection and post-merge live smoke. AGY-2 recorded 36/36 repeat builds, 130/130 selected labels, 12/12 architecture states, 9/9 Talon cases and four corrected JS fixtures on a combined candidate. Against a018c067, five repositories gained 6,877 entities and 3,360 relationships in total; seven had zero count delta. [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189) and [#190](https://github.com/myshra777-ai/garuda/pull/190) are merged; final merged verification remains pending. The 166-file manifest is reported, not yet a public raw bundle. Offline Go module resolution, a string-literal dynamic-import diagnostic false positive and outer-directory fixture filtering remain closure items. See [progress timeline](../../GARUDA_PROGRESS.md).
+
