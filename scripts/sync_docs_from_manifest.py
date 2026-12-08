@@ -189,6 +189,10 @@ def set_new_release(root, tag, date):
 
 def run(root, check_only):
     problems = []
+    server = json.loads(read(root, "server.json"))
+    description = server.get("description", "")
+    if not isinstance(description, str) or not 1 <= len(description) <= 100:
+        problems.append("server.json description must be 1–100 characters for the MCP Registry.")
     fixed = []
 
     manifest_path = os.path.join(root, "capabilities.json")

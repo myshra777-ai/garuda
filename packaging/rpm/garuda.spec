@@ -1,7 +1,7 @@
 Name:           garuda
 Version:        1.9.16
 Release:        1%{?dist}
-Summary:        Local-first AI change-control gate, Garuda Talon harness, financial audit & 54-tool MCP engine
+Summary:        Local-first AI change-control gate, Garuda Talon harness, financial audit & MCP engine
 License:        Apache-2.0
 URL:            https://github.com/myshra777-ai/garuda
 Source0:        https://github.com/myshra777-ai/garuda/releases/download/v%{version}/garuda-v%{version}-linux-amd64.tar.gz

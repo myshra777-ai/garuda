@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 class Garuda < Formula
-  desc "Local-first AI code change-control gate, active agent harness (Talon), financial audit & 54-tool MCP engine"
+  desc "Local-first AI code change-control gate, active agent harness (Talon), financial audit & MCP engine"
   homepage "https://github.com/myshra777-ai/garuda"
   version "1.9.16"
   license "Apache-2.0"
