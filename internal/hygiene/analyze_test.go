@@ -5,6 +5,7 @@ package hygiene
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/myshra777-ai/garuda/internal/analyzer"
@@ -273,5 +274,47 @@ func TestAnalyze_DefinesIsNotAUse(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("flush is only defined, never used, and should be listed: %+v", report.Findings)
+	}
+}
+
+func TestAnalyze_ExcludesTestSuitesWithoutSuppressingProduction(t *testing.T) {
+	entities := []analyzer.Entity{
+		{ID: "prod-handler", Name: "Handler", Kind: analyzer.KindClass, Package: "harness.server", File: "harness/server.py", Line: 10},
+		{ID: "test-handler", Name: "Handler", Kind: analyzer.KindClass, Package: "tests.test_adapters", File: "tests/test_adapters.py", Line: 46},
+		{ID: "prod-dup-a", Name: "BudgetExceeded", Kind: analyzer.KindClass, Package: "harness.budgets", File: "harness/budgets.py", Line: 15},
+		{ID: "prod-dup-b", Name: "BudgetExceeded", Kind: analyzer.KindClass, Package: "harness.errors", File: "harness/errors.py", Line: 26},
+		{ID: "test-fn", Name: "test_something", Kind: analyzer.KindFunction, Package: "tests.test_adapters", File: "tests/test_adapters.py", Line: 80},
+		{ID: "prod-tested", Name: "helper_called_by_test", Kind: analyzer.KindFunction, Package: "harness.server", File: "harness/server.py", Line: 30},
+		{ID: "prod-dead", Name: "unused_prod_helper", Kind: analyzer.KindFunction, Package: "harness.server", File: "harness/server.py", Line: 50},
+	}
+	rels := []analyzer.Relationship{
+		{From: "test-fn", To: "prod-tested", Type: string(analyzer.RelCalls)},
+		{From: "prod-handler", To: "prod-dup-a", Type: string(analyzer.RelReferences)},
+		{From: "prod-handler", To: "prod-dup-b", Type: string(analyzer.RelReferences)},
+	}
+
+	report := Analyze(entities, rels)
+
+	var dupNames []string
+	var unrefNames []string
+	for _, f := range report.Findings {
+		switch f.Kind {
+		case FindingDuplicateSymbolName:
+			dupNames = append(dupNames, f.Name)
+		case FindingStaticUnreferencedCandidate:
+			unrefNames = append(unrefNames, f.Name)
+		}
+	}
+
+	if !reflect.DeepEqual(dupNames, []string{"BudgetExceeded"}) {
+		t.Fatalf("duplicate names = %v, want [BudgetExceeded] only (test Handler must be excluded, prod BudgetExceeded preserved)", dupNames)
+	}
+	if !reflect.DeepEqual(unrefNames, []string{"Handler", "unused_prod_helper"}) {
+		t.Fatalf("unreferenced names = %v, want [Handler unused_prod_helper] (test Handler & test_something excluded, prod preserved)", unrefNames)
+	}
+	for _, f := range report.Findings {
+		if f.Kind == FindingStaticUnreferencedCandidate && strings.Contains(f.File, "tests/") {
+			t.Fatalf("test entity leaked into StaticUnreferencedCandidate: %+v", f)
+		}
 	}
 }

@@ -35,23 +35,67 @@ func isNoisySymbolName(name string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, ".")
 }
 
-// isEntryPoint reports whether a function is called by the runtime or the
-// test runner rather than by other code, so having no incoming edge is
-// expected: init, main, and Go test, benchmark, fuzz and example functions.
+// isTestEntryPointName reports Go or Python test-runner entry points.
 func isEntryPoint(entity analyzer.Entity) bool {
-	if entity.Kind != analyzer.KindFunction {
-		return false
+	if entity.Kind == analyzer.KindFunction || entity.Kind == analyzer.KindMethod {
+		switch entity.Name {
+		case "init", "main":
+			return true
+		}
+		for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+			if strings.HasPrefix(entity.Name, prefix) && strings.HasSuffix(entity.File, "_test.go") {
+				return true
+			}
+		}
+		if IsTestSource(entity.File, entity.Package) && (strings.HasPrefix(entity.Name, "test_") || strings.HasPrefix(entity.Name, "Test")) {
+			return true
+		}
 	}
-	switch entity.Name {
-	case "init", "main":
-		return true
-	}
-	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
-		if strings.HasPrefix(entity.Name, prefix) && strings.HasSuffix(entity.File, "_test.go") {
+	if entity.Kind == analyzer.KindStruct || entity.Kind == analyzer.KindClass {
+		if IsTestSource(entity.File, entity.Package) && strings.HasPrefix(entity.Name, "Test") {
 			return true
 		}
 	}
 	return false
+}
+
+// IsTestSource reports whether filePath or pkg belongs to test suites,
+// fixtures, mocks, or example code (mirroring store.ProductionCodeSQL).
+func IsTestSource(filePath, pkg string) bool {
+	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(filePath)))
+	if p != "" {
+		base := filepath.Base(p)
+		if base == "conftest.py" || (strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py")) {
+			return true
+		}
+		for _, suffix := range []string{
+			"_test.go", "_test.py",
+			".test.js", ".test.jsx", ".test.ts", ".test.tsx", ".test.mjs", ".test.cjs", ".test.py",
+			".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx", ".spec.mjs", ".spec.cjs", ".spec.py",
+		} {
+			if strings.HasSuffix(p, suffix) {
+				return true
+			}
+		}
+		for _, seg := range strings.Split(p, "/") {
+			switch seg {
+			case "test", "tests", "testdata", "testutil", "testutils", "testhelper", "testhelpers",
+				"testing", "test-util", "test-utils", "__tests__", "__fixtures__", "__mocks__",
+				"mock", "mocks", "fixture", "fixtures", "integration-test", "integration-tests",
+				"e2e", "example", "examples":
+				return true
+			}
+		}
+	}
+	pk := strings.ToLower(strings.TrimSpace(pkg))
+	if pk != "" {
+		for _, part := range strings.Split(pk, ".") {
+			if part == "test" || part == "tests" {
+				return true
+			}
+		}
+	}
+	return isTestDoublePackage(pkg)
 }
 
 // isTestDoublePackage reports whether a package only holds generated or
@@ -111,7 +155,8 @@ func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) 
 			entity.Kind == analyzer.KindFile ||
 			string(entity.Kind) == "external" ||
 			isNoisySymbolName(entity.Name) ||
-			isEntryPoint(entity) {
+			isEntryPoint(entity) ||
+			IsTestSource(entity.File, entity.Package) {
 			continue
 		}
 		line := entity.LineStart
@@ -138,7 +183,7 @@ func Analyze(entities []analyzer.Entity, relationships []analyzer.Relationship) 
 	byNameLoc := make(map[string]map[string]string)
 	for _, entity := range entities {
 		if isNoisySymbolName(entity.Name) || entity.Package == "" || string(entity.Kind) == "external" ||
-			isTestDoublePackage(entity.Package) {
+			IsTestSource(entity.File, entity.Package) {
 			continue
 		}
 		if byName[entity.Name] == nil {
