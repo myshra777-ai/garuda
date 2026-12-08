@@ -193,7 +193,7 @@ func TestCoverage_JSONShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"changed_files_analyzed", "changed_files_total", "gaps", "graph_available",
+		"changed_files_analyzed", "changed_files_total", "file_classes", "gaps", "graph_available",
 		"impacted_entities", "languages_analyzed", "non_code_files", "policies_evaluated",
 		"policy_decisions", "touched_entities", "unresolved_files", "unsupported_code_files", "verdict",
 	}
