@@ -10,16 +10,40 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type dbQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 // Evaluator runs a Policy against a workspace.
 type Evaluator struct {
 	pool *pgxpool.Pool
+	db   dbQuerier
 }
 
 func NewEvaluator(pool *pgxpool.Pool) *Evaluator {
-	return &Evaluator{pool: pool}
+	var db dbQuerier
+	if pool != nil {
+		db = pool
+	}
+	return &Evaluator{pool: pool, db: db}
+}
+
+func (e *Evaluator) querier() dbQuerier {
+	if e == nil {
+		return nil
+	}
+	if e.db != nil {
+		return e.db
+	}
+	if e.pool != nil {
+		return e.pool
+	}
+	return nil
 }
 
 func nonFixtureWhere(col string, includeFixtures bool) string {
@@ -43,7 +67,8 @@ func (e *Evaluator) countInScopeEntities(
 	subjectID string,
 	includeFixtures bool,
 ) int {
-	if e.pool == nil || workspaceID == uuid.Nil {
+	qDB := e.querier()
+	if qDB == nil || workspaceID == uuid.Nil {
 		return 0
 	}
 	// If caller explicitly targeted a fixture symbol (e.g. HandleCheckout), allow fixture scope
@@ -66,16 +91,6 @@ func (e *Evaluator) countInScopeEntities(
 	}
 
 	scopePkg := strings.TrimSpace(p.Scope.Package)
-	if scopePkg == "" {
-		for _, pred := range p.When {
-			if pred.Type == "layer_violation" {
-				if fl := paramString(pred.Params, "from_layer"); fl != "" {
-					scopePkg = fl
-					break
-				}
-			}
-		}
-	}
 	if scopePkg != "" {
 		shortPkg := scopePkg
 		if idx := strings.LastIndex(scopePkg, "/"); idx >= 0 {
@@ -84,6 +99,19 @@ func (e *Evaluator) countInScopeEntities(
 		q += fmt.Sprintf(" AND (COALESCE(e.package, '') ILIKE '%%' || $%d || '%%' OR COALESCE(e.file_path, '') ILIKE '%%' || $%d || '%%' OR COALESCE(e.package, '') = $%d)", argPos, argPos, argPos+1)
 		args = append(args, scopePkg, shortPkg)
 		argPos += 2
+	} else {
+		for _, pred := range p.When {
+			if pred.Type == "layer_violation" {
+				if fl := paramString(pred.Params, "from_layer"); fl != "" {
+					if _, err := regexp.Compile(fl); err == nil {
+						q += fmt.Sprintf(" AND (COALESCE(e.package, '') ~ $%d OR COALESCE(e.file_path, '') ~ $%d OR ($%d = 'internal/api' AND COALESCE(e.package, '') = 'api'))", argPos, argPos, argPos)
+						args = append(args, fl)
+						argPos++
+					}
+					break
+				}
+			}
+		}
 	}
 
 	if p.Scope.Pattern != "" {
@@ -95,7 +123,7 @@ func (e *Evaluator) countInScopeEntities(
 	}
 
 	var count int
-	_ = e.pool.QueryRow(ctx, q, args...).Scan(&count)
+	_ = qDB.QueryRow(ctx, q, args...).Scan(&count)
 	return count
 }
 
@@ -377,7 +405,7 @@ func (e *Evaluator) evalEntityExists(
 	}
 	q += " LIMIT " + fmt.Sprint(limit)
 
-	rows, err := e.pool.Query(ctx, q, args...)
+	rows, err := e.querier().Query(ctx, q, args...)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("entity_exists query: %w", err)
 	}
@@ -459,7 +487,7 @@ func (e *Evaluator) evalClaimExists(
 	}
 	q += " LIMIT " + fmt.Sprint(limit)
 
-	rows, err := e.pool.Query(ctx, q, args...)
+	rows, err := e.querier().Query(ctx, q, args...)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("claim_exists query: %w", err)
 	}
@@ -498,7 +526,7 @@ func (e *Evaluator) evalContradictionExists(
 ) (bool, Evidence, error) {
 	limit := paramInt(pred.Params, "limit", 25)
 
-	rows, err := e.pool.Query(ctx, `
+	rows, err := e.querier().Query(ctx, `
 		SELECT cv.id, cv.source_entity_id,
 		       COALESCE(cv.evidence_payload->>'raw_target', ''),
 		       COALESCE(cv.reason, '')
@@ -576,7 +604,7 @@ func (e *Evaluator) evalVerificationMissing(
 	}
 	q += " ORDER BY e.package ASC, e.name ASC LIMIT " + fmt.Sprint(limit)
 
-	rows, err := e.pool.Query(ctx, q, args...)
+	rows, err := e.querier().Query(ctx, q, args...)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("verification_missing query: %w", err)
 	}
@@ -615,7 +643,7 @@ func (e *Evaluator) evalLanguageMatches(
 	}
 
 	var count int
-	err := e.pool.QueryRow(ctx, `
+	err := e.querier().QueryRow(ctx, `
 		SELECT COUNT(*)::int FROM entities
 		WHERE tenant_id = $1 AND workspace_id = $2
 		  AND kind != 'external'
@@ -754,7 +782,7 @@ func (e *Evaluator) evalTransitiveClaimExists(
 		LIMIT $8
 	`
 
-	rows, err := e.pool.Query(ctx, q,
+	rows, err := e.querier().Query(ctx, q,
 		tenantID, workspaceID, claimType, fromPat, p.Scope.Package, maxDepth, toPat, limit,
 	)
 	if err != nil {
@@ -850,7 +878,7 @@ func (e *Evaluator) evalLayerViolationWithOpts(
 	}
 	q += " ORDER BY e1.name ASC, e2.name ASC LIMIT $5"
 
-	rows, err := e.pool.Query(ctx, q, tenantID, workspaceID, fromLayer, toLayer, limit)
+	rows, err := e.querier().Query(ctx, q, tenantID, workspaceID, fromLayer, toLayer, limit)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("layer_violation query: %w", err)
 	}
@@ -933,7 +961,7 @@ func (e *Evaluator) evalCycleExists(
 		ORDER BY depth ASC
 		LIMIT $4
 	`
-	rows, err := e.pool.Query(ctx, q, tenantID, workspaceID, maxDepth, limit)
+	rows, err := e.querier().Query(ctx, q, tenantID, workspaceID, maxDepth, limit)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("cycle_exists query: %w", err)
 	}
@@ -987,7 +1015,7 @@ func (e *Evaluator) evalBlastRadiusExceeds(
 		ORDER BY caller_count DESC
 		LIMIT $6
 	`
-	rows, err := e.pool.Query(ctx, q, tenantID, workspaceID, namePat, p.Scope.Package, maxCallers, limit)
+	rows, err := e.querier().Query(ctx, q, tenantID, workspaceID, namePat, p.Scope.Package, maxCallers, limit)
 	if err != nil {
 		return false, Evidence{}, fmt.Errorf("blast_radius_exceeds query: %w", err)
 	}
