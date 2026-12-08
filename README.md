@@ -81,7 +81,7 @@ Commercial features in a dashboard preview or repository do not imply production
 
 [Explore the full timeline, architecture diagram and six growth dimensions](GARUDA_PROGRESS.md).
 
-**Development update (9 December 2026):** AGY-1 portable MCP naming and isolation and AGY-2 JavaScript, policy and Doctor corrections are merged. AGY-2 candidate results: 36/36 graph builds, 130/130 selected labels, 12/12 architecture states and 9/9 Talon scenarios. Final merged acceptance is pending. The latest stable download is v1.9.16; #181 remains a distribution gate.
+**Development update (9 December 2026):** AGY-1 portable MCP naming and isolation and AGY-2 JavaScript, policy and Doctor corrections are merged. AGY-2 candidate results: 36/36 graph builds, 130/130 selected labels, 12/12 architecture states and 9/9 Talon scenarios. Final merged acceptance is pending. The [latest published stable download](https://github.com/myshra777-ai/garuda/releases/latest) is distinct from the current development version; [release history](docs/RELEASE_HISTORY.md) records the versions and #181 remains a distribution gate.
 
 | Evidence | Result |
 |---|---|
@@ -168,6 +168,26 @@ claude mcp add --transport http garuda http://127.0.0.1:8096/mcp
 This works directly for clients that run on your computer: Claude Code, Cursor, Windsurf, VS Code, Codex CLI and Gemini CLI. Remote clients require a reachable HTTPS endpoint and suitable authentication. The HTTP/OAuth implementation is not evidence of live compatibility with every provider or public multi-user deployment readiness. Use an isolated, scoped test deployment; do not expose a personal development database. Setup for each client: [`docs/MCP_HTTP.md`](docs/MCP_HTTP.md).
 
 Your assistant gets **60 tools** (47 read-only) and **6 skills**: [`pre-edit-governance`](skills/pre-edit-governance/SKILL.md), [`change-impact`](skills/change-impact/SKILL.md), [`post-edit-verification`](skills/post-edit-verification/SKILL.md), [`violation-repair`](skills/violation-repair/SKILL.md), [`architecture-review`](skills/architecture-review/SKILL.md) and [`evidence-verification`](skills/evidence-verification/SKILL.md). Plugins and the URL connection need Garuda installed first.
+
+## Cross-agent continuity: the context is bound to the graph, not to the model
+
+Claude Code can make an edit on Monday. Codex can review it on Tuesday. Cursor can address a BLOCK on Wednesday. Gemini or Antigravity can inspect the next change. Each authorized client can retrieve the same graph-derived facts, applicable rules and recorded evidence for an equivalent repository revision, workspace, policy and build configuration — without importing another model's conversation.
+
+```mermaid
+flowchart TD
+    A[Claude Code: edit] --> G[Garuda: shared graph and rules]
+    B[Codex: review] --> G
+    C[Cursor: repair] --> G
+    D[Gemini / Antigravity: verify] --> G
+    G --> E[Evidence and persisted checkpoints]
+    E --> H[Harness: portable run manifests]
+    H -. authorized resume .-> B
+    H -. authorized resume .-> D
+```
+
+The free Engine exposes persisted task/checkpoint operations through `garuda.create_task`, `garuda.handoff` and `garuda.resume` (write authorization required). A handoff transfers task ownership and creates a resumable checkpoint; resume consumes that checkpoint. Harness extends this with portable run manifests and supported CLI adapters. See [MCP API](docs/API.md) and [product editions](docs/EDITIONS.md).
+
+This is model-independent engineering context, not a transfer of hidden model state, chat transcripts or model weights. Context must be refreshed when code or policies change. An agent's reasoning and generated changes can still differ. Cross-provider production recovery and authorization remain acceptance gates; the weekday scenario illustrates the intended workflow, not a completed four-client benchmark.
 
 ## How it works
 
