@@ -1,0 +1,7 @@
+metric,run4,phase_one,phase_two,unit
+repeatable_graph_builds,36,36,36,count
+labeled_violations_detected,130,130,130,count
+reconstructed_architecture_correct,,4,12,count
+historical_governance_matches,,5,3,count
+harness_tests_passed,,89,93,count
+evidence_checksum_entries,,882,976,count
