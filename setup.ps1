@@ -174,7 +174,8 @@ if ($Password.Length -lt 8) {
 # which other local users can read in the process list).
 $env:GARUDA_PASSWORD = $Password
 
-$DbUrl = if ($env:DATABASE_URL) { $env:DATABASE_URL } else { "postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable" }
+$DefaultDbUrl = "postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable"
+$DbUrl = if ($env:DATABASE_URL) { $env:DATABASE_URL } else { $DefaultDbUrl }
 $env:PORT = "$Port"
 $env:DATABASE_URL = $DbUrl
 $env:CONTROL_DATABASE_URL = $DbUrl
@@ -278,6 +279,7 @@ if (Test-TcpPort "127.0.0.1" $Port) {
 
 # 2. Ensure PostgreSQL is running on port 5433 (Docker or Portable Zero-Admin PostgreSQL)
 Write-Host "[2/7] Verifying PostgreSQL database on 127.0.0.1:5433..." -ForegroundColor Yellow
+if ($DbUrl -eq $DefaultDbUrl) {
 if (-not (Test-TcpPort "127.0.0.1" 5433)) {
     $dockerReady = $false
     if (Get-Command docker -ErrorAction SilentlyContinue) {
@@ -320,8 +322,8 @@ if (-not (Test-TcpPort "127.0.0.1" 5433)) {
 
         $env:PATH = "$PgBinDir;$env:PATH"
         if (-not (Test-Path (Join-Path $PgDataDir "PG_VERSION"))) {
-            if (Test-Path $PgDataDir) {
-                Remove-Item -Path $PgDataDir -Recurse -Force -ErrorAction SilentlyContinue
+            if ((Test-Path $PgDataDir) -and (Get-ChildItem -LiteralPath $PgDataDir -Force | Select-Object -First 1)) {
+                throw "Refusing to initialize a nonempty PostgreSQL data directory: $PgDataDir"
             }
             Write-Host "  [*] Initializing local PostgreSQL cluster in $PgDataDir..."
             $initDbExe = Join-Path $PgBinDir "initdb.exe"
@@ -335,37 +337,22 @@ if (-not (Test-TcpPort "127.0.0.1" 5433)) {
             }
         }
 
-        $stalePid = Join-Path $PgDataDir "postmaster.pid"
         $pgCtlExe = Join-Path $PgBinDir "pg_ctl.exe"
-        $existingPgStatus = Invoke-QuietCmd "`"$pgCtlExe`" -D `"$PgDataDir`" status"
-        if (($existingPgStatus -eq 0) -and (-not (Test-TcpPort "127.0.0.1" 5433))) {
-            if (Test-Path $PgLog) {
-                Write-Host "  --- Last 100 lines of PostgreSQL log ---" -ForegroundColor Red
-                Get-Content $PgLog -Tail 100 | ForEach-Object { Write-Host $_ }
-            }
-            throw "PostgreSQL reports that the cluster is running but port 5433 is not accepting connections. The installer will not delete a live postmaster.pid; inspect $PgLog."
+        Write-Host "  [*] Starting local PostgreSQL with pg_ctl's restricted Windows token..."
+        $pgArgs = @("-D", ('"' + $PgDataDir + '"'), "-l", ('"' + $PgLog + '"'), "-w", "-t", "45", "-o", '"-p 5433 -c listen_addresses=127.0.0.1"', "start")
+        $start = Start-Process -FilePath $pgCtlExe -ArgumentList $pgArgs -WindowStyle Hidden -PassThru
+        if (-not $start.WaitForExit(60000)) {
+            $start.Kill()
+            throw "Timed out waiting for pg_ctl. Inspect $PgLog; the data directory was retained."
         }
-        if (($existingPgStatus -ne 0) -and (Test-Path $stalePid)) {
-            Remove-Item -Path $stalePid -Force -ErrorAction SilentlyContinue
+        if ($start.ExitCode -ne 0) { throw "pg_ctl failed to start PostgreSQL. Inspect $PgLog." }
+        $psql = Join-Path $PgBinDir "psql.exe"
+        & $psql -X -w -h 127.0.0.1 -p 5433 -U test -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE garuda_test"
+        if ($LASTEXITCODE -ne 0) {
+            & $psql -X -w -h 127.0.0.1 -p 5433 -U test -d garuda_test -v ON_ERROR_STOP=1 -c "SELECT 1"
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL did not accept SQL for garuda_test." }
         }
 
-        Write-Host "  [*] Starting local PostgreSQL server on port 5433..."
-        $pgCtlExe = Join-Path $PgBinDir "pg_ctl.exe"
-        $postgresExe = Join-Path $PgBinDir "postgres.exe"
-        # Start the server directly and detached. Going through "pg_ctl start" inside
-        # cmd.exe blocked forever on a real Windows PC even though the server was
-        # already accepting connections, so the script never moved on.
-        $pgArgs = @("-D", "`"$PgDataDir`"", "-p", "5433", "-c", "listen_addresses=127.0.0.1")
-        Start-Process -FilePath $postgresExe -ArgumentList $pgArgs -WindowStyle Hidden -RedirectStandardOutput "$PgLog.out" -RedirectStandardError $PgLog
-        Write-Host -NoNewline "  [*] Waiting for PostgreSQL to accept connections"
-        for ($i = 0; $i -lt 90; $i++) {
-            if (Test-PostgresServerReady) { break }
-            Write-Host -NoNewline "."
-            Start-Sleep -Seconds 1
-        }
-        Write-Host ""
-        $createDbExe = Join-Path $PgBinDir "createdb.exe"
-        $null = Invoke-QuietCmd "`"$createDbExe`" -h 127.0.0.1 -p 5433 -U test garuda_test"
     }
 }
 
@@ -383,6 +370,14 @@ if (-not $postgresReady) {
     throw "PostgreSQL did not become ready on 127.0.0.1:5433. Check $pgLog for details."
 }
 Write-Host "  [OK] PostgreSQL listener probe passed on 127.0.0.1:5433; garuda init verifies database connectivity" -ForegroundColor Green
+
+} else {
+    $configuredDb = [uri]$DbUrl
+    if (-not (Test-TcpPort $configuredDb.Host $(if ($configuredDb.Port -gt 0) { $configuredDb.Port } else { 5432 }))) {
+        throw "The PostgreSQL listener configured by DATABASE_URL is unavailable."
+    }
+    Write-Host "  [OK] Using the configured PostgreSQL instance; garuda init verifies authenticated database access."
+}
 
 # 3. Ensure Go Toolchain & Build Garuda Binaries in 1 Command (Zero manual install required)
 Write-Host "[3/7] Preparing Garuda binaries (garuda.exe, garuda-api.exe, garuda-mcp.exe, garuda-talon.exe)..." -ForegroundColor Yellow

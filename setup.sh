@@ -154,7 +154,8 @@ export GARUDA_PASSWORD
 
 WORKSPACE="${GARUDA_WORKSPACE:-$(basename "$REPO_ROOT")}"
 API_PORT="${GARUDA_PORT:-${PORT:-8080}}"
-RAW_DB_URL="${DATABASE_URL:-postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable}"
+DEFAULT_DB_URL="postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable"
+RAW_DB_URL="${DATABASE_URL:-$DEFAULT_DB_URL}"
 DB_URL="${RAW_DB_URL//@localhost:/@127.0.0.1:}"
 
 # Host and port of the database, to decide whether we manage a local PostgreSQL.
@@ -164,7 +165,7 @@ DB_HOST="${DB_HOSTPORT%%:*}"
 DB_PORT="${DB_HOSTPORT##*:}"
 [[ "$DB_PORT" == "$DB_HOSTPORT" ]] && DB_PORT="5432"
 MANAGE_LOCAL_PG="false"
-if [[ ( "$DB_HOST" == "127.0.0.1" || "$DB_HOST" == "localhost" ) && "$DB_PORT" == "5433" ]]; then
+if [[ "$DB_URL" == "$DEFAULT_DB_URL" ]]; then
     MANAGE_LOCAL_PG="true"
 fi
 
@@ -316,6 +317,7 @@ discover_postgres_path() {
     for pg_candidate in "${pg_candidates[@]}"; do
         if [[ -d "$pg_candidate" && -x "$pg_candidate/pg_ctl" ]]; then
             export PATH="$pg_candidate:$PATH"
+            break
         fi
     done
     shopt -u nullglob 2>/dev/null || true
@@ -372,12 +374,21 @@ init_and_start_pg_cluster() {
     local pg_log="${DATA_DIR}/postgres.log"
 
     if [[ ! -f "${pg_data}/PG_VERSION" ]]; then
-        rm -rf "$pg_data"
+        if [[ -L "$pg_data" ]] || [[ -d "$pg_data" && -n "$(find "$pg_data" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+            echo "  [ERROR] Refusing to initialize nonempty PostgreSQL directory: $pg_data" >&2
+            return 1
+        fi
         mkdir -p "$pg_data"
         chmod 700 "$pg_data"
         echo "  [*] Initializing user-space PostgreSQL cluster in ${pg_data}..."
-        LC_ALL=C LANG=C initdb -D "$pg_data" -U test -A trust -E UTF8 --no-locale >/dev/null 2>&1 || \
-            LC_ALL=C LANG=C initdb -D "$pg_data" -A trust -E UTF8 --no-locale >/dev/null 2>&1
+        local pg_pwfile
+        pg_pwfile="$(mktemp "${RUN_DIR}/pg-password.XXXXXXXX")" || return 1
+        printf '%s\n' test > "$pg_pwfile"
+        if ! LC_ALL=C LANG=C initdb -D "$pg_data" -U test --auth=scram-sha-256 --pwfile="$pg_pwfile" -E UTF8 --no-locale; then
+            rm -f "$pg_pwfile"
+            return 1
+        fi
+        rm -f "$pg_pwfile"
         if [[ -f "${pg_data}/postgresql.conf" ]]; then
             cat >> "${pg_data}/postgresql.conf" <<PGCONF
 
@@ -392,14 +403,7 @@ PGCONF
     fi
 
     if ! test_tcp_port 127.0.0.1 5433; then
-        rm -f "${pg_data}/postmaster.pid" "${RUN_DIR}/.s.PGSQL.5433.lock" 2>/dev/null || true
-        LC_ALL=C LANG=C pg_ctl -D "$pg_data" -l "$pg_log" -o "-h 127.0.0.1 -p 5433 -k ${RUN_DIR}" start >/dev/null 2>&1 || true
-        for _ in $(seq 1 25); do
-            if test_tcp_port 127.0.0.1 5433; then
-                return 0
-            fi
-            sleep 0.3
-        done
+        LC_ALL=C LANG=C pg_ctl -D "$pg_data" -l "$pg_log" -w -t 45 start || return 1
     fi
     test_tcp_port 127.0.0.1 5433
 }
@@ -437,51 +441,44 @@ ensure_userspace_postgres() {
             echo "          Run ./setup.sh as a regular user, or point DATABASE_URL at an existing database." >&2
             exit 1
         fi
-        if ! init_and_start_pg_cluster "$pg_data"; then
-            # Only rebuild the cluster if it is ours and nothing is running from it.
-            echo "  [*] PostgreSQL did not start -- re-initializing the Garuda user-space cluster in ${pg_data}..."
-            LC_ALL=C LANG=C pg_ctl -D "$pg_data" -m immediate stop >/dev/null 2>&1 || true
-            rm -rf "$pg_data"
-            init_and_start_pg_cluster "$pg_data" || true
-        fi
+        init_and_start_pg_cluster "$pg_data"
+    else
+        echo "  [ERROR] No supported PostgreSQL server tools found." >&2
+        return 1
     fi
 }
 
+ensure_postgres_client() {
+    if command -v psql >/dev/null 2>&1; then
+        return 0
+    fi
+    # The portable server archive need not include a client.
+    if [[ "$PLATFORM_OS" == "darwin" ]] && command -v brew >/dev/null 2>&1; then
+        brew install -q postgresql@16 || return 1
+        local client_dir
+        client_dir="$(brew --prefix postgresql@16)/bin" || return 1
+        export PATH="$client_dir:$PATH"
+    fi
+    command -v psql >/dev/null 2>&1
+}
+
+postgres_sql_ready() {
+    PGCONNECT_TIMEOUT=2 psql -X -w -v ON_ERROR_STOP=1 "$DB_URL" -Atqc "SELECT 1" >/dev/null 2>&1
+}
+
 provision_pg_role_and_db() {
-    if ! command -v psql >/dev/null 2>&1; then
-        return 0
-    fi
-    # Ensure pg_hba.conf in the user-space cluster permits trust auth on 127.0.0.1
-    if [[ -f "${DATA_DIR}/pg/pg_hba.conf" ]] && ! grep -q "garuda-trust-rule" "${DATA_DIR}/pg/pg_hba.conf" 2>/dev/null; then
-        local tmp_hba="${DATA_DIR}/pg/pg_hba.conf.tmp"
-        {
-            echo "# garuda-trust-rule"
-            echo "local all all trust"
-            echo "host all all 127.0.0.1/32 trust"
-            echo "host all all ::1/128 trust"
-            cat "${DATA_DIR}/pg/pg_hba.conf"
-        } > "$tmp_hba" && mv "$tmp_hba" "${DATA_DIR}/pg/pg_hba.conf"
-        pg_ctl -D "${DATA_DIR}/pg" reload >/dev/null 2>&1 || true
-    fi
-
-    local db_user
-    for db_user in "test" "${USER:-}" "$(whoami 2>/dev/null || true)" "postgres"; do
-        [[ -z "$db_user" ]] && continue
-        PGPASSWORD=test psql -h 127.0.0.1 -p 5433 -U "$db_user" -d postgres -tc "SELECT 1 FROM pg_roles WHERE rolname='test'" 2>/dev/null | grep -q 1 || \
-            PGPASSWORD=test psql -h 127.0.0.1 -p 5433 -U "$db_user" -d postgres -c "CREATE ROLE test WITH SUPERUSER LOGIN PASSWORD 'test';" >/dev/null 2>&1 || \
-            psql -h "${RUN_DIR}" -p 5433 -U "$db_user" -d postgres -c "CREATE ROLE test WITH SUPERUSER LOGIN PASSWORD 'test';" >/dev/null 2>&1 || true
-        PGPASSWORD=test psql -h 127.0.0.1 -p 5433 -U "$db_user" -d postgres -c "ALTER ROLE test WITH SUPERUSER LOGIN PASSWORD 'test';" >/dev/null 2>&1 || true
-        PGPASSWORD=test psql -h 127.0.0.1 -p 5433 -U "$db_user" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='garuda_test'" 2>/dev/null | grep -q 1 || \
-            PGPASSWORD=test psql -h 127.0.0.1 -p 5433 -U "$db_user" -d postgres -c "CREATE DATABASE garuda_test OWNER test;" >/dev/null 2>&1 || \
-            PGPASSWORD=test createdb -h 127.0.0.1 -p 5433 -U "$db_user" -O test garuda_test >/dev/null 2>&1 || \
-            createdb -h "${RUN_DIR}" -p 5433 -O test garuda_test >/dev/null 2>&1 || true
-    done
-
-    # Verify real SQL connectivity as the configured user
-    if psql "$DB_URL" -c "SELECT 1;" >/dev/null 2>&1; then
-        return 0
-    fi
-    return 1
+    ensure_postgres_client || {
+        echo "  [ERROR] psql is required to provision and verify the managed database." >&2
+        return 1
+    }
+    if postgres_sql_ready; then return 0; fi
+    # Only change the Garuda-managed cluster, never another listener on this port.
+    local pg_data="${DATA_DIR}/pg" actual_data
+    [[ -f "$pg_data/PG_VERSION" ]] && pg_ctl -D "$pg_data" status >/dev/null 2>&1 || return 1
+    actual_data="$(PGCONNECT_TIMEOUT=2 PGPASSWORD=test psql -X -h 127.0.0.1 -p 5433 -U test -d postgres -w -Atqc 'SHOW data_directory')" || return 1
+    [[ "$(cd -- "$pg_data" && pwd -P)" == "$actual_data" ]] || return 1
+    PGCONNECT_TIMEOUT=2 PGPASSWORD=test psql -X -h 127.0.0.1 -p 5433 -U test -d postgres -w -v ON_ERROR_STOP=1 -c 'CREATE DATABASE garuda_test' >/dev/null || postgres_sql_ready || return 1
+    postgres_sql_ready
 }
 
 discover_postgres_path
@@ -530,9 +527,8 @@ if [[ "$MANAGE_LOCAL_PG" == "true" ]]; then
     fi
 
     if ! provision_pg_role_and_db; then
-        echo "  [*] PostgreSQL on :5433 rejected user 'test' -- healing the user-space cluster in ${DATA_DIR}/pg..."
-        ensure_userspace_postgres
-        provision_pg_role_and_db || true
+        echo "  [ERROR] Cannot verify the managed PostgreSQL database. Check the listener or set DATABASE_URL for an existing instance. No cluster was reset." >&2
+        exit 1
     fi
     echo "  [OK] PostgreSQL connection and 'garuda_test' database verified on 127.0.0.1:5433"
 else
@@ -541,7 +537,13 @@ else
         echo "          Start that database, or unset DATABASE_URL to use the bundled local PostgreSQL." >&2
         exit 1
     fi
-    echo "  [OK] Using the database from DATABASE_URL (${DB_HOST}:${DB_PORT})"
+    if command -v psql >/dev/null 2>&1; then
+        if ! postgres_sql_ready; then
+            echo "  [ERROR] The configured PostgreSQL database did not accept authenticated SQL." >&2
+            exit 1
+        fi
+    fi
+    echo "  [OK] Using the database from DATABASE_URL (${DB_HOST}:${DB_PORT}); garuda init verifies database access"
 fi
 
 # ---------------------------------------------------------------------------
