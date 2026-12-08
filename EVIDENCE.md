@@ -490,3 +490,7 @@ psql "$DATABASE_URL" -c "
 - [vscode-extension/](vscode-extension) — VS Code integration source.
 
 Historical evidence documents may contain earlier corpus sizes or MCP check totals. Such entries should be read as historical milestones; the current MCP & Talon reference result is `63/63` (`scripts/mcp_verify.py`) alongside `24/24` strict ground-truth compiler benchmarks (`make benchmark-strict`) and the current public product surface is documented in `README.md`, `PLAYBOOK.md`, and `docs/SPECS.md`.
+
+## Roadmap versus evidence
+
+The [vision](VISION.md), [roadmap](ROADMAP.md) and [Knowledge Base design direction](docs/KNOWLEDGE_BASE.md) describe intended future capabilities, not test outcomes. Future KB evidence should independently measure permission isolation, provenance, code-link resolution, lifecycle classification, stale-link detection and event recovery. Keep reported, reproduced, corrected and released results separate.
