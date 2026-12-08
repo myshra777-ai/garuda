@@ -429,3 +429,15 @@ func TestClaudeAudit_NewToolsWorkCleanly(t *testing.T) {
 		t.Errorf("expected claims_extracted=0 on empty isolated workspace, got %v", im["claims_extracted"])
 	}
 }
+
+func TestTalonVerificationWithoutDatabaseCannotAllow(t *testing.T) {
+	for _, tc := range []struct{ mode, outcome string }{{"standard", "REVIEW"}, {"strict", "BLOCK"}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("GARUDA_COVERAGE_GATE", tc.mode)
+			_, result := callToolJSON(t, &MCPServer{}, "garuda.talon_verify_edit", map[string]interface{}{"workspace": "default"})
+			if result["outcome"] != tc.outcome || result["agent_should_proceed"] != false {
+				t.Fatalf("missing database returned %v", result)
+			}
+		})
+	}
+}

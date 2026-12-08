@@ -165,6 +165,10 @@ func Migrate(connString string, migrationsDir string) error {
 		   AND wm.user_id = u.id
 		   AND w.tenant_id = '00000000-0000-0000-0000-000000000001'
 		   AND u.email NOT IN ('admin@local', 'myshra777@gmail.com')
+		   AND NOT EXISTS (
+		       SELECT 1 FROM tenants installation
+		        WHERE installation.id = w.tenant_id AND installation.owner_user_id = u.id
+		   )
 		   AND EXISTS (
 		       SELECT 1 FROM tenant_members tm2
 		        WHERE tm2.user_id = u.id
@@ -176,6 +180,10 @@ func Migrate(connString string, migrationsDir string) error {
 		 WHERE tm.user_id = u.id
 		   AND tm.tenant_id = '00000000-0000-0000-0000-000000000001'
 		   AND u.email NOT IN ('admin@local', 'myshra777@gmail.com')
+		   AND NOT EXISTS (
+		       SELECT 1 FROM tenants installation
+		        WHERE installation.id = tm.tenant_id AND installation.owner_user_id = u.id
+		   )
 		   AND EXISTS (
 		       SELECT 1 FROM tenant_members tm2
 		        WHERE tm2.user_id = u.id
@@ -224,7 +232,13 @@ BEGIN
           FROM users
          WHERE LOWER(email) NOT IN ('admin@local', 'myshra777@gmail.com')
     LOOP
-        IF rec.atype != 'team_member' AND (rec.primary_tenant_id IS NULL OR rec.primary_tenant_id = '00000000-0000-0000-0000-000000000001') THEN
+        IF rec.atype != 'team_member'
+           AND (rec.primary_tenant_id IS NULL OR rec.primary_tenant_id = '00000000-0000-0000-0000-000000000001')
+           AND NOT EXISTS (
+               SELECT 1 FROM tenants installation
+               JOIN tenant_members owner ON owner.tenant_id = installation.id AND owner.user_id = rec.id AND owner.role = 'owner'
+               WHERE installation.id = rec.primary_tenant_id AND installation.owner_user_id = rec.id
+           ) THEN
             -- Check if user already owns a non-canonical tenant
             SELECT id INTO new_tid FROM tenants WHERE owner_user_id = rec.id AND id != '00000000-0000-0000-0000-000000000001' LIMIT 1;
             IF new_tid IS NULL THEN
