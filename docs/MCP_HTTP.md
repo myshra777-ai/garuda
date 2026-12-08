@@ -2,6 +2,10 @@
 
 `garuda-mcp --http` serves Garuda's MCP tools over HTTP, so AI clients can add Garuda by URL instead of launching a local command.
 
+## Development interoperability note
+
+Antigravity CLI 1.5.25 was tested over local stdio with `GARUDA_MCP_TOOL_NAMING=portable` (merged #186). All 60 schemas were accepted; representative calls and negative scope checks passed. Canonical dotted names remain the default. This is development evidence, not a guarantee for the older stable download or every remote client. Public multi-user endpoint acceptance and ChatGPT plugin publication are separate workstreams. See [progress timeline](../GARUDA_PROGRESS.md).
+
 ## First, which kind of client do you have?
 
 Where the client runs decides what URL works.
@@ -10,8 +14,8 @@ Where the client runs decides what URL works.
 | :--- | :--- | :--- | :--- |
 | Claude Code, Cursor, Windsurf, VS Code, Codex CLI, Gemini CLI | Your computer | `http://127.0.0.1:8096/mcp` | **Yes** |
 | Claude Desktop | Your computer | A local command (stdio) | **Yes**, with the stdio config below |
-| Devin | Devin's cloud | A public HTTPS URL and a token or workspace key | **Yes**, through a tunnel (section 3) |
-| claude.ai, ChatGPT, the Gemini app | The provider's cloud | A public HTTPS URL and OAuth sign-in | **Yes**, through a tunnel and Garuda's OAuth sign-in (section 4); new, and covered by automated tests of the full flow but not yet tried against each app |
+| Devin | Devin's cloud | A public HTTPS URL and a token or workspace key | Configuration supported; live client acceptance not established here (section 3) |
+| claude.ai, ChatGPT, the Gemini app | The provider's cloud | A public HTTPS URL and OAuth sign-in | Configuration supported via OAuth (section 4); automated flow tests are not live acceptance of each app |
 
 Web apps such as the Gemini app, claude.ai and ChatGPT connect from their own servers, not from your browser. They cannot reach `127.0.0.1` on your laptop (that address means "this machine" to them), so a local URL always fails there with "could not be reached". `https://127.0.0.1:8096` fails everywhere unless you have set up a certificate (below), because the server speaks plain HTTP by default.
 

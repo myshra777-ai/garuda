@@ -4,6 +4,10 @@ Every Garuda release is documented around four engineering questions: **what was
 
 ---
 
+## Development after v1.9.16 (not a stable release entry)
+
+[Garuda progress over time](../GARUDA_PROGRESS.md) documents RC1, subsequent research and merged AGY changes. The latest published stable version remains v1.9.16 as of 9 December 2026; stable distribution gate #181 and final merged acceptance remain pending.
+
 ## v1.9.16 — 2026-12-04 (P5 Contract Intelligence, P7 Runtime OTel Reconciliation, 60 MCP Tools & Truth Sync)
 
 ### 1. What Was Broken (and How It Was Found)

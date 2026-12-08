@@ -1,6 +1,6 @@
 # Garuda Evidence & Verification Summary
 
-> December 2026 update: [research record](docs/benchmarks/RESEARCH_RECORD.md), [longitudinal growth](docs/benchmarks/GROWTH.md), [comparative register](docs/benchmarks/COMPETITOR_REGISTER.md), and [public Phase Eight corpus](docs/benchmarks/phase-eight-engine/README.md). Earlier evidence below remains historical. RC1 binary hash discrepancy is tracked in the research record.
+> December 2026 update: [research record](docs/benchmarks/RESEARCH_RECORD.md), [longitudinal growth](docs/benchmarks/GROWTH.md), [comparative register](docs/benchmarks/COMPETITOR_REGISTER.md), and [public Phase Eight corpus](docs/benchmarks/phase-eight-engine/README.md). [Progress timeline](GARUDA_PROGRESS.md) includes AGY-1 and AGY-2 candidate observations and source merge status. Earlier evidence below remains historical. RC1 binary hash discrepancy is tracked in the research record.
 
 **Latest reported evidence (8 December 2026):** [December benchmark corpus, interim results and limitations](docs/benchmarks/DECEMBER_2026.md). The December Codex laboratory results include unreleased corrections and unresolved historical governance discrepancies. The sections below preserve historical evidence.
 

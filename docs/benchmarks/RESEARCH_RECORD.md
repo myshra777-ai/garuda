@@ -1,6 +1,6 @@
 # Garuda research record — December 2026
 
-Status: public research ledger, updated 8 December 2026. This record distinguishes founder-reported historical experiments, published reproducibility data, and pending experiments. It is not an independent certification.
+Status: public research ledger, updated 9 December 2026. This record distinguishes founder-reported historical experiments, published reproducibility data, and pending experiments. It is not an independent certification.
 
 ## Research protocol
 
@@ -20,7 +20,7 @@ The founder's December 7 Run 4 final report (15 pages, title *Garuda Engine Benc
 | METER-1 rule scenarios | 1/4 | 4/4 | Same historical patch |
 | Graph builds | 36/36 | 36/36 | Run 4 and subsequent main confirmation, not summed into Codex phases |
 
-Run 4 quiet-machine aggregate: 250 s, median 16.1 s; subsequent main confirmation reported 228 s, median 14.6 s. The report describes recovered Go init functions and Python functions after SQL strings. These measurements describe the historical build and timing convention, not current cross-tool latency. Six completed cross-machine comparisons matched; the complete second-machine run was not available.
+Run 4 quiet-machine aggregate: 250 s, median 16.1 s; subsequent main confirmation reported 228 s, median 14.6 s. The report describes recovered Go init functions and Python functions after SQL strings. These measurements describe the historical build and timing convention, not current cross-tool latency. The earlier report described six completed comparisons; recovered Run 2 laptop/cloud summaries report 12/12 normalized matches, with different governance verdict classes (3 BLOCK/9 ALLOW locally versus 3 BLOCK/9 WARN in cloud). Raw public export and configuration reconciliation remain pending.
 
 Historical AWS experiment (founder-reported, raw logs not published): one retired application, seven detected services despite a misleading prompt suggesting ten; reported report generation with Claude plus Garuda 3.11 min versus 20.36 min without. Timing notation and matched protocol require verification. Not a general speed, token, accuracy or production cloud claim.
 
@@ -54,11 +54,15 @@ Rule labels: OpenMeter context 37, slog.Default 5, panic 23; Polar session.commi
 
 Historical Phase Two broad governance parity 3/12 is preserved. Later reconstructed outcomes do not establish exact historical database state; original snapshot unavailable.
 
+## Antigravity research (AGY-0–2)
+
+Founder-supplied execution reports, not independently rerun here. [#186](https://github.com/myshra777-ai/garuda/pull/186) and [#187](https://github.com/myshra777-ai/garuda/pull/187) merged portable MCP naming, tenant/workspace isolation and hygiene fixes. [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8) consolidated BudgetExceeded. AGY-1 recorded 60/60 accepted schemas (from 0/60), 21/21 equivalent representative invocations, read-only rejection and post-merge live smoke. AGY-2 recorded 36/36 repeat builds, 130/130 selected labels, 12/12 architecture states, 9/9 Talon cases and four corrected JS fixtures on a combined candidate. Against a018c067, five repositories gained 6,877 entities and 3,360 relationships in total; seven had zero count delta. [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189) and [#190](https://github.com/myshra777-ai/garuda/pull/190) are merged; final merged verification remains pending. The 166-file manifest is reported, not yet a public raw bundle. Offline Go module resolution, a string-literal dynamic-import diagnostic false positive and outer-directory fixture filtering remain closure items. See [progress timeline](../../GARUDA_PROGRESS.md).
+
 ## Pending research and publication
 
 | Track | Status | Required evidence |
 |---|---|---|
-| Stable Engine 2.0 | Acceptance/publication underway at cutoff | Actual tag, public artifacts, installer and rollback |
+| Stable Engine 2.0 | #181 open; latest stable v1.9.16 | Actual tag, public artifacts, installer and rollback |
 | Teams | Pending scoped commercial acceptance | Identity, tenant/installation/repository scope, revocation, trusted receipts |
 | Harness | Pending integrated recovery | Durable leases, fencing, idempotency, restart |
 | AWS Cloud Intelligence | Static synthetic checks reported; authorized repository acceptance pending | Frozen fixture, service and IAM ground truth, no live claims |
