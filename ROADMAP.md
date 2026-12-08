@@ -13,6 +13,12 @@ This roadmap describes direction and acceptance gates, not contractual delivery 
 | Knowledge Base | Planned | Permission-aware, code-verified institutional memory in Teams and Harness |
 | Enterprise | Planned | Identity federation, granular access, retention, deployment options and operational assurance |
 
+## Engineering progress and publication gates
+
+![Historical engineering progress](assets/garuda-progress-timeline.svg)
+
+[Progress timeline](GARUDA_PROGRESS.md) tracks six dimensions. AGY-0–1 reported complete; AGY-2 merged changes await closure. AGY-3 Teams security, AGY-4 Harness recovery, AGY-5 comparative experiments and AGY-6 integrated release acceptance are pending. AGY-7 evidence consolidation, AGY-8 claim audit and AGY-9 separate investor/public reports follow stable acceptance. These are sequencing gates, not delivery dates.
+
 ## Horizon 1 — Trustworthy foundation
 
 Complete reproducible regression and security acceptance across Engine, Teams and Harness. Publish frozen corpus manifests, exact build settings, sanitized evidence, benchmark methodology and limitations. Resolve policy persistence discrepancies and verify scoped authorization, approver identity, receipt authenticity/integrity and integrated recovery. Validate candidate patches before release. Do not equate isolated tests with deployed enterprise readiness.
