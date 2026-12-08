@@ -153,3 +153,7 @@ The project does not have a formal code of conduct document. If you feel one is 
 
 - Questions and bugs: [GitHub Issues](https://github.com/myshra777-ai/garuda/issues)
 - Security: see [SECURITY.md](SECURITY.md)
+
+## Product direction and evidence
+
+Read the [vision](VISION.md) and [roadmap](ROADMAP.md) before proposing broad platform changes. Keep the open-source Engine independently useful; commercial connector and orchestration features belong in their respective products. Changes to public claims should identify release status, source revision, evidence and limitations; do not present planned functionality or isolated fixes as released. See [EVIDENCE.md](EVIDENCE.md).
