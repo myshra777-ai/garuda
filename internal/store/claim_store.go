@@ -50,16 +50,34 @@ func ResolveWorkspaceID(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 		return id, nil
 	}
 
-	err := pool.QueryRow(ctx, `
+	rows, err := pool.Query(ctx, `
 		SELECT id FROM workspaces
 		 WHERE tenant_id = $1 AND name = $2
 		 ORDER BY created_at ASC, id ASC
-		 LIMIT 1
-	`, tenantID, name).Scan(&id)
+		 LIMIT 2
+	`, tenantID, name)
 	if err != nil {
+		return uuid.Nil, fmt.Errorf("lookup workspace %q for tenant %s: %w", name, tenantID, err)
+	}
+	defer rows.Close()
+	var ids []uuid.UUID
+	for rows.Next() {
+		var wid uuid.UUID
+		if scanErr := rows.Scan(&wid); scanErr != nil {
+			return uuid.Nil, fmt.Errorf("scan workspace %q for tenant %s: %w", name, tenantID, scanErr)
+		}
+		ids = append(ids, wid)
+	}
+	if err := rows.Err(); err != nil {
+		return uuid.Nil, fmt.Errorf("iterate workspace %q for tenant %s: %w", name, tenantID, err)
+	}
+	if len(ids) == 0 {
 		return uuid.Nil, fmt.Errorf("workspace %q not found for tenant %s", name, tenantID)
 	}
-	return id, nil
+	if len(ids) > 1 {
+		return uuid.Nil, fmt.Errorf("ambiguous workspace %q matched %d records in tenant %s", name, len(ids), tenantID)
+	}
+	return ids[0], nil
 }
 
 // ResolveTenantForWorkspace selects the tenant UUID for a CLI operation.
@@ -70,9 +88,9 @@ func ResolveWorkspaceID(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.U
 //  2. If GARUDA_TENANT_ID was unset and wsName is non-empty:
 //     - If (explicitTenant, wsName) already exists, stay on explicitTenant.
 //     - Otherwise, if wsName exists under exactly ONE tenant in workspaces
-//       (e.g. a workspace created from the Web Dashboard under the user's own
-//       tenant), return that tenant so CLI commands target the real workspace
-//       without requiring GARUDA_TENANT_ID to be exported manually.
+//     (e.g. a workspace created from the Web Dashboard under the user's own
+//     tenant), return that tenant so CLI commands target the real workspace
+//     without requiring GARUDA_TENANT_ID to be exported manually.
 //     - If 0 or >1 tenants match, fall back safely to explicitTenant.
 func ResolveTenantForWorkspace(ctx context.Context, pool *pgxpool.Pool, explicitTenant uuid.UUID, tenantEnvSet bool, wsName string) uuid.UUID {
 	wsName = strings.TrimSpace(wsName)

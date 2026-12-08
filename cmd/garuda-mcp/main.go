@@ -45,7 +45,8 @@ type MCPServer struct {
 	sessionMu    sync.RWMutex
 	oriented     bool
 	// scope pins HTTP sessions to a tenant and workspaces (nil over stdio).
-	scope *mcpScope
+	scope         *mcpScope
+	namingProfile toolNamingProfile
 }
 
 func main() {
@@ -57,15 +58,17 @@ func main() {
 		switch arg {
 		case "--help", "-h", "help":
 			fmt.Println(version.MCPHelpBanner())
-			fmt.Println("Usage: garuda-mcp [--http [addr]] [--version | --help]")
+			fmt.Println("Usage: garuda-mcp [--http [addr]] [--tool-naming canonical|portable] [--version | --help]")
 			fmt.Println("       garuda-mcp keys create --workspace <name> [--days N] [--name label]")
 			fmt.Println("       garuda-mcp oauth-client create --redirect-uri <url> [--name label] [--public]")
 			fmt.Println("  (no flag)        MCP over stdio, for clients that launch a local command")
 			fmt.Println("  --http [addr]    MCP over HTTP at http://addr/mcp, for clients that add a server by URL")
 			fmt.Println("                   (default 127.0.0.1:8096, or GARUDA_MCP_HTTP_ADDR)")
+			fmt.Println("  --tool-naming    Tool naming profile: canonical (garuda.*, default) or portable (garuda_*)")
 			fmt.Println("Environment Controls:")
 			fmt.Println("  GARUDA_MCP_HTTP_TOKEN=<secret>  Bearer token for --http; required unless listening on a loopback address")
 			fmt.Println("  GARUDA_MCP_HTTP_ALLOWED_ORIGINS=https://a,https://b  Browser origins allowed besides localhost")
+			fmt.Println("  GARUDA_MCP_TOOL_NAMING=portable Expose ^[a-zA-Z0-9_-]{1,64}$ tool names (garuda_*) for strict MCP clients")
 			fmt.Println("  GARUDA_MCP_READ_ONLY=true       Reject all 13 mutating tools (fail-closed read-only mode)")
 			fmt.Println("  GARUDA_MCP_APPROVER=<email>     Cryptographically attest human stakeholder identity for co-signed decisions")
 			fmt.Println("  GARUDA_TALON_ENFORCE=true       Attach active Talon contract metadata on initial unoriented tool call")
@@ -83,7 +86,24 @@ func main() {
 
 	enc := json.NewEncoder(os.Stdout)
 
+	namingProfile, npErr := resolveToolNamingProfile(os.Args[1:])
+	if npErr != nil {
+		_ = enc.Encode(MCPResponse{
+			JSONRPC: "2.0",
+			Error: &MCPError{
+				Code:    -32000,
+				Message: npErr.Error(),
+			},
+		})
+		fmt.Fprintln(os.Stderr, "garuda-mcp:", npErr)
+		os.Exit(1)
+	}
+
+	explicitTenantFromEnv := strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != ""
 	config.LoadDotEnv()
+	if !explicitTenantFromEnv && strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != "" {
+		dotEnvTenantDefault = true
+	}
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" && os.Getenv("GARUDA_ENV") != "production" {
 		dbURL = config.ResolveDBURL()
@@ -128,6 +148,8 @@ func main() {
 		sessionID:           uuid.New().String(),
 		startedAt:           time.Now().UTC(),
 		instanceHash:        computeInstanceHash(),
+		scope:               scopeFromEnv(),
+		namingProfile:       namingProfile,
 	}
 
 	slog.Info("Garuda MCP Server ready",
@@ -157,6 +179,7 @@ func main() {
 				startedAt:           time.Now().UTC(),
 				instanceHash:        server.instanceHash,
 				scope:               sc,
+				namingProfile:       namingProfile,
 			}
 		}
 		if err := serveMCPHTTP(ctx, addr, newSession); err != nil {
@@ -1674,7 +1697,11 @@ func (s *MCPServer) handleInitialize(req MCPRequest) MCPResponse {
 				"prompts":   map[string]interface{}{},
 				"resources": map[string]interface{}{},
 			},
-			"instructions": "Garuda Talon Active Enforcement is enabled. Call garuda.talon_pre_edit before modifying code and garuda.talon_verify_edit immediately after editing to verify 0 net-new policy or ADR violations.",
+			"instructions": fmt.Sprintf(
+				"Garuda Talon Active Enforcement is enabled. Call %s before modifying code and %s immediately after editing to verify 0 net-new policy or ADR violations.",
+				s.formatToolName("garuda.talon_pre_edit"),
+				s.formatToolName("garuda.talon_verify_edit"),
+			),
 			"serverInfo": map[string]interface{}{
 				"name":    "garuda-mcp",
 				"version": version.SemVer,
@@ -1688,7 +1715,7 @@ func (s *MCPServer) handleToolsList(req MCPRequest) MCPResponse {
 		JSONRPC: "2.0",
 		ID:      req.ID,
 		Result: map[string]interface{}{
-			"tools": allTools,
+			"tools": s.toolsForClient(),
 		},
 	}
 }
@@ -1721,13 +1748,14 @@ func (s *MCPServer) checkAndConsumeBudget(ctx context.Context, tenantID uuid.UUI
 }
 
 func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
-	toolName, ok := req.Params["name"].(string)
+	requestedName, ok := req.Params["name"].(string)
 	if !ok {
 		return s.errorResponse(req.ID, -32602, "Invalid tool name")
 	}
 
-	if !toolNames[toolName] {
-		return s.errorResponse(req.ID, -32601, "Tool not found: "+toolName)
+	toolName, ok := s.resolveToolName(requestedName)
+	if !ok {
+		return s.errorResponse(req.ID, -32601, "Tool not found: "+requestedName)
 	}
 
 	args, _ := req.Params["arguments"].(map[string]interface{})
@@ -1743,9 +1771,10 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 		agentID = "mcp-agent"
 	}
 
-	// Enforce GARUDA_MCP_READ_ONLY at the dispatch gate (BUG-02)
+	// Enforce GARUDA_MCP_READ_ONLY at the dispatch gate using canonical name so
+	// portable aliases cannot bypass mutating-tool restrictions (BUG-02 / AGY-MCP-001).
 	if ReadOnlyMode() && IsMutatingTool(toolName, args) {
-		rej := ReadOnlyRejection(toolName)
+		rej := ReadOnlyRejection(requestedName)
 		return MCPResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -1912,15 +1941,9 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 			if s.store != nil && s.safePool() != nil {
 				// Only the requesting tenant's workspaces: listing every
 				// tenant's names here leaked them across accounts.
-				listTenant := defaultTenantID
-				if raw, ok := args["tenant_id"].(string); ok && strings.TrimSpace(raw) != "" {
-					if parsed, pErr := uuid.Parse(strings.TrimSpace(raw)); pErr == nil {
-						listTenant = parsed
-					}
-				} else if envTid := strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")); envTid != "" {
-					if parsed, pErr := uuid.Parse(envTid); pErr == nil {
-						listTenant = parsed
-					}
+				listTenant, tErr := s.resolveTenant(args)
+				if tErr != nil || listTenant == uuid.Nil {
+					listTenant = defaultTenantID
 				}
 				if rows, qErr := s.safePool().Query(context.Background(), `SELECT DISTINCT name FROM workspaces WHERE tenant_id = $1 ORDER BY name ASC LIMIT 25`, listTenant); qErr == nil {
 					var dbWs []string
@@ -1983,7 +2006,10 @@ func (s *MCPServer) handleProposeDecision(args map[string]interface{}) (interfac
 	if ReadOnlyMode() {
 		return ReadOnlyRejection("garuda.propose_decision"), nil
 	}
-	tenantID, _ := s.resolveTenant(args)
+	tenantID, err := s.resolveTenant(args)
+	if err != nil {
+		return nil, err
+	}
 	agentID, _ := args["agent_id"].(string)
 	if agentID == "" {
 		agentID = "mcp-agent"
@@ -2015,7 +2041,10 @@ func (s *MCPServer) processProposeDecisionLogic(args map[string]interface{}) (in
 	}
 	scopeDomain, _ := args["scope_domain"].(string)
 	scopeSystem, _ := args["scope_system"].(string)
-	tenantID, _ := s.resolveTenant(args)
+	tenantID, err := s.resolveTenant(args)
+	if err != nil {
+		return nil, err
+	}
 
 	if tenantID == uuid.Nil {
 		tenantID = tenant.CanonicalID
@@ -2073,13 +2102,16 @@ func (s *MCPServer) handleQuery(args map[string]interface{}) (interface{}, error
 			"status":   "rejected",
 			"rejected": true,
 			"query":    query,
-			"reason":   "garuda.query does not accept raw SQL; use garuda.entities or garuda.find_entity",
+			"reason":   fmt.Sprintf("%s does not accept raw SQL; use %s or %s", s.formatToolName("garuda.query"), s.formatToolName("garuda.entities"), s.formatToolName("garuda.find_entity")),
 			"count":    0,
 			"results":  []interface{}{},
 		}, nil
 	}
 
-	tenantID, _ := s.resolveTenant(args)
+	tenantID, err := s.resolveTenant(args)
+	if err != nil {
+		return nil, err
+	}
 	commitBudget, err := s.checkAndConsumeBudget(ctx, tenantID, "mcp-agent", "query", args)
 	if err != nil {
 		return nil, err
@@ -2175,7 +2207,10 @@ func (s *MCPServer) handleQuery(args map[string]interface{}) (interface{}, error
 // Accepts `decision_id`, `symbol`, `name`, `entity_id`, or `actor`.
 func (s *MCPServer) handleGetLineage(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
-	tenantID, _ := s.resolveTenant(args)
+	tenantID, err := s.resolveTenant(args)
+	if err != nil {
+		return nil, err
+	}
 	commitBudget, err := s.checkAndConsumeBudget(ctx, tenantID, "mcp-agent", "get_lineage", args)
 	if err != nil {
 		return nil, err
@@ -2386,7 +2421,10 @@ func (s *MCPServer) handleDetectContradictions(args map[string]interface{}) (int
 // lookups directly to handleBlastRadius so B4 and B6 return identical blast-radius results.
 func (s *MCPServer) handleGetImpact(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
-	tenantID, _ := s.resolveTenant(args)
+	tenantID, err := s.resolveTenant(args)
+	if err != nil {
+		return nil, err
+	}
 	commitBudget, err := s.checkAndConsumeBudget(ctx, tenantID, "mcp-agent", "get_impact", args)
 	if err != nil {
 		return nil, err
@@ -2448,8 +2486,26 @@ func (s *MCPServer) handleGetImpact(args map[string]interface{}) (interface{}, e
 // ─────────────────────────────────────────────────────────────────────────────
 
 func (s *MCPServer) resolveTenant(args map[string]interface{}) (uuid.UUID, error) {
-	if tenantStr, ok := args["tenant_id"].(string); ok && tenantStr != "" {
-		return uuid.Parse(tenantStr)
+	if s != nil && s.scope != nil && strings.TrimSpace(s.scope.tenantID) != "" {
+		parsed, err := uuid.Parse(strings.TrimSpace(s.scope.tenantID))
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("invalid scoped tenant_id %q: %w", s.scope.tenantID, err)
+		}
+		return parsed, nil
+	}
+	if raw, ok := args["tenant_id"].(string); ok && strings.TrimSpace(raw) != "" {
+		parsed, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("invalid tenant_id %q: %w", raw, err)
+		}
+		return parsed, nil
+	}
+	if envTid := strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")); envTid != "" {
+		parsed, err := uuid.Parse(envTid)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("invalid GARUDA_TENANT_ID %q: %w", envTid, err)
+		}
+		return parsed, nil
 	}
 	return tenant.CanonicalID, nil
 }
@@ -2489,7 +2545,7 @@ func (s *MCPServer) unknownWorkspaceError(toolName string, args map[string]inter
 		return ""
 	}
 	if _, _, err := s.resolveTenantAndWorkspace(args); err != nil {
-		return fmt.Sprintf("%v. List workspaces with `garuda workspace list`, or create one with garuda.create_workspace.", err)
+		return fmt.Sprintf("%v. List workspaces with `garuda workspace list`, or create one with %s.", err, s.formatToolName("garuda.create_workspace"))
 	}
 	return ""
 }

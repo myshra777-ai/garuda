@@ -214,7 +214,7 @@ func ExtractSourceSnippet(filePath string, lineStart int) string {
 // agree 100% on active and superseded policy IDs (fixes B-03, B-10, B-16).
 func ComputePolicySetVersion(ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, policyDir string) (string, []string, []string) {
 	if policyDir == "" {
-		policyDir = resolveMCPPolicyDir("")
+		policyDir = resolveMCPPolicyDirForWorkspace(ctx, pool, workspaceID, "", "")
 	}
 	version, activeIDs, supersededIDs, err := policy.EffectivePolicyFingerprint(ctx, pool, tenantID, workspaceID, policyDir)
 	if err != nil {
@@ -236,7 +236,8 @@ func ComputeSnapshotReceipt(ctx context.Context, pool *pgxpool.Pool, tenantID, w
 	if workspaceID == uuid.Nil {
 		workspaceID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(tenantID.String()+":workspace:"+wsName))
 	}
-	polVer, activeIDs, supersededIDs := ComputePolicySetVersion(ctx, pool, tenantID, workspaceID, "")
+	polDir := resolveMCPPolicyDirForWorkspace(ctx, pool, workspaceID, wsName, "")
+	polVer, activeIDs, supersededIDs := ComputePolicySetVersion(ctx, pool, tenantID, workspaceID, polDir)
 
 	var repoCount, entCount int
 	if pool != nil && workspaceID != uuid.Nil {

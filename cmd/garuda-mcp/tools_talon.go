@@ -23,7 +23,7 @@ func (s *MCPServer) handlePromptsList(req MCPRequest) MCPResponse {
 		Result: map[string]interface{}{
 			"prompts": []map[string]interface{}{
 				{
-					"name":        "garuda.architectural_contract",
+					"name":        s.promptName(),
 					"description": "Mandatory Garuda Talon architectural contract, ADR rules, and active policy guardrails for this workspace.",
 					"arguments": []map[string]interface{}{
 						{
@@ -44,6 +44,9 @@ func (s *MCPServer) handlePromptsList(req MCPRequest) MCPResponse {
 }
 
 func (s *MCPServer) handlePromptsGet(req MCPRequest) MCPResponse {
+	if rawName, ok := req.Params["name"].(string); ok && strings.TrimSpace(rawName) != "" && strings.TrimSpace(rawName) != s.promptName() {
+		return s.errorResponse(req.ID, -32602, "Prompt not found: "+rawName)
+	}
 	args, _ := req.Params["arguments"].(map[string]interface{})
 	if args == nil {
 		args = map[string]interface{}{}
@@ -53,7 +56,7 @@ func (s *MCPServer) handlePromptsGet(req MCPRequest) MCPResponse {
 		return s.errorResponse(req.ID, -32000, err.Error())
 	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
-	policyDir := resolveMCPPolicyDir("")
+	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, "")
 
 	contract, err := talon.CompileContract(context.Background(), s.safePool(), tenantID, workspaceID, wsName, policyDir)
 	if err != nil {
@@ -124,7 +127,7 @@ func (s *MCPServer) handleResourcesRead(req MCPRequest) MCPResponse {
 		return s.errorResponse(req.ID, -32000, err.Error())
 	}
 	wsName := s.resolveMCPWorkspaceName(resArgs, workspaceID)
-	policyDir := resolveMCPPolicyDir("")
+	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, "")
 
 	contract, err := talon.CompileContract(context.Background(), s.safePool(), tenantID, workspaceID, wsName, policyDir)
 	if err != nil {
@@ -173,7 +176,7 @@ func (s *MCPServer) handleTalonPreEdit(args map[string]interface{}) (interface{}
 	}
 	includeFixtures := IncludeFixturesRequested(args)
 
-	policyDir := resolveMCPPolicyDir("")
+	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, "")
 	s.markOriented()
 
 	if s.store == nil || s.safePool() == nil {
@@ -282,7 +285,7 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 		}
 	}
 
-	policyDir := resolveMCPPolicyDir(filepath.Join(absRepo, "policies"))
+	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, filepath.Join(absRepo, "policies"))
 	s.markOriented()
 
 	if s.store == nil || s.safePool() == nil {

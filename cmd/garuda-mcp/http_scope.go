@@ -20,8 +20,22 @@ type mcpScope struct {
 }
 
 func scopeFromEnv() *mcpScope {
-	sc := &mcpScope{tenantID: strings.TrimSpace(os.Getenv("GARUDA_MCP_HTTP_TENANT_ID"))}
-	for _, w := range strings.Split(os.Getenv("GARUDA_MCP_HTTP_WORKSPACES"), ",") {
+	tid := strings.TrimSpace(os.Getenv("GARUDA_MCP_HTTP_TENANT_ID"))
+	if tid == "" {
+		tid = strings.TrimSpace(os.Getenv("GARUDA_MCP_TENANT_SCOPE"))
+	}
+	if tid == "" {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv("GARUDA_MCP_STRICT_TENANT_SCOPE"))) {
+		case "1", "true", "yes", "on":
+			tid = strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID"))
+		}
+	}
+	sc := &mcpScope{tenantID: tid}
+	rawWs := os.Getenv("GARUDA_MCP_HTTP_WORKSPACES")
+	if strings.TrimSpace(rawWs) == "" {
+		rawWs = os.Getenv("GARUDA_MCP_WORKSPACES")
+	}
+	for _, w := range strings.Split(rawWs, ",") {
 		if w = strings.TrimSpace(w); w != "" {
 			sc.workspaces = append(sc.workspaces, w)
 		}

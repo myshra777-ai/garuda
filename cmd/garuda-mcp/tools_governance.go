@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/impact"
 	"github.com/myshra777-ai/garuda/internal/knowledge"
 	"github.com/myshra777-ai/garuda/internal/policy"
@@ -21,6 +22,7 @@ import (
 )
 
 var defaultTenantID = tenant.CanonicalID
+var dotEnvTenantDefault bool
 
 func resolveMCPPolicyDir(explicit string) string {
 	candidates := []string{}
@@ -56,21 +58,123 @@ func resolveMCPPolicyDir(explicit string) string {
 	return "./policies"
 }
 
+func readGoModuleName(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "module "))
+		}
+	}
+	return ""
+}
+
+// resolveMCPPolicyDirForWorkspace returns the policy directory belonging to
+// workspaceID rather than falling back to the Engine binary's own ./policies
+// directory when the workspace indexes a different repository or is an isolated
+// non-default empty workspace.
+func resolveMCPPolicyDirForWorkspace(ctx context.Context, pool *pgxpool.Pool, workspaceID uuid.UUID, wsName string, explicit string) string {
+	if strings.TrimSpace(explicit) != "" {
+		return resolveMCPPolicyDir(explicit)
+	}
+	if envDir := strings.TrimSpace(os.Getenv("GARUDA_POLICY_DIR")); envDir != "" {
+		return envDir
+	}
+	if pool != nil && workspaceID != uuid.Nil {
+		var rootPath string
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(root_path, '') FROM workspaces WHERE id = $1`, workspaceID).Scan(&rootPath); err == nil {
+			rootPath = strings.TrimSpace(rootPath)
+			if rootPath != "" && rootPath != "." {
+				for _, rel := range []string{"policies", filepath.Join(".garuda", "policies")} {
+					cand := filepath.Join(rootPath, rel)
+					if st, stErr := os.Stat(cand); stErr == nil && st.IsDir() {
+						if abs, aErr := filepath.Abs(cand); aErr == nil {
+							return abs
+						}
+						return cand
+					}
+				}
+				return ""
+			}
+		}
+
+		type repoRef struct {
+			mod  string
+			url  string
+			name string
+		}
+		var repos []repoRef
+		if rows, qErr := pool.Query(ctx, `SELECT COALESCE(module_path, ''), COALESCE(url, ''), COALESCE(name, '') FROM repositories WHERE workspace_id = $1`, workspaceID); qErr == nil {
+			for rows.Next() {
+				var rr repoRef
+				if rows.Scan(&rr.mod, &rr.url, &rr.name) == nil {
+					repos = append(repos, rr)
+				}
+			}
+			rows.Close()
+		}
+		if len(repos) == 0 {
+			if strings.TrimSpace(wsName) != "" && !strings.EqualFold(wsName, "default") {
+				return ""
+			}
+		} else {
+			repoRoot := resolveMCPRepoRoot()
+			rootMod := readGoModuleName(repoRoot)
+			rootBase := strings.ToLower(filepath.Base(repoRoot))
+			matched := false
+			for _, rr := range repos {
+				if rootMod != "" && strings.EqualFold(strings.TrimSpace(rr.mod), rootMod) {
+					matched = true
+					break
+				}
+				cleanURL := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rr.url)), ".git")
+				if rootMod != "" && strings.HasSuffix(cleanURL, "/"+strings.ToLower(filepath.Base(rootMod))) {
+					matched = true
+					break
+				}
+				if rootMod == "" && rootBase != "" && (strings.EqualFold(rr.name, rootBase) || strings.HasSuffix(cleanURL, "/"+rootBase)) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return ""
+			}
+		}
+	}
+	return resolveMCPPolicyDir("")
+}
+
 func (s *MCPServer) resolveTenantAndWorkspace(args map[string]interface{}) (uuid.UUID, uuid.UUID, error) {
 	tenantID := defaultTenantID
+	explicitTenant := false
 
-	if raw, ok := args["tenant_id"].(string); ok && strings.TrimSpace(raw) != "" {
+	if s != nil && s.scope != nil && strings.TrimSpace(s.scope.tenantID) != "" {
+		parsed, err := uuid.Parse(strings.TrimSpace(s.scope.tenantID))
+		if err != nil {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("invalid scoped tenant_id %q: %w", s.scope.tenantID, err)
+		}
+		tenantID = parsed
+		explicitTenant = true
+	} else if raw, ok := args["tenant_id"].(string); ok && strings.TrimSpace(raw) != "" {
 		parsed, err := uuid.Parse(strings.TrimSpace(raw))
 		if err != nil {
 			return uuid.Nil, uuid.Nil, fmt.Errorf("invalid tenant_id %q: %w", raw, err)
 		}
 		tenantID = parsed
+		explicitTenant = true
 	} else if envTid := strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")); envTid != "" {
 		parsed, err := uuid.Parse(envTid)
 		if err != nil {
 			return uuid.Nil, uuid.Nil, fmt.Errorf("invalid GARUDA_TENANT_ID %q: %w", envTid, err)
 		}
 		tenantID = parsed
+		if !dotEnvTenantDefault {
+			explicitTenant = true
+		}
 	}
 
 	workspaceName := ""
@@ -87,6 +191,15 @@ func (s *MCPServer) resolveTenantAndWorkspace(args map[string]interface{}) (uuid
 		}
 		derivedWsID := uuid.NewSHA1(uuid.NameSpaceOID, []byte(tenantID.String()+":workspace:"+ws))
 		return tenantID, derivedWsID, nil
+	}
+
+	if !explicitTenant && workspaceName != "" && !strings.EqualFold(workspaceName, "default") && !strings.EqualFold(workspaceName, "audit-sandbox") {
+		var tenantMatches int
+		if qErr := s.safePool().QueryRow(context.Background(), `
+			SELECT COUNT(DISTINCT tenant_id)::int FROM workspaces WHERE name = $1
+		`, workspaceName).Scan(&tenantMatches); qErr == nil && tenantMatches > 1 {
+			return uuid.Nil, uuid.Nil, fmt.Errorf("ambiguous workspace %q exists in %d tenants; specify tenant_id or set GARUDA_TENANT_ID", workspaceName, tenantMatches)
+		}
 	}
 	workspaceID, err := store.ResolveWorkspaceID(context.Background(), s.safePool(), tenantID, workspaceName)
 	if err != nil && (workspaceName == "" || strings.EqualFold(workspaceName, "default") || strings.EqualFold(workspaceName, "audit-sandbox")) {
@@ -134,7 +247,8 @@ func (s *MCPServer) handlePolicyList(args map[string]interface{}) (interface{}, 
 		}, nil
 	}
 
-	policyDir := resolveMCPPolicyDir("")
+	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
+	policyDir := resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, wsName, "")
 	activeParsed, activeIDs, supersededIDs, err := policy.LoadActivePolicies(ctx, s.safePool(), tenantID, workspaceID, policyDir)
 	if err != nil {
 		return nil, err
@@ -690,7 +804,7 @@ func (s *MCPServer) handlePolicyEvaluate(args map[string]interface{}) (interface
 
 	workspaceName := s.resolveMCPWorkspaceName(args, workspaceID)
 	rawPolicyDir, _ := args["policy_dir"].(string)
-	policyDir := resolveMCPPolicyDir(rawPolicyDir)
+	policyDir := resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, workspaceName, rawPolicyDir)
 
 	subjectKind, _ := args["subject_kind"].(string)
 	subjectID, _ := args["subject_id"].(string)
