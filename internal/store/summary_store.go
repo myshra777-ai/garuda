@@ -63,17 +63,24 @@ type SymbolSummaryDetail struct {
 	OutboundCount int
 }
 
+// AnchoredEntityScopeSQL builds a SQL predicate that excludes fixture, testdata,
+// benchmark, and tutorial entities using repository-relative segment matching
+// after stripping the workspace's checkout root_path (GA54-DEF-001).
+// This prevents outer checkout directory names (e.g. /home/user/garuda-benchmark/app
+// or /tmp/.../garuda-bench/synth-app) from hiding real production code.
+func AnchoredEntityScopeSQL(fileCol, pkgCol, wsCol string) string {
+	file := "COALESCE(" + fileCol + ", '')"
+	rootSubq := "(SELECT NULLIF(NULLIF(BTRIM(rtrim(COALESCE(w.root_path, ''), '/')), ''), '.') FROM workspaces w WHERE w.id = " + wsCol + " LIMIT 1)"
+	rel := "('/' || ltrim(CASE WHEN " + rootSubq + " IS NOT NULL AND starts_with(" + file + ", " + rootSubq + " || '/') THEN substr(" + file + ", length(" + rootSubq + ") + 2) ELSE " + file + " END, '/'))"
+	return fmt.Sprintf(
+		" AND NOT (%s ~* '/(fixtures?|__fixtures__|testdata|active_contradictions|garuda-bench|docs_src)/' OR %s ~* '/[^/]*\\.(fixture|fixtures)\\.[^/]+$' OR %s ~* '/conftest\\.py$') AND COALESCE(%s, '') NOT ILIKE '%%conftest%%'",
+		rel, rel, rel, pkgCol,
+	)
+}
+
 // ProductionEntityScopeSQL is the canonical production-only scope filter shared across
 // store, briefing, entities, find_entity, talon_pre_edit, and hygiene_report (B-07, B-14, D7).
-const ProductionEntityScopeSQL = `
-	AND COALESCE(file_path, '') NOT ILIKE '%fixture%'
-	AND COALESCE(file_path, '') NOT ILIKE '%/testdata/%'
-	AND COALESCE(file_path, '') NOT ILIKE '%active_contradictions%'
-	AND COALESCE(file_path, '') NOT ILIKE '%garuda-bench%'
-	AND COALESCE(file_path, '') NOT ILIKE '%docs_src%'
-	AND COALESCE(file_path, '') NOT ILIKE '%conftest%'
-	AND COALESCE(package, '') NOT ILIKE '%conftest%'
-`
+var ProductionEntityScopeSQL = AnchoredEntityScopeSQL("file_path", "package", "workspace_id")
 
 func (s *PostgresStore) ResolveWorkspaceTarget(ctx context.Context, tenantID uuid.UUID, name string) (uuid.UUID, string, error) {
 	var wsID uuid.UUID
@@ -132,17 +139,9 @@ func (s *PostgresStore) GetTopArchitecturalHubs(ctx context.Context, workspaceID
 		FROM entities e
 		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+FromProductionCodeSQL("c")+`
 		WHERE e.workspace_id = $1
-		  AND e.kind NOT IN ('external', 'package', 'file', 'module')
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%active_contradictions%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-bench%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%docs_src%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%conftest%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/tests/%'
+		  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+AnchoredEntityScopeSQL("e.file_path", "e.package", "e.workspace_id")+`
+		  AND COALESCE(e.file_path, '') !~* '/(tests?|garuda-validation)/'
 		  AND COALESCE(e.file_path, '') NOT ILIKE '%_test.go'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
-		  AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
 		  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
 		  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+ProductionCodeSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package

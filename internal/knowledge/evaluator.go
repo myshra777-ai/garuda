@@ -225,12 +225,9 @@ func relativeFilter(filter, alias, rootArg string) string {
 // prodScopeFilter keeps rule evaluation on production code: fixtures,
 // benchmarks and test files never satisfy or contradict a repository rule.
 var prodScopeFilter = `
-	AND COALESCE(e.file_path, '') !~* '/(fixtures?|__fixtures__)/'
-	AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
-	AND COALESCE(e.file_path, '') NOT ILIKE '%active_contradictions%'
-	AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-bench%'
-	AND COALESCE(e.file_path, '') NOT ILIKE '%docs_src%'
-	AND COALESCE(e.file_path, '') NOT ILIKE '%conftest%'
+	AND COALESCE(e.file_path, '') !~* '/(fixtures?|__fixtures__|testdata|active_contradictions|garuda-bench|docs_src)/'
+	AND COALESCE(e.file_path, '') !~* '/[^/]*\.(fixture|fixtures)\.[^/]+$'
+	AND COALESCE(e.file_path, '') !~* '/conftest\.py$'
 	AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
 ` + nonTestCodeSQL
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -1209,6 +1210,98 @@ func resolveOrDeriveUUID(tenantID uuid.UUID, kind, raw string) (uuid.UUID, bool)
 	return derived, false
 }
 
+func validateContinuityPayload(raw interface{}) ([]string, string) {
+	if raw == nil {
+		return []string{"checkpoint_data"}, "checkpoint_data is required (omitted payload rejected)"
+	}
+	m, ok := raw.(map[string]interface{})
+	if !ok {
+		return []string{"checkpoint_data"}, "checkpoint_data must be a JSON object"
+	}
+	if len(m) == 0 {
+		return []string{"checkpoint_data"}, "checkpoint_data must not be empty"
+	}
+	schemaVer, _ := m["schema_version"].(string)
+	if !strings.EqualFold(strings.TrimSpace(schemaVer), "continuity_envelope_v1") {
+		return nil, ""
+	}
+	var missing []string
+	requireNonEmpty := func(key string) {
+		val, exists := m[key]
+		if !exists || val == nil {
+			missing = append(missing, key)
+			return
+		}
+		switch typed := val.(type) {
+		case string:
+			if strings.TrimSpace(typed) == "" {
+				missing = append(missing, key)
+			}
+		case []interface{}:
+			if len(typed) == 0 {
+				missing = append(missing, key)
+			}
+		case []string:
+			if len(typed) == 0 {
+				missing = append(missing, key)
+			}
+		case map[string]interface{}:
+			if len(typed) == 0 {
+				missing = append(missing, key)
+			}
+		}
+	}
+	for _, k := range []string{
+		"authenticated_owner",
+		"tenant_and_workspace_scope",
+		"exact_repository_revision",
+		"completed_work",
+		"pending_work",
+		"acceptance_criteria",
+	} {
+		requireNonEmpty(k)
+	}
+	if revMap, ok := m["exact_repository_revision"].(map[string]interface{}); ok {
+		sha, _ := revMap["git_commit_sha"].(string)
+		if strings.TrimSpace(sha) == "" {
+			missing = append(missing, "exact_repository_revision.git_commit_sha")
+		}
+	}
+	if len(missing) > 0 {
+		return missing, fmt.Sprintf("incomplete continuity_envelope_v1 checkpoint; missing required field(s): %s", strings.Join(missing, ", "))
+	}
+	return nil, ""
+}
+
+func extractEnvelopeRevisionAndScope(raw interface{}) (rev, tenantStr, wsStr string) {
+	m, ok := raw.(map[string]interface{})
+	if !ok {
+		return "", "", ""
+	}
+	if revMap, ok := m["exact_repository_revision"].(map[string]interface{}); ok {
+		if s, ok := revMap["git_commit_sha"].(string); ok {
+			rev = strings.TrimSpace(s)
+		}
+	}
+	if rev == "" {
+		for _, k := range []string{"git_commit_sha", "commit_sha", "repo_revision"} {
+			if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
+				rev = strings.TrimSpace(s)
+				break
+			}
+		}
+	}
+	if scopeMap, ok := m["tenant_and_workspace_scope"].(map[string]interface{}); ok {
+		if s, ok := scopeMap["tenant_id"].(string); ok {
+			tenantStr = strings.TrimSpace(s)
+		}
+		if s, ok := scopeMap["workspace"].(string); ok {
+			wsStr = strings.TrimSpace(s)
+		}
+	}
+	return rev, tenantStr, wsStr
+}
+
 func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, error) {
 	if ReadOnlyMode() {
 		return ReadOnlyRejection("garuda.handoff"), nil
@@ -1216,12 +1309,7 @@ func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, err
 	ctx := context.Background()
 	tenantID, _, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
-		tenantID = defaultTenantID
-		if rawTid, ok := args["tenant_id"].(string); ok && rawTid != "" {
-			if parsed, pErr := uuid.Parse(rawTid); pErr == nil {
-				tenantID = parsed
-			}
-		}
+		return nil, err
 	}
 
 	taskStr, _ := args["task_id"].(string)
@@ -1242,43 +1330,48 @@ func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, err
 	}
 	targetID, _ := resolveOrDeriveUUID(tenantID, "agent", targetStr)
 
+	reason, _ := args["reason"].(string)
+	checkpointData := args["checkpoint_data"]
+	if missing, msg := validateContinuityPayload(checkpointData); msg != "" || len(missing) > 0 {
+		return map[string]interface{}{
+			"status":          "failed",
+			"error":           "incomplete_checkpoint",
+			"reason":          msg,
+			"missing_fields":  missing,
+			"task_id":         taskID.String(),
+			"source_agent_id": sourceID.String(),
+			"target_agent_id": targetID.String(),
+		}, nil
+	}
+
 	if s.store != nil && s.safePool() != nil {
 		if !taskWasUUID {
-			_, _ = s.safePool().Exec(ctx, `
-				INSERT INTO tenants (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
-			`, tenantID, "tenant-"+tenantID.String()[:8])
-			_, _ = s.safePool().Exec(ctx, `
-				INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
-				VALUES ($1, $2, $3, 'mcp-agent', $4, 'idle'),
-				       ($5, $2, $6, 'mcp-agent', $7, 'idle')
-				ON CONFLICT (id) DO UPDATE SET status = 'idle'
-			`, sourceID, tenantID, sourceStr, "sess-"+sourceID.String()[:8], targetID, targetStr, "sess-"+targetID.String()[:8])
-			_, _ = s.safePool().Exec(ctx, `
+			if err := ensureMCPAgents(ctx, s.safePool(), tenantID,
+				mcpAgentSpec{id: sourceID, name: sourceStr},
+				mcpAgentSpec{id: targetID, name: targetStr},
+			); err != nil {
+				return nil, err
+			}
+			if _, err := s.safePool().Exec(ctx, `
 				INSERT INTO tasks (id, tenant_id, title, status, owner_agent_id)
 				VALUES ($1, $2, $3, 'in_progress', $4)
 				ON CONFLICT (id) DO UPDATE SET owner_agent_id = EXCLUDED.owner_agent_id, status = 'in_progress'
-			`, taskID, tenantID, taskStr, sourceID)
+			`, taskID, tenantID, taskStr, sourceID); err != nil {
+				return nil, fmt.Errorf("ensure task %s: %w", taskID, err)
+			}
 		} else {
 			var exists bool
-			_ = s.safePool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id = $1 AND tenant_id = $2)`, taskID, tenantID).Scan(&exists)
-			if exists {
-				_, _ = s.safePool().Exec(ctx, `
-					INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
-					VALUES ($1, $2, $3, 'mcp-agent', $4, 'idle'),
-					       ($5, $2, $6, 'mcp-agent', $7, 'idle')
-					ON CONFLICT (id) DO UPDATE SET status = 'idle'
-				`, sourceID, tenantID, sourceStr, "sess-"+sourceID.String()[:8], targetID, targetStr, "sess-"+targetID.String()[:8])
+			if qErr := s.safePool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id = $1 AND tenant_id = $2)`, taskID, tenantID).Scan(&exists); qErr != nil {
+				return nil, fmt.Errorf("lookup task %s: %w", taskID, qErr)
 			}
-		}
-	}
-
-	reason, _ := args["reason"].(string)
-	checkpointData := args["checkpoint_data"]
-	if checkpointData == nil {
-		checkpointData = map[string]interface{}{
-			"task_alias":   taskStr,
-			"source_alias": sourceStr,
-			"target_alias": targetStr,
+			if exists {
+				if err := ensureMCPAgents(ctx, s.safePool(), tenantID,
+					mcpAgentSpec{id: sourceID, name: sourceStr},
+					mcpAgentSpec{id: targetID, name: targetStr},
+				); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 
@@ -1332,15 +1425,11 @@ func (s *MCPServer) handleResume(args map[string]interface{}) (interface{}, erro
 		return ReadOnlyRejection("garuda.resume"), nil
 	}
 	ctx := context.Background()
-	tenantID, _, err := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
-		tenantID = defaultTenantID
-		if rawTid, ok := args["tenant_id"].(string); ok && rawTid != "" {
-			if parsed, pErr := uuid.Parse(rawTid); pErr == nil {
-				tenantID = parsed
-			}
-		}
+		return nil, err
 	}
+	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	agentStr, _ := args["agent_id"].(string)
 	if agentStr == "" {
@@ -1373,10 +1462,95 @@ func (s *MCPServer) handleResume(args map[string]interface{}) (interface{}, erro
 		}
 		return map[string]interface{}{"status": "restored", "tenant_id": tenantID.String(), "agent_id": agentID.String(), "checkpoint_id": checkpointID.String(), "state": map[string]interface{}{"alias": checkpointStr}}, nil
 	}
-	state, err := s.store.ResumeAgent(ctx, tenantID, agentID, checkpointID)
-	if err != nil {
+
+	// Pre-resume validation (ownership, completeness, scope match, repo revision staleness)
+	// runs BEFORE ResumeAgent flips the active checkpoint row, leaving active checkpoints
+	// unconsumed on rejection so authorized recovery or explicit drift reconciliation can proceed.
+	peekState, inspectErr := s.store.InspectActiveCheckpoint(ctx, tenantID, agentID, checkpointID)
+	if inspectErr != nil {
+		if errors.Is(inspectErr, store.ErrUnauthorizedResume) {
+			return map[string]interface{}{
+				"status":        "unauthorized",
+				"reason":        inspectErr.Error(),
+				"agent_id":      agentID.String(),
+				"checkpoint_id": checkpointID.String(),
+			}, nil
+		}
 		return map[string]interface{}{
 			"status":        "not_found",
+			"reason":        inspectErr.Error(),
+			"agent_id":      agentID.String(),
+			"checkpoint_id": checkpointID.String(),
+		}, nil
+	}
+
+	acknowledgeDrift, _ := args["acknowledge_drift"].(bool)
+	if !acknowledgeDrift {
+		if missing, msg := validateContinuityPayload(peekState); msg != "" || len(missing) > 0 {
+			return map[string]interface{}{
+				"status":         "incomplete_checkpoint",
+				"reason":         msg,
+				"missing_fields": missing,
+				"agent_id":       agentID.String(),
+				"checkpoint_id":  checkpointID.String(),
+			}, nil
+		}
+		cpRev, envTenant, envWs := extractEnvelopeRevisionAndScope(peekState)
+		if envTenant != "" && !strings.EqualFold(envTenant, tenantID.String()) {
+			return map[string]interface{}{
+				"status":        "scope_mismatch",
+				"reason":        fmt.Sprintf("checkpoint tenant %s does not match active tenant %s", envTenant, tenantID),
+				"agent_id":      agentID.String(),
+				"checkpoint_id": checkpointID.String(),
+			}, nil
+		}
+		if envWs != "" && wsName != "" && !strings.EqualFold(envWs, wsName) {
+			return map[string]interface{}{
+				"status":        "scope_mismatch",
+				"reason":        fmt.Sprintf("checkpoint workspace %q does not match active workspace %q", envWs, wsName),
+				"agent_id":      agentID.String(),
+				"checkpoint_id": checkpointID.String(),
+			}, nil
+		}
+		if cpRev != "" {
+			currentRev := strings.TrimSpace(fmt.Sprint(args["current_revision"]))
+			if args["current_revision"] == nil {
+				currentRev = ""
+			}
+			if repoDir, ok := args["repo_dir"].(string); ok && strings.TrimSpace(repoDir) != "" {
+				gitOut, gitErr := exec.Command("git", "-C", strings.TrimSpace(repoDir), "rev-parse", "HEAD").Output()
+				if gitErr != nil {
+					return map[string]interface{}{
+						"status":            "stale_revision",
+						"reason":            fmt.Sprintf("failed to verify git revision in %s: %v", repoDir, gitErr),
+						"expected_revision": cpRev,
+						"agent_id":          agentID.String(),
+						"checkpoint_id":     checkpointID.String(),
+					}, nil
+				}
+				currentRev = strings.TrimSpace(string(gitOut))
+			}
+			if currentRev != "" && !strings.EqualFold(cpRev, currentRev) {
+				return map[string]interface{}{
+					"status":            "stale_revision",
+					"reason":            fmt.Sprintf("checkpoint repository revision %s is stale relative to current HEAD %s; pass acknowledge_drift=true to resume with explicit reconciliation", cpRev, currentRev),
+					"expected_revision": cpRev,
+					"current_revision":  currentRev,
+					"agent_id":          agentID.String(),
+					"checkpoint_id":     checkpointID.String(),
+				}, nil
+			}
+		}
+	}
+
+	state, err := s.store.ResumeAgent(ctx, tenantID, agentID, checkpointID)
+	if err != nil {
+		status := "not_found"
+		if errors.Is(err, store.ErrUnauthorizedResume) {
+			status = "unauthorized"
+		}
+		return map[string]interface{}{
+			"status":        status,
 			"reason":        err.Error(),
 			"agent_id":      agentID.String(),
 			"checkpoint_id": checkpointID.String(),

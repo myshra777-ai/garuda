@@ -92,3 +92,31 @@ index 0000000..1111111
 		t.Errorf("unexpected matched entities: %+v", matched)
 	}
 }
+
+func TestParseUnifiedDiff_PureRenameAndDelete(t *testing.T) {
+	raw := `diff --git a/internal/api/old_name.go b/internal/api/new_name.go
+similarity index 100%
+rename from internal/api/old_name.go
+rename to internal/api/new_name.go
+diff --git a/internal/api/removed.go b/internal/api/removed.go
+deleted file mode 100644
+index 1111111..0000000
+--- a/internal/api/removed.go
++++ /dev/null
+@@ -1,3 +0,0 @@
+-package api
+`
+	deltas := ParseUnifiedDiff(raw)
+	if len(deltas) != 2 {
+		t.Fatalf("expected 2 deltas, got %d (%+v)", len(deltas), deltas)
+	}
+	if deltas[0].Status != "R" || deltas[0].FilePath != "internal/api/new_name.go" {
+		t.Errorf("unexpected rename delta: %+v", deltas[0])
+	}
+	if deltas[1].Status != "D" || deltas[1].FilePath != "internal/api/removed.go" {
+		t.Errorf("unexpected delete delta: %+v", deltas[1])
+	}
+	if !HasSourceFileDeltas(deltas) {
+		t.Error("expected HasSourceFileDeltas=true for .go rename/delete deltas")
+	}
+}

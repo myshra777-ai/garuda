@@ -10,8 +10,46 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/types"
 )
+
+type mcpAgentSpec struct {
+	id   uuid.UUID
+	name string
+}
+
+// ensureMCPAgents idempotently registers unique agents in Postgres without
+// hitting PostgreSQL SQLSTATE 21000 when owner_agent_id == target_agent_id.
+func ensureMCPAgents(ctx context.Context, pool *pgxpool.Pool, tenantID uuid.UUID, agents ...mcpAgentSpec) error {
+	if pool == nil {
+		return nil
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO tenants (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
+	`, tenantID, "tenant-"+tenantID.String()[:8]); err != nil {
+		return fmt.Errorf("ensure tenant %s: %w", tenantID, err)
+	}
+	seen := make(map[uuid.UUID]bool, len(agents))
+	for _, ag := range agents {
+		if ag.id == uuid.Nil || seen[ag.id] {
+			continue
+		}
+		seen[ag.id] = true
+		name := strings.TrimSpace(ag.name)
+		if name == "" {
+			name = "agent-" + ag.id.String()[:8]
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
+			VALUES ($1, $2, $3, 'mcp-agent', $4, 'idle')
+			ON CONFLICT (id) DO UPDATE SET status = 'idle'
+		`, ag.id, tenantID, name, "sess-"+ag.id.String()[:8]); err != nil {
+			return fmt.Errorf("ensure agent %s: %w", ag.id, err)
+		}
+	}
+	return nil
+}
 
 // handleCreateTask implements `garuda.create_task` (BUG-13 / CLASS-05).
 // Creates a persisted task UUID (and provisions optional owner/target agent rows)
@@ -23,12 +61,7 @@ func (s *MCPServer) handleCreateTask(args map[string]interface{}) (interface{}, 
 	ctx := context.Background()
 	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
-		tenantID = defaultTenantID
-		if rawTid, ok := args["tenant_id"].(string); ok && strings.TrimSpace(rawTid) != "" {
-			if parsed, pErr := uuid.Parse(strings.TrimSpace(rawTid)); pErr == nil {
-				tenantID = parsed
-			}
-		}
+		return nil, err
 	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
@@ -81,16 +114,12 @@ func (s *MCPServer) handleCreateTask(args map[string]interface{}) (interface{}, 
 
 	now := time.Now().UTC()
 	if s.store != nil && s.safePool() != nil {
-		_, _ = s.safePool().Exec(ctx, `
-			INSERT INTO tenants (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
-		`, tenantID, "tenant-"+tenantID.String()[:8])
-
-		_, _ = s.safePool().Exec(ctx, `
-			INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
-			VALUES ($1, $2, $3, 'mcp-agent', $4, 'idle'),
-			       ($5, $2, $6, 'mcp-agent', $7, 'idle')
-			ON CONFLICT (id) DO UPDATE SET status = 'idle'
-		`, ownerID, tenantID, ownerStr, "sess-"+ownerID.String()[:8], targetID, targetStr, "sess-"+targetID.String()[:8])
+		if err := ensureMCPAgents(ctx, s.safePool(), tenantID,
+			mcpAgentSpec{id: ownerID, name: ownerStr},
+			mcpAgentSpec{id: targetID, name: targetStr},
+		); err != nil {
+			return nil, err
+		}
 
 		taskObj := &types.Task{
 			ID:           taskID,
@@ -107,11 +136,13 @@ func (s *MCPServer) handleCreateTask(args map[string]interface{}) (interface{}, 
 			UpdatedAt:    now,
 		}
 		if saveErr := s.store.SaveTask(ctx, taskObj); saveErr != nil {
-			_, _ = s.safePool().Exec(ctx, `
+			if _, execErr := s.safePool().Exec(ctx, `
 				INSERT INTO tasks (id, tenant_id, title, description, status, priority, owner_agent_id)
 				VALUES ($1, $2, $3, $4, 'in_progress', $5, $6)
 				ON CONFLICT (id) DO UPDATE SET owner_agent_id = EXCLUDED.owner_agent_id, status = 'in_progress', updated_at = NOW()
-			`, taskID, tenantID, title, descPtr, priority, ownerID)
+			`, taskID, tenantID, title, descPtr, priority, ownerID); execErr != nil {
+				return nil, fmt.Errorf("persist task %s: %w", taskID, execErr)
+			}
 		}
 	}
 

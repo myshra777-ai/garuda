@@ -1991,7 +1991,7 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 			"content": []map[string]interface{}{
 				{
 					"type": "text",
-					"text": mustJSON(result),
+					"text": serializeToolResult(toolName, result),
 				},
 			},
 		},
@@ -2524,6 +2524,19 @@ func (s *MCPServer) errorResponse(id interface{}, code int, message string) MCPR
 func mustJSON(v interface{}) string {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return SanitizeGlobalJSONString(string(b))
+}
+
+// serializeToolResult preserves caller-supplied continuity payload fidelity
+// (e.g. exact verified_evidence_references paths across handoff/resume) while
+// sanitizing internal repo telemetry paths for all other tools (GAR57-GAP-01).
+func serializeToolResult(toolName string, v interface{}) string {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	switch toolName {
+	case "garuda.resume", "garuda.handoff":
+		return string(b)
+	default:
+		return SanitizeGlobalJSONString(string(b))
+	}
 }
 
 // workspaceOptionalTools may be called with a workspace that does not exist

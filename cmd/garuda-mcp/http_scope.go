@@ -9,35 +9,52 @@ import (
 	"strings"
 )
 
-// mcpScope pins an HTTP server to one tenant and a set of workspaces. A
-// bearer token is one credential for the whole server; without a scope, a
-// token holder can name any tenant_id or workspace in tool arguments. Set
-// GARUDA_MCP_HTTP_TENANT_ID and/or GARUDA_MCP_HTTP_WORKSPACES (comma
-// separated) to refuse anything else.
+// mcpScope pins an MCP server (HTTP or stdio) to one tenant and a set of
+// workspaces so tool arguments can never expand authenticated scope.
+//
+// Precedence & defaults (GAR56-SEC-001 fail-closed):
+//   - Tenant: GARUDA_MCP_HTTP_TENANT_ID -> GARUDA_MCP_TENANT_SCOPE ->
+//     GARUDA_TENANT_ID (enforced by default unless GARUDA_MCP_ALLOW_UNSCOPED_STDIO
+//     or GARUDA_MCP_ALLOW_MULTI_TENANT is explicitly truthy).
+//   - Workspaces: GARUDA_MCP_HTTP_WORKSPACES -> GARUDA_MCP_WORKSPACES ->
+//     GARUDA_WORKSPACE (enforced by default unless
+//     GARUDA_MCP_ALLOW_UNSCOPED_STDIO or GARUDA_MCP_ALLOW_MULTI_WORKSPACE is
+//     truthy, or workspaces allowlist is "*").
 type mcpScope struct {
 	tenantID   string
 	workspaces []string
 }
 
+func envFlagTrue(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 func scopeFromEnv() *mcpScope {
+	allowUnscoped := envFlagTrue("GARUDA_MCP_ALLOW_UNSCOPED_STDIO")
 	tid := strings.TrimSpace(os.Getenv("GARUDA_MCP_HTTP_TENANT_ID"))
 	if tid == "" {
 		tid = strings.TrimSpace(os.Getenv("GARUDA_MCP_TENANT_SCOPE"))
 	}
-	if tid == "" {
-		switch strings.ToLower(strings.TrimSpace(os.Getenv("GARUDA_MCP_STRICT_TENANT_SCOPE"))) {
-		case "1", "true", "yes", "on":
-			tid = strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID"))
-		}
+	if tid == "" && !allowUnscoped && !envFlagTrue("GARUDA_MCP_ALLOW_MULTI_TENANT") {
+		tid = strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID"))
 	}
 	sc := &mcpScope{tenantID: tid}
 	rawWs := os.Getenv("GARUDA_MCP_HTTP_WORKSPACES")
 	if strings.TrimSpace(rawWs) == "" {
 		rawWs = os.Getenv("GARUDA_MCP_WORKSPACES")
 	}
-	for _, w := range strings.Split(rawWs, ",") {
-		if w = strings.TrimSpace(w); w != "" {
-			sc.workspaces = append(sc.workspaces, w)
+	if strings.TrimSpace(rawWs) == "" && !allowUnscoped && !envFlagTrue("GARUDA_MCP_ALLOW_MULTI_WORKSPACE") {
+		rawWs = os.Getenv("GARUDA_WORKSPACE")
+	}
+	if strings.TrimSpace(rawWs) != "*" {
+		for _, w := range strings.Split(rawWs, ",") {
+			if w = strings.TrimSpace(w); w != "" {
+				sc.workspaces = append(sc.workspaces, w)
+			}
 		}
 	}
 	if sc.tenantID == "" && len(sc.workspaces) == 0 {

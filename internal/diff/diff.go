@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -115,6 +116,22 @@ func ParseUnifiedDiff(raw string) []FileDelta {
 			if current != nil {
 				current.Status = "D"
 			}
+		case strings.HasPrefix(line, "rename from "):
+			if current == nil {
+				current = &FileDelta{Status: "R"}
+			} else {
+				current.Status = "R"
+			}
+			if current.FilePath == "" {
+				current.FilePath = filepath.ToSlash(strings.TrimSpace(strings.TrimPrefix(line, "rename from ")))
+			}
+		case strings.HasPrefix(line, "rename to "):
+			if current == nil {
+				current = &FileDelta{Status: "R"}
+			} else {
+				current.Status = "R"
+			}
+			current.FilePath = filepath.ToSlash(strings.TrimSpace(strings.TrimPrefix(line, "rename to ")))
 		case strings.HasPrefix(line, "+++ "):
 			if current == nil {
 				current = &FileDelta{Status: "M"}
@@ -425,6 +442,23 @@ func ResolveTouchedEntities(
 
 	for f := range resolvedSet {
 		res.ResolvedFiles = append(res.ResolvedFiles, f)
+	}
+	// A cleanly deleted source file has 0 remaining entities after PruneStaleGraph;
+	// if it is absent on disk and has no stale DB entities left, count it as resolved.
+	for _, d := range deltas {
+		if d.Status != "D" || !isSupportedSourceFile(d.FilePath) {
+			continue
+		}
+		clean := filepath.ToSlash(strings.TrimPrefix(d.FilePath, "./"))
+		if resolvedSet[clean] {
+			continue
+		}
+		if absRoot != "" {
+			if _, statErr := os.Stat(filepath.Join(absRoot, filepath.FromSlash(clean))); os.IsNotExist(statErr) {
+				resolvedSet[clean] = true
+				res.ResolvedFiles = append(res.ResolvedFiles, clean)
+			}
+		}
 	}
 	sort.Strings(res.ResolvedFiles)
 

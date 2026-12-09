@@ -90,24 +90,38 @@ func IsMutatingTool(toolName string, args map[string]interface{}) bool {
 	}
 }
 
+// IsFixturePathForRoot strips wsRoot (when non-empty) before checking IsFixturePath,
+// ensuring repos checked out inside a parent directory named garuda-bench or
+// fixtures do not suppress production entities in MCP handlers (GA54-DEF-001).
+func IsFixturePathForRoot(wsRoot, pathOrPkg string) bool {
+	trimmedRoot := strings.TrimRight(strings.ToLower(filepath.ToSlash(strings.TrimSpace(wsRoot))), "/")
+	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(pathOrPkg)))
+	if trimmedRoot != "" && trimmedRoot != "." && strings.HasPrefix(p, trimmedRoot+"/") {
+		p = p[len(trimmedRoot)+1:]
+	}
+	return IsFixturePath(p)
+}
+
 // IsFixturePath returns true if a file path or package belongs to benchmark, test, or tutorial fixtures (B-01, B-14, B-18).
 func IsFixturePath(pathOrPkg string) bool {
-	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(pathOrPkg)))
-	return strings.Contains(p, "test/benchmark/truth_fixtures") ||
-		strings.Contains(p, "test/fixtures/") ||
-		strings.Contains(p, "fixtures/") ||
-		strings.Contains(p, "active_contradictions") ||
+	p := "/" + strings.TrimLeft(strings.ToLower(filepath.ToSlash(strings.TrimSpace(pathOrPkg))), "/")
+	return strings.Contains(p, "/test/benchmark/truth_fixtures/") ||
+		strings.Contains(p, "/test/fixtures/") ||
+		strings.Contains(p, "/fixtures/") ||
+		strings.Contains(p, "/__fixtures__/") ||
+		strings.Contains(p, "/active_contradictions/") ||
 		strings.Contains(p, "/testdata/") ||
-		strings.Contains(p, "garuda-bench") ||
-		strings.Contains(p, "docs_src") ||
-		strings.Contains(p, "conftest")
+		strings.Contains(p, "/garuda-bench/") ||
+		strings.Contains(p, "/docs_src/") ||
+		strings.HasSuffix(p, "/conftest.py") ||
+		strings.Contains(p, "conftest") && !strings.Contains(p, "/")
 }
 
 // IsThirdPartyValidationPath returns true if a path or package belongs to the external
 // validation corpus (go/chi, go/cobra, py/sqlmodel) rather than first-party Garuda code.
 func IsThirdPartyValidationPath(pathOrPkg string) bool {
 	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(pathOrPkg)))
-	return strings.Contains(p, "garuda-validation") ||
+	return strings.Contains(p, "/garuda-validation/") ||
 		strings.HasPrefix(p, "go/chi") ||
 		strings.HasPrefix(p, "go/cobra") ||
 		strings.HasPrefix(p, "py/sqlmodel") ||
@@ -122,17 +136,14 @@ func ExcludeFixturesSQL(col string, includeFixtures bool) string {
 	if includeFixtures {
 		return ""
 	}
-	// The package column belongs to the same table alias as the file column.
-	// An unqualified "package" is ambiguous when two entities are joined
-	// (e1/e2), which made every such query fail and read as "not found".
 	pkgCol := "package"
+	wsCol := "workspace_id"
 	if i := strings.Index(col, "."); i > 0 {
-		pkgCol = col[:i] + ".package"
+		prefix := col[:i+1]
+		pkgCol = prefix + "package"
+		wsCol = prefix + "workspace_id"
 	}
-	return fmt.Sprintf(
-		" AND COALESCE(%s, '') NOT ILIKE '%%fixture%%' AND COALESCE(%s, '') NOT ILIKE '%%/testdata/%%' AND COALESCE(%s, '') NOT ILIKE '%%active_contradictions%%' AND COALESCE(%s, '') NOT ILIKE '%%garuda-bench%%' AND COALESCE(%s, '') NOT ILIKE '%%docs_src%%' AND COALESCE(%s, '') NOT ILIKE '%%conftest%%' AND COALESCE(%s, '') NOT ILIKE '%%conftest%%'",
-		col, col, col, col, col, col, pkgCol,
-	)
+	return store.AnchoredEntityScopeSQL(col, pkgCol, wsCol)
 }
 
 func IncludeFixturesRequested(args map[string]interface{}) bool {

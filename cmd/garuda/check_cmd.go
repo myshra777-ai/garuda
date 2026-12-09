@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -162,27 +163,14 @@ var checkCmd = &cobra.Command{
 		}
 		wsName = resolvedWsName
 
-		// If workspace has 0 indexed entities (e.g. cold CI runner), auto-index the repo first
-		if checkAutoIndexFlag {
-			var entCount int
-			_ = st.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM entities WHERE workspace_id = $1 AND kind != 'external'`, wsID).Scan(&entCount)
-			if entCount == 0 {
-				workspaceFlag = wsName
-				incrementalFlag = false
-				saveFlag = true
-				analyzeTargetFlag = platformStr
-				analyzeTagsFlag = checkTagsFlag
-				analyzeCGOFlag = cgoVal
-				if checkJSONFlag {
-					origStdout := os.Stdout
-					os.Stdout = os.Stderr
-					handleAnalyze(absDir)
-					os.Stdout = origStdout
-				} else {
-					handleAnalyze(absDir)
-				}
-			}
-		}
+		headSHA, expectedCommit, wtDirty, candidateMismatch := inspectGitCandidateState(absDir, checkDiffFlag)
+		revSynced := workspaceCommitMatchesCandidate(ctx, st.Pool(), wsID, expectedCommit)
+
+		// Verify indexed graph matches the active candidate revision & working-tree state
+		// (GAR58-SEAM-002: covers cold runner, committed changes, uncommitted changes,
+		// new/deleted/renamed files, and branch switches without stale fallback).
+		var entCount int
+		_ = st.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM entities WHERE workspace_id = $1 AND kind != 'external'`, wsID).Scan(&entCount)
 
 		// Optional git-diff / staged / explicit files targeting
 		isDiffMode := checkStagedFlag || checkDiffFlag != "" || checkFilesFlag != ""
@@ -197,39 +185,42 @@ var checkCmd = &cobra.Command{
 
 		var diffRes *diff.TargetResolution
 		var covIn *talon.CoverageInputs
+		var mode string
+		var deltas []diff.FileDelta
+		var dErr error
 		if isDiffMode {
-			mode, deltas, dErr := diff.CollectGitDeltas(absDir, checkStagedFlag, checkDiffFlag, explicitFiles)
+			mode, deltas, dErr = diff.CollectGitDeltas(absDir, checkStagedFlag, checkDiffFlag, explicitFiles)
 			covIn = &talon.CoverageInputs{DiffError: dErr}
 			for _, d := range deltas {
 				covIn.ChangedFiles = append(covIn.ChangedFiles, d.FilePath)
 			}
-			// The graph still holds an earlier check's uncommitted changes
-			// (say a file that change added and this tree no longer has). An
-			// incremental sync of a clean tree is skipped, so re-index the
-			// whole tree: otherwise the check judges code that is gone.
-			srcDeltas := dErr == nil && diff.HasSourceFileDeltas(deltas)
-			staleDirty := dErr == nil && checkAutoIndexFlag && !srcDeltas && graphHoldsUncommittedState(ctx, st.Pool(), wsID)
-			if dErr == nil && checkAutoIndexFlag && (srcDeltas || staleDirty) {
-				workspaceFlag = wsName
-				incrementalFlag = srcDeltas
-				saveFlag = true
-				analyzeTargetFlag = platformStr
-				analyzeTagsFlag = checkTagsFlag
-				analyzeCGOFlag = cgoVal
-				if checkJSONFlag {
-					origStdout := os.Stdout
-					os.Stdout = os.Stderr
-					handleAnalyze(absDir)
-					os.Stdout = origStdout
-				} else {
-					handleAnalyze(absDir)
-				}
-				incrementalFlag = false
-			}
-			if dErr == nil {
-				diffRes, _ = diff.ResolveTouchedEntities(ctx, st.Pool(), wsID, absDir, mode, checkDiffFlag, deltas)
-			}
 		}
+
+		srcDeltas := dErr == nil && diff.HasSourceFileDeltas(deltas)
+		staleDirty := dErr == nil && !wtDirty && graphHoldsUncommittedState(ctx, st.Pool(), wsID)
+		needsSync := entCount == 0 || !revSynced || wtDirty || (isDiffMode && srcDeltas) || staleDirty
+
+		if checkAutoIndexFlag && needsSync && candidateMismatch == nil {
+			runAnalyzeForCheck(absDir, wsName, platformStr, checkTagsFlag, cgoVal, checkJSONFlag)
+			revSynced = workspaceCommitMatchesCandidate(ctx, st.Pool(), wsID, expectedCommit)
+		}
+
+		if candidateMismatch != nil {
+			if covIn == nil {
+				covIn = &talon.CoverageInputs{}
+			}
+			covIn.DiffError = candidateMismatch
+		} else if !checkAutoIndexFlag && !revSynced && expectedCommit != "" {
+			if covIn == nil {
+				covIn = &talon.CoverageInputs{}
+			}
+			covIn.DiffError = fmt.Errorf("stale graph: workspace %q is not indexed at candidate revision %s (re-run with --auto-index or `garuda analyze --save`)", wsName, expectedCommit)
+		}
+
+		if isDiffMode && dErr == nil {
+			diffRes, _ = diff.ResolveTouchedEntities(ctx, st.Pool(), wsID, absDir, mode, checkDiffFlag, deltas)
+		}
+		_ = headSHA
 
 		// 1. Blast Radius for target symbol(s) or union of diff-touched symbols
 		affectedCount := 0
@@ -744,6 +735,79 @@ func saveCheckDecision(ctx context.Context, st *store.PostgresStore, tenantID, w
 		VALUES ($1, $2, $3, $4, $5, $6)
 	`, tenantID, workspaceID, d.GovernanceOutcome, d.DiffMode, coverage, raw)
 	return err
+}
+
+func runAnalyzeForCheck(absDir, wsName, platformStr, tags string, cgoVal, quietStdout bool) {
+	workspaceFlag = wsName
+	incrementalFlag = false
+	saveFlag = true
+	analyzeTargetFlag = platformStr
+	analyzeTagsFlag = tags
+	analyzeCGOFlag = cgoVal
+	if quietStdout {
+		origStdout := os.Stdout
+		os.Stdout = os.Stderr
+		handleAnalyze(absDir)
+		os.Stdout = origStdout
+		return
+	}
+	handleAnalyze(absDir)
+}
+
+func inspectGitCandidateState(absDir, diffSpec string) (headSHA, expectedCommit string, dirty bool, mismatch error) {
+	if out, err := exec.Command("git", "-C", absDir, "rev-parse", "HEAD").Output(); err == nil {
+		headSHA = strings.TrimSpace(string(out))
+	}
+	if headSHA == "" {
+		return "", "", false, nil
+	}
+	if _, wtDeltas, err := diff.CollectGitDeltas(absDir, false, "", nil); err == nil && len(wtDeltas) > 0 {
+		dirty = true
+	} else if stOut, sErr := exec.Command("git", "-C", absDir, "status", "--porcelain").Output(); sErr == nil && strings.TrimSpace(string(stOut)) != "" {
+		dirty = true
+	}
+	expectedCommit = headSHA
+	if dirty {
+		expectedCommit = headSHA[:min(8, len(headSHA))] + "-dirty"
+	}
+	rhs := ""
+	if idx := strings.LastIndex(diffSpec, "..."); idx >= 0 {
+		rhs = strings.TrimSpace(diffSpec[idx+3:])
+	} else if idx := strings.LastIndex(diffSpec, ".."); idx >= 0 {
+		rhs = strings.TrimSpace(diffSpec[idx+2:])
+	}
+	if rhs != "" {
+		if targetOut, err := exec.Command("git", "-C", absDir, "rev-parse", "--verify", rhs+"^{commit}").Output(); err == nil {
+			rhsSHA := strings.TrimSpace(string(targetOut))
+			if rhsSHA != "" && rhsSHA != headSHA {
+				mismatch = fmt.Errorf("worktree HEAD (%s) does not match requested --diff candidate revision %s (%s)", headSHA, rhs, rhsSHA)
+			}
+		}
+	}
+	return headSHA, expectedCommit, dirty, mismatch
+}
+
+func workspaceCommitMatchesCandidate(ctx context.Context, pool *pgxpool.Pool, wsID uuid.UUID, expectedCommit string) bool {
+	if pool == nil || expectedCommit == "" {
+		return true
+	}
+	rows, err := pool.Query(ctx, `SELECT COALESCE(current_commit, '') FROM repositories WHERE workspace_id = $1`, wsID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return false
+		}
+		count++
+		if c == "" || c != expectedCommit {
+			return false
+		}
+	}
+	return count > 0
 }
 
 // graphHoldsUncommittedState reports whether the workspace's saved graph was

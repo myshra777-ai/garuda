@@ -476,6 +476,14 @@ func handleAnalyze(path string) {
 		} else {
 			workspaceID = wsRecord.ID
 		}
+		if workspaceID != uuid.Nil && absPath != "" {
+			_, _ = st.Pool().Exec(persistCtx, `
+				UPDATE workspaces
+				   SET root_path = $1, updated_at = NOW()
+				 WHERE id = $2
+				   AND (root_path IS NULL OR BTRIM(root_path) = '' OR root_path = '.')
+			`, absPath, workspaceID)
+		}
 
 		var repoID uuid.UUID
 		repoRecord, err := st.GetRepositoryByURL(persistCtx, workspaceID, repoURL)
@@ -511,8 +519,10 @@ func handleAnalyze(path string) {
 			if out, err := gitCmd.Output(); err == nil {
 				commitSHA = strings.TrimSpace(string(out))
 			}
-			if incrementalFlag {
-				commitSHA = commitSHA[:min(8, len(commitSHA))] + "-dirty"
+			if commitSHA != "" {
+				if _, wtDeltas, wtErr := diff.CollectGitDeltas(absPath, false, "", nil); wtErr == nil && len(wtDeltas) > 0 {
+					commitSHA = commitSHA[:min(8, len(commitSHA))] + "-dirty"
+				}
 			}
 		}
 

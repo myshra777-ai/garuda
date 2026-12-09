@@ -558,7 +558,10 @@ func (s *MCPServer) handleDecideLogicVariant(args map[string]interface{}) (inter
 		return ReadOnlyRejection("garuda.decide_logic_variant"), nil
 	}
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	variantID, _ := args["variant_id"].(string)
@@ -874,7 +877,10 @@ func (s *MCPServer) handleReconcileDataAudit(args map[string]interface{}) (inter
 		return ReadOnlyRejection("garuda.reconcile_data_audit"), nil
 	}
 	ctx := context.Background()
-	_, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	_, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	auditID, _ := args["audit_id"].(string)
@@ -946,7 +952,10 @@ func (s *MCPServer) handleSynthesizeRulebook(args map[string]interface{}) (inter
 		return ReadOnlyRejection("garuda.synthesize_rulebook"), nil
 	}
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	var pool *pgxpool.Pool
@@ -1188,7 +1197,10 @@ func (s *MCPServer) handleCriticalityTiers(args map[string]interface{}) (interfa
 		return ReadOnlyRejection("garuda.criticality_tiers"), nil
 	}
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	tierFilter, _ := args["tier_filter"].(string)
@@ -1566,7 +1578,10 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 		return ReadOnlyRejection("garuda.docs_ingest"), nil
 	}
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	wsRoot, isIsolatedEmpty := s.resolveWorkspaceRoot(ctx, workspaceID, wsName)
@@ -1982,7 +1997,10 @@ func (s *MCPServer) handleResetAuditState(args map[string]interface{}) (interfac
 		return ReadOnlyRejection("garuda.reset_audit_state"), nil
 	}
 	ctx := context.Background()
-	tenantID, workspaceID, _ := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if err != nil {
+		return nil, err
+	}
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 	repoRoot := resolveMCPRepoRoot()
 
