@@ -25,6 +25,7 @@ var WorkspaceScopedTables = map[string]bool{
 	"data_logic_audit_ledger":         true,
 	"decisions":                       true,
 	"document_claims":                 true,
+	"document_knowledge":              true,
 	"entities":                        true,
 	"financial_audit_reconciliations": true,
 	"impact_assessments":              true,

@@ -5,8 +5,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -16,13 +18,18 @@ import (
 )
 
 var (
-	graphOpenFlag bool
-	graphRepoFlag string
+	graphOpenFlag        bool
+	graphRepoFlag        string
+	inspectWorkspaceFlag string
+	inspectJSONFlag      bool
+	entitiesPkgFlag      string
+	entitiesKindFlag     string
+	entitiesLimitFlag    int
 )
 
 var inspectCmd = &cobra.Command{
 	Use:   "inspect <entity>",
-	Short: "Inspect a semantic entity (type, service, API, etc.)",
+	Short: "Inspect a semantic entity (type, service, API, function, module)",
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		handleInspect(args[0])
@@ -40,19 +47,36 @@ var graphCmd = &cobra.Command{
 
 var entitiesCmd = &cobra.Command{
 	Use:   "entities",
-	Short: "List all entities in the current workspace",
+	Short: "List entities in the current workspace (supports --json, --package, --kind, --limit)",
 	Run: func(cmd *cobra.Command, args []string) {
 		handleListEntities()
 	},
 }
 
 func init() {
+	inspectCmd.Flags().StringVarP(&inspectWorkspaceFlag, "workspace", "w", "", "workspace name (default: GARUDA_WORKSPACE)")
+	inspectCmd.Flags().BoolVarP(&inspectJSONFlag, "json", "j", false, "Emit structured JSON output")
+
+	entitiesCmd.Flags().StringVarP(&inspectWorkspaceFlag, "workspace", "w", "", "workspace name (default: GARUDA_WORKSPACE)")
+	entitiesCmd.Flags().BoolVarP(&inspectJSONFlag, "json", "j", false, "Emit structured JSON output")
+	entitiesCmd.Flags().StringVar(&entitiesPkgFlag, "package", "", "Filter entities by package substring")
+	entitiesCmd.Flags().StringVar(&entitiesKindFlag, "kind", "", "Filter entities by kind (function, struct, class, method, module, ...)")
+	entitiesCmd.Flags().IntVar(&entitiesLimitFlag, "limit", 0, "Maximum number of entities to return (0 = all)")
+
+	graphCmd.Flags().StringVarP(&inspectWorkspaceFlag, "workspace", "w", "", "workspace name override")
 	graphCmd.Flags().BoolVar(&graphOpenFlag, "open", false, "Open the graph in browser automatically")
 	graphCmd.Flags().StringVar(&graphRepoFlag, "repo", "", "Filter graph to a specific repository (URL or ID)")
 
 	rootCmd.AddCommand(inspectCmd)
 	rootCmd.AddCommand(graphCmd)
 	rootCmd.AddCommand(entitiesCmd)
+}
+
+func activeInspectWorkspaceName() string {
+	if strings.TrimSpace(inspectWorkspaceFlag) != "" {
+		return strings.TrimSpace(inspectWorkspaceFlag)
+	}
+	return getWorkspaceName()
 }
 
 // resolveWorkspace opens a store connection and resolves the active workspace
@@ -62,7 +86,7 @@ func init() {
 func resolveWorkspace(ctx context.Context) (*store.PostgresStore, uuid.UUID, func(), error) {
 	dbURL := getDBURL()
 	tenantID := getTenantID()
-	workspaceName := getWorkspaceName()
+	workspaceName := activeInspectWorkspaceName()
 
 	st, err := store.NewPostgresStore(dbURL)
 	if err != nil {
@@ -94,14 +118,24 @@ func handleInspect(entityName string) {
 
 	insp, err := st.InspectEntityDetails(ctx, tenantID, workspaceID, entityName)
 	if err != nil {
-		fmt.Printf("❌ Entity '%s' not found in workspace '%s'.\n", entityName, getWorkspaceName())
+		fmt.Fprintf(os.Stderr, "❌ Entity '%s' not found in workspace '%s'.\n", entityName, activeInspectWorkspaceName())
 		os.Exit(1)
+	}
+
+	if inspectJSONFlag {
+		enc, _ := json.MarshalIndent(insp, "", "  ")
+		fmt.Println(string(enc))
+		return
 	}
 
 	fmt.Printf("🔍 Entity: %s\n", insp.Name)
 	fmt.Printf("   Package:  %s\n", insp.Package)
 	fmt.Printf("   Kind:     %s\n", insp.Kind)
-	fmt.Printf("   File:     %s\n", insp.FilePath)
+	if insp.LineStart > 0 {
+		fmt.Printf("   File:     %s:%d\n", insp.FilePath, insp.LineStart)
+	} else {
+		fmt.Printf("   File:     %s\n", insp.FilePath)
+	}
 	fmt.Printf("   Exported: %v\n", insp.IsExported)
 
 	if insp.Signature != "" {
@@ -139,12 +173,11 @@ func handleInspect(entityName string) {
 
 func handleListEntities() {
 	ctx := context.Background()
-	workspaceName := getWorkspaceName()
+	workspaceName := activeInspectWorkspaceName()
 
 	st, workspaceID, cleanup, err := resolveWorkspace(ctx)
 	if err != nil {
-		fmt.Printf("❌ Workspace '%s' not found.\n", workspaceName)
-		fmt.Println("   Create one with: garuda workspace create " + workspaceName)
+		fmt.Fprintf(os.Stderr, "❌ Workspace '%s' not found.\n", workspaceName)
 		os.Exit(1)
 	}
 	defer cleanup()
@@ -157,9 +190,35 @@ func handleListEntities() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("📋 Entities in workspace '%s' (%d):\n\n", workspaceName, len(entities))
-	currentPkg := ""
+	var filtered []store.EntityListing
+	pkgFilter := strings.ToLower(strings.TrimSpace(entitiesPkgFlag))
+	kindFilter := strings.ToLower(strings.TrimSpace(entitiesKindFlag))
 	for _, e := range entities {
+		if pkgFilter != "" && !strings.Contains(strings.ToLower(e.Package), pkgFilter) {
+			continue
+		}
+		if kindFilter != "" && strings.ToLower(e.Kind) != kindFilter {
+			continue
+		}
+		filtered = append(filtered, e)
+		if entitiesLimitFlag > 0 && len(filtered) >= entitiesLimitFlag {
+			break
+		}
+	}
+
+	if inspectJSONFlag {
+		enc, _ := json.MarshalIndent(map[string]any{
+			"workspace": workspaceName,
+			"total":     len(filtered),
+			"entities":  filtered,
+		}, "", "  ")
+		fmt.Println(string(enc))
+		return
+	}
+
+	fmt.Printf("📋 Entities in workspace '%s' (%d):\n\n", workspaceName, len(filtered))
+	currentPkg := ""
+	for _, e := range filtered {
 		if e.Package != currentPkg {
 			currentPkg = e.Package
 			fmt.Printf("📦 Package %s:\n", currentPkg)

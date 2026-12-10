@@ -12,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -1373,6 +1374,11 @@ func (s *MCPServer) handleDocsGraph(args map[string]interface{}) (interface{}, e
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 	docTypeFilter, _ := args["doc_type"].(string)
 	docTypeFilter = strings.ToUpper(strings.TrimSpace(docTypeFilter))
+	knowledgeQuery, _ := args["query"].(string)
+	includeKnowledge := true
+	if v, ok := args["include_knowledge"].(bool); ok {
+		includeKnowledge = v
+	}
 
 	policyDir := resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, wsName, "")
 
@@ -1542,6 +1548,19 @@ func (s *MCPServer) handleDocsGraph(args map[string]interface{}) (interface{}, e
 	if counts.Entities == 0 {
 		graphSourceMode = "policy_and_claims_unindexed"
 	}
+	var knowledgeItems []knowledge.DocKnowledgeItem
+	if includeKnowledge && pool != nil && workspaceID != uuid.Nil {
+		cs := store.NewClaimStore(pool)
+		if items, kErr := cs.SearchDocumentKnowledge(ctx, tenantID, workspaceID, knowledgeQuery, "", 50); kErr == nil {
+			for i := range items {
+				items[i].DocumentPath = sanitizeMCPFilePath(items[i].DocumentPath)
+				docSet[items[i].DocumentPath] = true
+			}
+			knowledgeItems = items
+		}
+	}
+	docCount = len(docSet)
+
 	return map[string]interface{}{
 		"workspace":              wsName,
 		"graph_source_mode":      graphSourceMode,
@@ -1550,6 +1569,8 @@ func (s *MCPServer) handleDocsGraph(args map[string]interface{}) (interface{}, e
 		"components_count":       len(components),
 		"by_doc_type":            byDocType,
 		"components_by_doc_type": componentsByDocType,
+		"knowledge_count":        len(knowledgeItems),
+		"knowledge_items":        knowledgeItems,
 		"tier_counts": map[string]int{
 			"tier_1_documents":            docCount,
 			"tier_2_normative_rules":      ruleCount,
@@ -1643,6 +1664,7 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 	}
 
 	extracted := 0
+	knowledgeExtracted := 0
 	filesProcessed := 0
 	skipped := []map[string]string{}
 	if s.store != nil && s.safePool() != nil {
@@ -1657,9 +1679,33 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 				files = append(files, targetPath)
 			}
 			for _, f := range files {
+				sanitizedDocPath := sanitizeMCPFilePath(f)
+				repoRev := ""
+				if revOut, rErr := exec.Command("git", "-C", filepath.Dir(f), "rev-parse", "HEAD").Output(); rErr == nil {
+					repoRev = strings.TrimSpace(string(revOut))
+				}
+				kItems, kErr := knowledge.ExtractStructuredKnowledge(f, sanitizedDocPath, repoRev)
+				fileHadKnowledge := false
+				if kErr == nil {
+					if saveErr := claimStore.SaveDocumentKnowledge(ctx, tenantID, wsName, sanitizedDocPath, kItems); saveErr == nil && len(kItems) > 0 {
+						knowledgeExtracted += len(kItems)
+						fileHadKnowledge = true
+					}
+				}
+				ext := strings.ToLower(filepath.Ext(f))
+				if ext == ".yaml" || ext == ".yml" || ext == ".json" {
+					if fileHadKnowledge {
+						filesProcessed++
+					}
+					continue
+				}
 				claims, pErr := parseDocumentClaims(f, tenantID, wsName)
 				if pErr != nil {
-					skipped = append(skipped, map[string]string{"path": sanitizeMCPFilePath(f), "reason": pErr.Error()})
+					if fileHadKnowledge {
+						filesProcessed++
+						continue
+					}
+					skipped = append(skipped, map[string]string{"path": sanitizedDocPath, "reason": pErr.Error()})
 					continue
 				}
 				if len(claims) > 0 {
@@ -1668,6 +1714,8 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 					}
 					_ = claimStore.SaveClaims(ctx, claims)
 					extracted += len(claims)
+					filesProcessed++
+				} else if fileHadKnowledge {
 					filesProcessed++
 				}
 			}
@@ -1679,18 +1727,19 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 	}
 
 	return map[string]interface{}{
-		"status":             "ingested",
-		"workspace":          wsName,
-		"workspace_isolated": true,
-		"path":               displayPath,
-		"files_processed":    filesProcessed,
-		"claims_extracted":   extracted,
-		"files_skipped":      skipped,
+		"status":                    "ingested",
+		"workspace":                 wsName,
+		"workspace_isolated":        true,
+		"path":                      displayPath,
+		"files_processed":           filesProcessed,
+		"claims_extracted":          extracted,
+		"knowledge_facts_extracted": knowledgeExtracted,
+		"files_skipped":             skipped,
 	}, nil
 }
 
 // ingestExtensions are the document formats docs_ingest reads.
-var ingestExtensions = map[string]bool{".md": true, ".markdown": true, ".txt": true, ".rst": true, ".docx": true, ".pdf": true}
+var ingestExtensions = map[string]bool{".md": true, ".markdown": true, ".txt": true, ".rst": true, ".docx": true, ".pdf": true, ".yaml": true, ".yml": true, ".json": true}
 
 const maxIngestFiles = 500
 

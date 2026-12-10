@@ -19,12 +19,16 @@ var (
 	briefJSONFlag       bool
 	briefOnboardingFlag bool
 	briefRepoFlag       string
+	briefWorkspaceFlag  string
+	briefMaxTokensFlag  int
 )
 
 func init() {
 	briefCmd.Flags().BoolVarP(&briefJSONFlag, "json", "j", false, "Output briefing in structured JSON format")
 	briefCmd.Flags().BoolVar(&briefOnboardingFlag, "onboarding", false, "Render a P12 AI agent first-connect onboarding brief (components, blast radius, impacted services/owners, rules, decisions)")
 	briefCmd.Flags().StringVar(&briefRepoFlag, "repo", ".", "Repository path used to load CODEOWNERS and git-history decisions")
+	briefCmd.Flags().StringVarP(&briefWorkspaceFlag, "workspace", "w", "", "Workspace name (default: GARUDA_WORKSPACE)")
+	briefCmd.Flags().IntVar(&briefMaxTokensFlag, "max-tokens", 0, "Optional token ceiling for --onboarding context generation")
 }
 
 var briefCmd = &cobra.Command{
@@ -41,7 +45,10 @@ var briefCmd = &cobra.Command{
 		defer st.Close()
 
 		tenantID := getTenantID()
-		workspaceName := getWorkspaceName()
+		workspaceName := strings.TrimSpace(briefWorkspaceFlag)
+		if workspaceName == "" {
+			workspaceName = getWorkspaceName()
+		}
 
 		workspaceID, resolvedName, err := st.ResolveWorkspaceTarget(ctx, tenantID, workspaceName)
 		if err != nil {
@@ -58,6 +65,9 @@ var briefCmd = &cobra.Command{
 			)
 			if err != nil {
 				return fmt.Errorf("build onboarding brief: %w", err)
+			}
+			if briefMaxTokensFlag > 0 {
+				ob = briefing.ApplyTokenBudget(ob, briefMaxTokensFlag)
 			}
 			if briefJSONFlag {
 				enc := json.NewEncoder(os.Stdout)
