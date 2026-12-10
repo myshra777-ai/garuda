@@ -51,12 +51,15 @@ type Result struct {
 }
 
 type Stats struct {
-	Files      int
-	Classes    int
-	Interfaces int
-	Functions  int
-	Methods    int
-	Imports    int
+	Files            int
+	CachedFiles      int
+	ParsedFiles      int
+	InvalidatedFiles []string
+	Classes          int
+	Interfaces       int
+	Functions        int
+	Methods          int
+	Imports          int
 }
 
 type tsConfigPaths struct {
@@ -155,9 +158,15 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 		}
 		moduleName := deriveModuleName(rootPath, filePath)
 		lang := LanguageForFile(filePath)
-		m, err := parser.Parse(ctx, src, filePath, moduleName)
+		m, hit, err := parser.ParseCached(ctx, rootPath, filePath, moduleName, src)
 		if err != nil {
 			continue
+		}
+		if hit {
+			result.Stats.CachedFiles++
+		} else {
+			result.Stats.ParsedFiles++
+			result.Stats.InvalidatedFiles = append(result.Stats.InvalidatedFiles, filePath)
 		}
 		parsedModules[filePath] = m
 		parsedFiles = append(parsedFiles, filePath)

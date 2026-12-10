@@ -71,8 +71,11 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	}
 	sort.Strings(sortedPkgPaths)
 
-	var packagesToParse []string
-	cachedActiveFiles := 0
+	rawHashes := make(map[string][]byte, len(sortedPkgPaths))
+	rawImports := make(map[string][]string, len(sortedPkgPaths))
+	manifestDigest := computeWorkspaceManifestHash(ws)
+	buildSuffix := fmt.Sprintf("|%s|%s/%s|cgo=%t|tags=%s",
+		filepath.Clean(ws.RootPath), buildCtx.TargetOS, buildCtx.TargetArch, buildCtx.CGOEnabled, strings.Join(buildCtx.BuildTags, ","))
 
 	for _, pkgPath := range sortedPkgPaths {
 		dirPath := ws.PackageRoots[pkgPath]
@@ -80,32 +83,51 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 		if err != nil {
 			return nil, fmt.Errorf("failed to compute tree hash for %s: %w", pkgPath, err)
 		}
-		// Mix build context into package cache hash so cached packages never leak across GOOS/GOARCH/BuildTags
-		pkgCtxHasher := sha256.New()
-		pkgCtxHasher.Write(rawTreeHash)
-		pkgCtxHasher.Write(fmt.Appendf(nil, "|%s/%s|cgo=%t|tags=%s",
-			buildCtx.TargetOS, buildCtx.TargetArch, buildCtx.CGOEnabled, strings.Join(buildCtx.BuildTags, ",")))
-		treeHash := pkgCtxHasher.Sum(nil)
-		packageHashes[pkgPath] = treeHash
-
-		repoHasher.Write(fmt.Appendf(nil, "%s:%x:", pkgPath, treeHash))
-
-		var cacheHit bool
-		if opts.Cache != nil {
-			cached, hit, err := opts.Cache.GetPackage(ctx, opts.TenantID, pkgPath, treeHash)
-			if err == nil && hit && cached != nil && cached.ActiveFiles > 0 {
-				cachedActiveFiles += cached.ActiveFiles
-				result.Entities = append(result.Entities, cached.Entities...)
-				result.Relationships = append(result.Relationships, cached.Relationships...)
-				cacheHit = true
-			}
-		}
-
-		if !cacheHit {
-			packagesToParse = append(packagesToParse, pkgPath)
-		}
+		rawHashes[pkgPath] = rawTreeHash
+		rawImports[pkgPath] = scanLocalGoPackageImports(dirPath, &goBuildCtx, ws)
 	}
 
+	// Compute deterministic, dependency-aware composite hashes so editing package B
+	// automatically invalidates every package A importing B (handles signatures,
+	// shared interfaces, moved symbols, and changed imports).
+	compositeMemo := make(map[string][]byte, len(sortedPkgPaths))
+	visiting := make(map[string]bool, len(sortedPkgPaths))
+	var computeCompositeHash func(pkgPath string) []byte
+	computeCompositeHash = func(pkgPath string) []byte {
+		if h, ok := compositeMemo[pkgPath]; ok {
+			return h
+		}
+		if visiting[pkgPath] {
+			return rawHashes[pkgPath]
+		}
+		visiting[pkgPath] = true
+		defer delete(visiting, pkgPath)
+
+		h := sha256.New()
+		h.Write(rawHashes[pkgPath])
+		h.Write(manifestDigest)
+		h.Write([]byte(buildSuffix))
+		deps := append([]string(nil), rawImports[pkgPath]...)
+		sort.Strings(deps)
+		for _, dep := range deps {
+			h.Write([]byte("|dep:" + dep + ":"))
+			if _, exists := rawHashes[dep]; exists {
+				h.Write(computeCompositeHash(dep))
+			}
+		}
+		sum := h.Sum(nil)
+		compositeMemo[pkgPath] = sum
+		return sum
+	}
+
+	var packagesToParse []string
+	cachedActiveFiles := 0
+	cachedPackages := 0
+	parsedPackages := 0
+	cachedPkgImports := make(map[string]map[string]bool)
+	cachedTyped := make(map[string]bool)
+	var cachedUnresolved []string
+	var invalidatedFiles []string
 	// Type and syntax errors are recorded, not fatal: the graph is built
 	// from what parsed, and AnalysisComplete reports that it is partial.
 	typeErrors := 0
@@ -116,6 +138,50 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	var skippedSample []string
 	generatedFiles := make(map[string]bool)
 	const maxSkippedSample = 12
+
+	for _, pkgPath := range sortedPkgPaths {
+		treeHash := computeCompositeHash(pkgPath)
+		packageHashes[pkgPath] = treeHash
+
+		repoHasher.Write(fmt.Appendf(nil, "%s:%x:", pkgPath, treeHash))
+
+		var cacheHit bool
+		if opts.Cache != nil {
+			cached, hit, err := opts.Cache.GetPackage(ctx, opts.TenantID, pkgPath, treeHash)
+			if err == nil && hit && cached != nil && cached.ActiveFiles > 0 {
+				cachedPackages++
+				cachedActiveFiles += cached.ActiveFiles
+				result.Entities = append(result.Entities, cached.Entities...)
+				result.Relationships = append(result.Relationships, cached.Relationships...)
+				if len(cached.PackageImports) > 0 {
+					impSet := make(map[string]bool, len(cached.PackageImports))
+					for _, im := range cached.PackageImports {
+						impSet[im] = true
+					}
+					cachedPkgImports[pkgPath] = impSet
+				}
+				if cached.Typed {
+					cachedTyped[pkgPath] = true
+				}
+				typeErrors += cached.TypeErrors
+				for _, td := range cached.TypeDiagnostics {
+					if len(typeDiagnostics) < maxRecordedDiagnostics {
+						typeDiagnostics = append(typeDiagnostics, td)
+					}
+				}
+				cachedUnresolved = append(cachedUnresolved, cached.UnresolvedImports...)
+				for _, gf := range cached.GeneratedFiles {
+					generatedFiles[gf] = true
+				}
+				cacheHit = true
+			}
+		}
+
+		if !cacheHit {
+			parsedPackages++
+			packagesToParse = append(packagesToParse, pkgPath)
+		}
+	}
 
 	for _, pkgPath := range packagesToParse {
 		dirPath := ws.PackageRoots[pkgPath]
@@ -169,6 +235,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 				}
 			}
 			parsedFiles = append(parsedFiles, fileAst)
+			invalidatedFiles = append(invalidatedFiles, filePath)
 			if ast.IsGenerated(fileAst) || IsGeneratedPath(filePath) {
 				generatedFiles[filePath] = true
 			}
@@ -240,27 +307,57 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 	// Pass 2: Extract relationships across all packages now that result.Entities is complete
 	methodKeys := workspaceMethodKeys(result.Entities)
+	parsedPkgImports := packageImports(packageFiles)
 	for _, cp := range checkedPkgs {
+		prevErrs := typeErrors
+		prevDiagLen := len(typeDiagnostics)
 		pkgRels := extractWorkspaceRelationships(fset, cp.pkgPath, cp.files, cp.pkg, cp.info, result.Entities, methodKeys)
 		result.Relationships = append(result.Relationships, pkgRels...)
 
 		if opts.Cache != nil {
+			var impList []string
+			for impPath := range parsedPkgImports[cp.pkgPath] {
+				impList = append(impList, impPath)
+			}
+			sort.Strings(impList)
+			var genList []string
+			for _, f := range cp.files {
+				fname := fset.File(f.Pos()).Name()
+				if generatedFiles[fname] {
+					genList = append(genList, fname)
+				}
+			}
 			_ = opts.Cache.PutPackage(ctx, opts.TenantID, cp.pkgPath, packageHashes[cp.pkgPath], CachedPackageData{
-				ActiveFiles:   len(cp.files),
-				Entities:      cp.entities,
-				Relationships: pkgRels,
+				ActiveFiles:     len(cp.files),
+				Entities:        cp.entities,
+				Relationships:   pkgRels,
+				PackageImports:  impList,
+				GeneratedFiles:  genList,
+				Typed:           cp.info != nil,
+				TypeErrors:      typeErrors - prevErrs,
+				TypeDiagnostics: append([]string(nil), typeDiagnostics[prevDiagLen:]...),
 			})
 		}
 	}
 
 	// Pass 3: Cross-package structural interface & struct embedding satisfaction fallback (deduplicated against existing edges)
-	typedPkgs := make(map[string]bool, len(checkedPkgs))
+	mergedPkgImports := make(map[string]map[string]bool, len(cachedPkgImports)+len(parsedPkgImports))
+	for k, v := range cachedPkgImports {
+		mergedPkgImports[k] = v
+	}
+	for k, v := range parsedPkgImports {
+		mergedPkgImports[k] = v
+	}
+	typedPkgs := make(map[string]bool, len(checkedPkgs)+len(cachedTyped))
+	for k, v := range cachedTyped {
+		typedPkgs[k] = v
+	}
 	for _, cp := range checkedPkgs {
 		if cp.info != nil {
 			typedPkgs[cp.pkgPath] = true
 		}
 	}
-	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships, packageImports(packageFiles), typedPkgs)
+	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships, mergedPkgImports, typedPkgs)
 	result.Relationships = append(result.Relationships, implRels...)
 	embedRels := deriveWorkspaceStructEmbeddings(result.Entities, result.Relationships)
 	result.Relationships = DeduplicateRelationships(append(result.Relationships, embedRels...))
@@ -282,14 +379,93 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 			result.Stats.Functions++
 		}
 	}
-	unresolved := imp.UnresolvedImports()
+	unresolvedSet := map[string]bool{}
+	for _, u := range imp.UnresolvedImports() {
+		unresolvedSet[u] = true
+	}
+	for _, u := range cachedUnresolved {
+		unresolvedSet[u] = true
+	}
+	unresolved := make([]string, 0, len(unresolvedSet))
+	for u := range unresolvedSet {
+		unresolved = append(unresolved, u)
+	}
+	sort.Strings(unresolved)
 	typeErrors += imp.ExternalTypeErrors()
 	result.Stats.TypeErrors = typeErrors
 	result.Stats.AnalysisComplete = (typeErrors == 0 && len(unresolved) == 0)
 	result.TypeDiagnostics = typeDiagnostics
 	result.UnresolvedImports = unresolved
+	result.IncrementalStats = &IncrementalStats{
+		CachedPackages:   cachedPackages,
+		ParsedPackages:   parsedPackages,
+		CachedFiles:      cachedActiveFiles,
+		ParsedFiles:      result.Stats.Files,
+		InvalidatedFiles: invalidatedFiles,
+	}
 
 	return result, nil
+}
+
+func computeWorkspaceManifestHash(ws *WorkspaceContext) []byte {
+	h := sha256.New()
+	var modPaths []string
+	if ws != nil {
+		for p := range ws.Modules {
+			modPaths = append(modPaths, p)
+		}
+	}
+	sort.Strings(modPaths)
+	for _, mp := range modPaths {
+		desc := ws.Modules[mp]
+		if desc == nil {
+			continue
+		}
+		if b, err := os.ReadFile(filepath.Join(desc.RootPath, "go.mod")); err == nil {
+			h.Write([]byte("go.mod:" + mp + ":"))
+			h.Write(b)
+		}
+	}
+	if ws != nil && ws.IsGoWork {
+		if b, err := os.ReadFile(filepath.Join(ws.RootPath, "go.work")); err == nil {
+			h.Write([]byte("go.work:"))
+			h.Write(b)
+		}
+	}
+	return h.Sum(nil)
+}
+
+func scanLocalGoPackageImports(dirPath string, goBuildCtx interface{ MatchFile(string, string) (bool, error) }, ws *WorkspaceContext) []string {
+	entries, err := os.ReadDir(dirPath)
+	if err != nil || ws == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	fset := token.NewFileSet()
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		if match, mErr := goBuildCtx.MatchFile(dirPath, entry.Name()); mErr == nil && !match {
+			continue
+		}
+		f, pErr := parser.ParseFile(fset, filepath.Join(dirPath, entry.Name()), nil, parser.ImportsOnly)
+		if pErr != nil || f == nil {
+			continue
+		}
+		for _, impSpec := range f.Imports {
+			p := strings.Trim(impSpec.Path.Value, `"`)
+			if _, ok := ws.PackageRoots[p]; ok {
+				seen[p] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // signatureUsesPackage reports whether any method of iface takes or returns

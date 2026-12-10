@@ -12,9 +12,15 @@ import (
 
 // CachedPackageData encapsulates cached entities and relationships for a package.
 type CachedPackageData struct {
-	ActiveFiles   int            `json:"active_files"`
-	Entities      []Entity       `json:"entities"`
-	Relationships []Relationship `json:"relationships"`
+	ActiveFiles       int            `json:"active_files"`
+	Entities          []Entity       `json:"entities"`
+	Relationships     []Relationship `json:"relationships"`
+	PackageImports    []string       `json:"package_imports,omitempty"`
+	GeneratedFiles    []string       `json:"generated_files,omitempty"`
+	Typed             bool           `json:"typed,omitempty"`
+	TypeErrors        int            `json:"type_errors,omitempty"`
+	TypeDiagnostics   []string       `json:"type_diagnostics,omitempty"`
+	UnresolvedImports []string       `json:"unresolved_imports,omitempty"`
 }
 
 // PackageCache defines the interface for content-addressed package caching.

@@ -52,11 +52,14 @@ type Result struct {
 }
 
 type Stats struct {
-	Files     int
-	Classes   int
-	Functions int
-	Methods   int
-	Imports   int
+	Files            int
+	CachedFiles      int
+	ParsedFiles      int
+	InvalidatedFiles []string
+	Classes          int
+	Functions        int
+	Methods          int
+	Imports          int
 }
 
 // AnalyzeDirectory walks a Python workspace and returns the full result.
@@ -112,9 +115,15 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 			continue
 		}
 		moduleName := deriveModuleName(rootPath, filePath)
-		m, err := Parse(string(src), filePath, moduleName)
+		m, hit, err := ParseCached(rootPath, filePath, moduleName, src)
 		if err != nil {
 			continue
+		}
+		if hit {
+			result.Stats.CachedFiles++
+		} else {
+			result.Stats.ParsedFiles++
+			result.Stats.InvalidatedFiles = append(result.Stats.InvalidatedFiles, filePath)
 		}
 		parsedModules[filePath] = m
 		result.Stats.Files++

@@ -39,6 +39,7 @@ var (
 	analyzeCGOFlag        bool
 	analyzeCGOExplicit    bool
 	analyzeCommitOverride string
+	analyzeNoCacheFlag    bool
 )
 
 var analyzeCmd = &cobra.Command{
@@ -78,6 +79,7 @@ func init() {
 	analyzeCmd.Flags().StringVar(&analyzeTagsFlag, "tags", "", "Comma-separated build tags / environment markers (e.g. integration,purego)")
 	analyzeCmd.Flags().StringVar(&analyzeTargetFlag, "target", "", "Target platform in os/arch format (e.g. linux/amd64, darwin/arm64, windows/amd64)")
 	analyzeCmd.Flags().BoolVar(&analyzeCGOFlag, "cgo", false, "Enable CGO when evaluating Go //go:build cgo constraints")
+	analyzeCmd.Flags().BoolVar(&analyzeNoCacheFlag, "no-cache", false, "Disable persistent AST/governance disk cache for cold analysis")
 
 	diffCmd.Flags().BoolVar(&jsonOutputFlag, "json", false, "Output diff in JSON format")
 	diffCmd.Flags().StringVarP(&outputFileFlag, "output", "o", "", "Write diff to file")
@@ -87,8 +89,209 @@ func init() {
 	rootCmd.AddCommand(diffCmd)
 }
 
-// sharedAnalysisCache keeps an in-process package AST cache across incremental runs.
-var sharedAnalysisCache = analyzer.NewMemoryPackageCache()
+// sharedMemAnalysisCache keeps an in-process package AST cache across incremental runs.
+var sharedMemAnalysisCache = analyzer.NewMemoryPackageCache()
+
+func newAnalysisCache() analyzer.PackageCache {
+	if analyzeNoCacheFlag || analyzer.CacheDisabled() {
+		return nil
+	}
+	diskCache := analyzer.NewDiskPackageCache(analyzer.DefaultDiskCacheDir("pkg_ast_v1"))
+	if diskCache == nil {
+		return sharedMemAnalysisCache
+	}
+	return analyzer.NewLayeredPackageCache(sharedMemAnalysisCache, diskCache)
+}
+
+func resolveAnalyzeRepoURL(path, absPath string) string {
+	repoURL := repoFlag
+	if repoURL == "" {
+		cmd := exec.Command("git", "-C", path, "remote", "get-url", "origin")
+		if out, err := cmd.Output(); err == nil {
+			repoURL = strings.TrimSpace(string(out))
+		}
+		if repoURL == "" {
+			repoURL = "file://" + absPath
+		}
+	}
+	return sanitizeGitURL(repoURL)
+}
+
+type incrementalSyncPlan struct {
+	noOp            bool
+	forceFullSync   bool
+	changedAndAdded []string
+	deletedFiles    []string
+	dbDependents    []string
+	previouslyDirty []string
+	headSHA         string
+	prevCommit      string
+}
+
+func planIncrementalSync(path, absPath string) *incrementalSyncPlan {
+	plan := &incrementalSyncPlan{}
+	var explicit []string
+	if analyzeFilesFlag != "" {
+		for _, f := range strings.Split(analyzeFilesFlag, ",") {
+			if trimmed := strings.TrimSpace(f); trimmed != "" {
+				explicit = append(explicit, trimmed)
+			}
+		}
+	}
+
+	_, wtDeltas, _ := diff.CollectGitDeltas(absPath, false, "", explicit)
+	if out, err := exec.Command("git", "-C", path, "rev-parse", "HEAD").Output(); err == nil {
+		plan.headSHA = strings.TrimSpace(string(out))
+	}
+
+	dbURL := getDBURL()
+	st, dbErr := store.NewPostgresStore(dbURL)
+	if dbErr != nil {
+		// No DB available: preserve legacy fast-exit behavior on empty explicit/wt deltas.
+		if !diff.HasSourceFileDeltas(wtDeltas) && len(explicit) == 0 {
+			plan.noOp = true
+			return plan
+		}
+		plan.forceFullSync = true
+		return plan
+	}
+	defer st.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	tenantIDStr := getTenantIDString()
+	tenantUUID, err := uuid.Parse(tenantIDStr)
+	if err != nil {
+		plan.forceFullSync = true
+		return plan
+	}
+	wsHint := workspaceFlag
+	if wsHint == "" {
+		wsHint = getWorkspaceName()
+	}
+	tenantUUID = store.ResolveTenantForWorkspace(ctx, st.Pool(), tenantUUID, strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != "", wsHint)
+	wsRecord, wsErr := st.GetWorkspaceByName(ctx, tenantUUID.String(), wsHint)
+	if wsErr != nil || wsRecord == nil {
+		plan.forceFullSync = true
+		return plan
+	}
+	repoURL := resolveAnalyzeRepoURL(path, absPath)
+	repoRecord, repoErr := st.GetRepositoryByURL(ctx, wsRecord.ID, repoURL)
+	if repoErr != nil || repoRecord == nil {
+		plan.forceFullSync = true
+		return plan
+	}
+	existingCount, _, cErr := st.GetRepoGraphCounts(ctx, wsRecord.ID, repoRecord.ID)
+	if cErr != nil || existingCount == 0 {
+		plan.forceFullSync = true
+		return plan
+	}
+	if repoRecord.CurrentCommit != nil {
+		plan.prevCommit = strings.TrimSpace(*repoRecord.CurrentCommit)
+	}
+
+	// Query files written under a previous -dirty commit so cleanups/reverts
+	// after an uncommitted edit still refresh those files even when wt is clean.
+	if strings.HasSuffix(plan.prevCommit, "-dirty") {
+		rows, qErr := st.Pool().Query(ctx, `
+			SELECT DISTINCT file_path FROM entities
+			 WHERE workspace_id = $1 AND repository_id = $2 AND commit_sha = $3 AND file_path <> ''
+		`, wsRecord.ID, repoRecord.ID, plan.prevCommit)
+		if qErr == nil {
+			for rows.Next() {
+				var fp string
+				if rows.Scan(&fp) == nil && fp != "" {
+					plan.previouslyDirty = append(plan.previouslyDirty, fp)
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	allDeltas := make([]diff.FileDelta, 0, len(wtDeltas))
+	allDeltas = append(allDeltas, wtDeltas...)
+
+	commitRangeFailed := false
+	if plan.prevCommit != "" && !strings.HasSuffix(plan.prevCommit, "-dirty") && plan.headSHA != "" && plan.prevCommit != plan.headSHA && len(explicit) == 0 {
+		_, cDeltas, cErr := diff.CollectGitDeltas(absPath, false, plan.prevCommit+"..HEAD", nil)
+		if cErr != nil {
+			commitRangeFailed = true
+		} else {
+			allDeltas = append(allDeltas, cDeltas...)
+		}
+	} else if strings.HasSuffix(plan.prevCommit, "-dirty") && plan.headSHA != "" && !strings.HasPrefix(plan.headSHA, strings.TrimSuffix(plan.prevCommit, "-dirty")) && len(explicit) == 0 {
+		// HEAD advanced since the last dirty snapshot; we cannot rely on base commit SHA equality.
+		commitRangeFailed = true
+	}
+
+	if !diff.HasSourceFileDeltas(allDeltas) && len(explicit) == 0 && len(plan.previouslyDirty) == 0 && !commitRangeFailed && !diff.HasConfigOrDependencyDeltas(allDeltas) {
+		if plan.prevCommit == "" || plan.prevCommit == plan.headSHA || strings.HasPrefix(plan.headSHA, strings.TrimSuffix(plan.prevCommit, "-dirty")) {
+			if !diff.HasSourceFileDeltas(wtDeltas) && (len(wtDeltas) == 0 || !diff.HasConfigOrDependencyDeltas(wtDeltas)) {
+				plan.noOp = true
+				return plan
+			}
+		}
+	}
+
+	if commitRangeFailed || diff.HasConfigOrDependencyDeltas(allDeltas) {
+		plan.forceFullSync = true
+	}
+
+	changedSet := make(map[string]bool)
+	deletedSet := make(map[string]bool)
+	for _, d := range allDeltas {
+		if d.OldFilePath != "" && d.OldFilePath != d.FilePath {
+			deletedSet[d.OldFilePath] = true
+		}
+		if d.Status == "D" {
+			deletedSet[d.FilePath] = true
+			delete(changedSet, d.FilePath)
+		} else if d.FilePath != "" {
+			changedSet[d.FilePath] = true
+			delete(deletedSet, d.FilePath)
+		}
+	}
+	for _, fp := range plan.previouslyDirty {
+		relFP := fp
+		if filepath.IsAbs(relFP) {
+			if r, rErr := filepath.Rel(absPath, relFP); rErr == nil && !strings.HasPrefix(r, "..") && r != "." {
+				relFP = r
+			}
+		}
+		relFP = strings.TrimPrefix(filepath.ToSlash(filepath.Clean(relFP)), "./")
+		if relFP == "" || relFP == "." {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(absPath, filepath.FromSlash(relFP))); err == nil {
+			changedSet[relFP] = true
+		} else if os.IsNotExist(err) {
+			deletedSet[relFP] = true
+		} else {
+			changedSet[relFP] = true
+		}
+	}
+
+	for f := range changedSet {
+		plan.changedAndAdded = append(plan.changedAndAdded, f)
+	}
+	for f := range deletedSet {
+		plan.deletedFiles = append(plan.deletedFiles, f)
+	}
+
+	if !plan.forceFullSync {
+		queryTargets := make([]string, 0, len(plan.changedAndAdded)+len(plan.deletedFiles))
+		queryTargets = append(queryTargets, plan.changedAndAdded...)
+		queryTargets = append(queryTargets, plan.deletedFiles...)
+		if len(queryTargets) > 0 {
+			deps, dErr := st.FindDependentFiles(ctx, wsRecord.ID, repoRecord.ID, absPath, queryTargets)
+			if dErr == nil {
+				plan.dbDependents = deps
+			}
+		}
+	}
+	return plan
+}
 
 func buildTargetFromFlags(targetFlag, tagsFlag string, cgoChanged, cgoVal bool) *analyzer.BuildTargetSpec {
 	osStr, archStr := analyzer.ParseTargetFlag(targetFlag)
@@ -125,22 +328,32 @@ func handleAnalyze(path string) {
 		os.Exit(1)
 	}
 
+	var incrPlan *incrementalSyncPlan
 	if incrementalFlag {
-		var explicit []string
-		if analyzeFilesFlag != "" {
-			for _, f := range strings.Split(analyzeFilesFlag, ",") {
-				if trimmed := strings.TrimSpace(f); trimmed != "" {
-					explicit = append(explicit, trimmed)
-				}
-			}
-		}
-		_, deltas, _ := diff.CollectGitDeltas(absPath, false, "", explicit)
-		if !diff.HasSourceFileDeltas(deltas) && len(explicit) == 0 {
-			fmt.Printf("⚡ Incremental sync: 0 modified source code files in %s (skipping AST re-parse)\n", absPath)
+		incrPlan = planIncrementalSync(path, absPath)
+		if incrPlan.noOp {
+			fmt.Printf("⚡ Incremental sync: 0 modified source code files in %s (up-to-date, skipping AST re-parse)\n", absPath)
 			return
 		}
-		fmt.Printf("⚡ Incremental AST sync: %d modified file(s) detected in %s\n", len(deltas), absPath)
+		if incrPlan.forceFullSync {
+			fmt.Printf("⚡ Incremental sync: boundary/initial change detected in %s (running dependency-aware full sync)\n", absPath)
+		} else {
+			fmt.Printf("⚡ Incremental AST sync: %d changed, %d deleted, %d dependent file(s) in %s\n",
+				len(incrPlan.changedAndAdded), len(incrPlan.deletedFiles), len(incrPlan.dbDependents), absPath)
+		}
 		saveFlag = true
+	}
+
+	if analyzeNoCacheFlag {
+		prevDisableCache, hadDisableCache := os.LookupEnv("GARUDA_DISABLE_CACHE")
+		_ = os.Setenv("GARUDA_DISABLE_CACHE", "1")
+		defer func() {
+			if hadDisableCache {
+				_ = os.Setenv("GARUDA_DISABLE_CACHE", prevDisableCache)
+			} else {
+				_ = os.Unsetenv("GARUDA_DISABLE_CACHE")
+			}
+		}()
 	}
 
 	ctx := context.Background()
@@ -176,7 +389,7 @@ func handleAnalyze(path string) {
 			wsName = getWorkspaceName()
 		}
 		opts := analyzer.WorkspaceAnalysisOptions{
-			Cache:         sharedAnalysisCache,
+			Cache:         newAnalysisCache(),
 			WorkspaceName: wsName,
 			BuildTarget:   targetSpec,
 		}
@@ -394,17 +607,7 @@ func handleAnalyze(path string) {
 			wsName = getWorkspaceName()
 		}
 
-		repoURL := repoFlag
-		if repoURL == "" {
-			cmd := exec.Command("git", "-C", path, "remote", "get-url", "origin")
-			if out, err := cmd.Output(); err == nil {
-				repoURL = strings.TrimSpace(string(out))
-			}
-			if repoURL == "" {
-				repoURL = "file://" + absPath
-			}
-		}
-		repoURL = sanitizeGitURL(repoURL)
+		repoURL := resolveAnalyzeRepoURL(path, absPath)
 
 		modulePath := modulePathFlag
 		if modulePath == "" {
@@ -526,32 +729,75 @@ func handleAnalyze(path string) {
 			}
 		}
 
-		err = st.SaveSemanticGraph(persistCtx, tenantUUID, workspaceID, repoID, revisionID, result, commitSHA)
-		if err != nil {
-			// A graph that was not saved is a failed analysis: exit non-zero
-			// so callers (the dashboard's repository indexing, CI) report the
-			// failure instead of a successful scan with no code in it.
-			fmt.Fprintf(os.Stderr, "❌ Failed to save semantic graph: %v\n", err)
-			if errors.Is(err, context.DeadlineExceeded) {
-				fmt.Fprintf(os.Stderr, "   Saving took longer than %s. Set GARUDA_PERSIST_TIMEOUT (for example 30m) and run again.\n", persistTimeout())
+		var saveErr error
+		if incrementalFlag && incrPlan != nil && !incrPlan.forceFullSync {
+			invSet := make(map[string]bool)
+			delSet := make(map[string]bool, len(incrPlan.deletedFiles))
+			for _, d := range incrPlan.deletedFiles {
+				delSet[d] = true
 			}
-			os.Exit(1)
+			for _, f := range incrPlan.changedAndAdded {
+				if !delSet[f] {
+					invSet[f] = true
+				}
+			}
+			for _, f := range incrPlan.dbDependents {
+				if !delSet[f] {
+					invSet[f] = true
+				}
+			}
+			if result.IncrementalStats != nil {
+				for _, f := range result.IncrementalStats.InvalidatedFiles {
+					if !delSet[f] {
+						invSet[f] = true
+					}
+				}
+			}
+			invalidatedFiles := make([]string, 0, len(invSet))
+			for f := range invSet {
+				invalidatedFiles = append(invalidatedFiles, f)
+			}
+			if len(invalidatedFiles) == 0 && len(incrPlan.deletedFiles) == 0 {
+				fmt.Printf("   ⚡ Semantic graph unchanged (0 affected files to update, commit: %s)\n",
+					commitSHA[:min(14, len(commitSHA))])
+				_ = st.UpdateRepositorySyncStatus(persistCtx, tenantIDStr, repoID, commitSHA, "synced")
+			} else {
+				incrStats, iErr := st.SaveIncrementalSemanticGraph(
+					persistCtx, tenantUUID, workspaceID, repoID, revisionID, absPath,
+					result, commitSHA, invalidatedFiles, incrPlan.deletedFiles,
+				)
+				if iErr != nil {
+					saveErr = iErr
+				} else {
+					fmt.Printf("   ⚡ Incremental graph synced (+%d/-%d entities, +%d/-%d claims across %d invalidated file(s), unaffected preserved, commit: %s)\n",
+						incrStats.EntitiesUpserted, incrStats.EntitiesDeleted,
+						incrStats.ClaimsUpserted, incrStats.ClaimsDeleted,
+						len(invalidatedFiles), commitSHA[:min(14, len(commitSHA))])
+					_ = st.UpdateRepositorySyncStatus(persistCtx, tenantIDStr, repoID, commitSHA, "synced")
+				}
+			}
 		} else {
-			fmt.Printf("   🧠 Semantic graph saved (%d entities, %d relationships, commit: %s)\n",
-				len(result.Entities), len(result.Relationships), commitSHA[:min(14, len(commitSHA))])
-			// Every analysis, the incremental sync included, re-reads the
-			// whole tree, so the result is the whole graph of the repository:
-			// drop the edges and symbols an earlier analysis saved that this
-			// one did not find. Without this a file an earlier uncommitted
-			// change added stays in the graph after the change is gone.
-			{
+			saveErr = st.SaveSemanticGraph(persistCtx, tenantUUID, workspaceID, repoID, revisionID, result, commitSHA)
+			if saveErr == nil {
+				fmt.Printf("   🧠 Semantic graph saved (%d entities, %d relationships, commit: %s)\n",
+					len(result.Entities), len(result.Relationships), commitSHA[:min(14, len(commitSHA))])
 				if nc, ne, pErr := st.PruneStaleGraph(persistCtx, workspaceID, repoID, revisionID); pErr != nil {
 					fmt.Fprintf(os.Stderr, "⚠️ Could not remove outdated graph entries: %v\n", pErr)
 				} else if nc > 0 || ne > 0 {
 					fmt.Printf("   🧹 Removed %d relationship(s) and %d symbol(s) the previous analysis saved and this one no longer finds\n", nc, ne)
 				}
+				_ = st.UpdateRepositorySyncStatus(persistCtx, tenantIDStr, repoID, commitSHA, "synced")
 			}
-			_ = st.UpdateRepositorySyncStatus(persistCtx, tenantIDStr, repoID, commitSHA, "synced")
+		}
+		if saveErr != nil {
+			// A graph that was not saved is a failed analysis: exit non-zero
+			// so callers (the dashboard's repository indexing, CI) report the
+			// failure instead of a successful scan with no code in it.
+			fmt.Fprintf(os.Stderr, "❌ Failed to save semantic graph: %v\n", saveErr)
+			if errors.Is(saveErr, context.DeadlineExceeded) {
+				fmt.Fprintf(os.Stderr, "   Saving took longer than %s. Set GARUDA_PERSIST_TIMEOUT (for example 30m) and run again.\n", persistTimeout())
+			}
+			os.Exit(1)
 		}
 	}
 }

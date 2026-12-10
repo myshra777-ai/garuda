@@ -124,6 +124,31 @@ func CompileContract(
 	workspaceName, policyDir string,
 ) (*WorkspaceContract, error) {
 	policyDir = resolveTalonPolicyDir(policyDir)
+	cacheKey := ""
+	if !analyzer.CacheDisabled() {
+		stamps := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, policyDir)
+		cacheKey = sha256Hex(stamps.ContractStamp + "|" + workspaceName)
+		if cached, ok := loadCachedContract(cacheKey); ok {
+			return cached, nil
+		}
+	}
+	c, err := compileContractUncached(ctx, pool, tenantID, workspaceID, workspaceName, policyDir)
+	if err != nil {
+		return nil, err
+	}
+	if cacheKey != "" {
+		storeCachedContract(cacheKey, c)
+	}
+	return c, nil
+}
+
+func compileContractUncached(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID, workspaceID uuid.UUID,
+	workspaceName, policyDir string,
+) (*WorkspaceContract, error) {
+	policyDir = resolveTalonPolicyDir(policyDir)
 	repoDir := "."
 	if policyDir != "" {
 		repoDir = filepath.Dir(policyDir)
@@ -647,7 +672,7 @@ func BuildPreEditBriefingWithOpts(
 	}
 
 	if st != nil && len(brief.MatchedEntities) > 0 {
-		if idx, idxErr := st.BuildImpactIndex(ctx, workspaceID); idxErr == nil {
+		if idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID); idxErr == nil {
 			seen := make(map[string]impact.SeverityLevel)
 			for _, me := range brief.MatchedEntities {
 				br := impact.ComputeBlastRadius(idx, me.ID, impact.BlastRadiusConfig{
@@ -792,6 +817,15 @@ func RunGuard(
 	}
 
 	mode, deltas, deltaErr := diff.CollectGitDeltas(absRepo, opts.Staged, opts.DiffRev, opts.ExplicitFiles)
+	guardCacheKey := ""
+	if !opts.SaveLedger && !opts.Matrix && deltaErr == nil && !analyzer.CacheDisabled() {
+		guardCacheKey = computeGuardCacheKey(ctx, pool, tenantID, workspaceID, absRepo, policyDir, opts, mode, deltas, activeBuildCtx)
+		if cachedVerdict, ok := loadCachedGuardVerdict(guardCacheKey); ok {
+			cachedVerdict.DurationMs = time.Since(start).Milliseconds()
+			return cachedVerdict, nil
+		}
+	}
+
 	var diffRes *diff.TargetResolution
 	if pool != nil {
 		diffRes, _ = diff.ResolveTouchedEntities(ctx, pool, workspaceID, absRepo, mode, opts.DiffRev, deltas)
@@ -802,7 +836,7 @@ func RunGuard(
 	graphAvailable := diffRes != nil
 
 	if st != nil && diffRes != nil && len(diffRes.TouchedEntities) > 0 {
-		idx, idxErr := st.BuildImpactIndex(ctx, workspaceID)
+		idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID)
 		if idxErr != nil {
 			graphAvailable = false
 		} else {
@@ -1085,6 +1119,9 @@ func RunGuard(
 		_ = os.WriteFile(filepath.Join(garudaDir, "LAST_DECISION.env"), []byte(envLines), 0644)
 	}
 
+	if guardCacheKey != "" {
+		storeCachedGuardVerdict(guardCacheKey, verdict)
+	}
 	return verdict, nil
 }
 

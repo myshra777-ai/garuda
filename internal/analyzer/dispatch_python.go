@@ -81,6 +81,11 @@ func AnalyzePythonWorkspace(ctx context.Context, absPath string) (*Result, error
 		},
 		TypeDiagnostics:   append([]string(nil), pyResult.Diagnostics...),
 		UnresolvedImports: append([]string(nil), pyResult.UnresolvedImports...),
+		IncrementalStats: &IncrementalStats{
+			CachedFiles:      pyResult.Stats.CachedFiles,
+			ParsedFiles:      pyResult.Stats.ParsedFiles,
+			InvalidatedFiles: append([]string(nil), pyResult.Stats.InvalidatedFiles...),
+		},
 	}
 
 	for _, e := range pyResult.Entities {

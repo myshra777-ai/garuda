@@ -41,7 +41,8 @@ func (r LineRange) Overlaps(lineStart, lineEnd int) bool {
 // FileDelta represents a modified file and its changed line spans.
 type FileDelta struct {
 	FilePath     string      `json:"file_path"`
-	Status       string      `json:"status"` // "M", "A", "D", "U"
+	OldFilePath  string      `json:"old_file_path,omitempty"`
+	Status       string      `json:"status"` // "M", "A", "D", "R", "U"
 	AddedLines   int         `json:"added_lines"`
 	DeletedLines int         `json:"deleted_lines"`
 	Hunks        []LineRange `json:"hunks"`
@@ -122,8 +123,10 @@ func ParseUnifiedDiff(raw string) []FileDelta {
 			} else {
 				current.Status = "R"
 			}
+			oldP := filepath.ToSlash(strings.TrimSpace(strings.TrimPrefix(line, "rename from ")))
+			current.OldFilePath = oldP
 			if current.FilePath == "" {
-				current.FilePath = filepath.ToSlash(strings.TrimSpace(strings.TrimPrefix(line, "rename from ")))
+				current.FilePath = oldP
 			}
 		case strings.HasPrefix(line, "rename to "):
 			if current == nil {
@@ -291,6 +294,35 @@ func isSupportedSourceFile(p string) bool {
 	default:
 		return false
 	}
+}
+
+// HasConfigOrDependencyDeltas reports whether deltas modify a language manifest,
+// workspace config, lockfile, or build/policy configuration that can alter global resolution.
+func HasConfigOrDependencyDeltas(deltas []FileDelta) bool {
+	for _, d := range deltas {
+		for _, p := range []string{d.FilePath, d.OldFilePath} {
+			if p == "" {
+				continue
+			}
+			norm := filepath.ToSlash(p)
+			base := strings.ToLower(filepath.Base(norm))
+			switch base {
+			case "go.mod", "go.sum", "go.work", "go.work.sum",
+				"pyproject.toml", "setup.py", "setup.cfg", "poetry.lock",
+				"package.json", "tsconfig.json", "jsconfig.json",
+				"pnpm-lock.yaml", "yarn.lock", "package-lock.json",
+				".garudarules":
+				return true
+			}
+			if strings.HasPrefix(base, "requirements") && strings.HasSuffix(base, ".txt") {
+				return true
+			}
+			if strings.HasPrefix(norm, "policies/") && (strings.HasSuffix(base, ".yaml") || strings.HasSuffix(base, ".yml")) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ResolveTouchedEntities maps FileDeltas to persisted entities and packages in PostgreSQL.
