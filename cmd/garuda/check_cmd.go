@@ -222,359 +222,407 @@ var checkCmd = &cobra.Command{
 		}
 		_ = headSHA
 
-		// 1. Blast Radius for target symbol(s) or union of diff-touched symbols
-		affectedCount := 0
-		sevMap := map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-		targetDisplay := symbolStr
-		if targetDisplay == "" {
-			if diffRes != nil && len(diffRes.TouchedEntities) > 0 {
-				names := make([]string, 0, min(4, len(diffRes.TouchedEntities)))
-				for i, te := range diffRes.TouchedEntities {
-					if i >= 4 {
-						break
+		var (
+			decision    ChangeControlDecision
+			sevMap      = map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+			evState     = map[string]int64{"SUPPORTED": 0, "UNVERIFIED": 0, "CONTRADICTED": 0}
+			checkKey    string
+			checkCached bool
+		)
+		if !checkSaveFlag && !checkMatrixFlag &&
+			checkCommitFlag == "" && checkDirtyTreeHashFlag == "" && !checkWorktreeDirtyFlag &&
+			checkSARIFFlag == "" && checkPRBriefFlag == "" && checkPRCommentFlag == "" &&
+			checkNotifySlackFlag == "" && checkNotifyTeamsFlag == "" &&
+			candidateMismatch == nil && revSynced && dErr == nil && !analyzer.CacheDisabled() {
+			checkKey = talon.ComputeCheckCacheKey(
+				ctx, st.Pool(), tenantID, wsID, absDir, checkPoliciesDirFlag,
+				fmt.Sprintf("sym=%s|svc=%s|diff=%t", symbolStr, checkServicesFlag, isDiffMode),
+				talon.GuardOptions{
+					RepoDir:       absDir,
+					WorkspaceName: wsName,
+					PolicyDir:     checkPoliciesDirFlag,
+					Staged:        checkStagedFlag,
+					DiffRev:       checkDiffFlag,
+					ExplicitFiles: explicitFiles,
+					NetNewOnly:    checkNetNewOnlyFlag,
+					CoverageGate:  checkCoverageGateFlag,
+				},
+				mode, deltas, targetSpec,
+			)
+			if raw, ok := talon.LoadCachedBytes("check", checkKey); ok {
+				if jsonErr := json.Unmarshal(raw, &decision); jsonErr == nil {
+					decision.DurationMs = time.Since(start).Milliseconds()
+					if decision.BySeverity != nil {
+						sevMap = decision.BySeverity
 					}
-					names = append(names, te.Name)
+					if decision.EvidenceState != nil {
+						evState = decision.EvidenceState
+					}
+					checkCached = true
+				} else {
+					talon.RemoveCachedKey("check", checkKey)
 				}
-				targetDisplay = fmt.Sprintf("diff:%s (%d symbols: %s)", diffRes.Mode, len(diffRes.TouchedEntities), strings.Join(names, ", "))
-			} else {
-				targetDisplay = filepath.Base(absDir)
 			}
 		}
 
-		var blastResults []*impact.BlastRadiusResult
-		idx, idxErr := st.BuildImpactIndex(ctx, wsID)
-		if idxErr == nil && diffRes != nil && len(diffRes.TouchedEntities) > 0 {
-			seenAffected := make(map[string]impact.SeverityLevel)
-			for _, te := range diffRes.TouchedEntities {
-				br := impact.ComputeBlastRadius(idx, te.ID.String(), impact.BlastRadiusConfig{
-					MaxDepth:        5,
-					MinConfidence:   0.50,
-					IncludeInferred: true,
-				})
-				blastResults = append(blastResults, br)
-				for sev, list := range br.BySeverity {
-					for _, item := range list {
-						if prev, exists := seenAffected[item.EntityID]; !exists || sevRank(sev) > sevRank(prev) {
-							seenAffected[item.EntityID] = sev
+		if !checkCached {
+			// 1. Blast Radius for target symbol(s) or union of diff-touched symbols
+			affectedCount := 0
+			targetDisplay := symbolStr
+			if targetDisplay == "" {
+				if diffRes != nil && len(diffRes.TouchedEntities) > 0 {
+					names := make([]string, 0, min(4, len(diffRes.TouchedEntities)))
+					for i, te := range diffRes.TouchedEntities {
+						if i >= 4 {
+							break
+						}
+						names = append(names, te.Name)
+					}
+					targetDisplay = fmt.Sprintf("diff:%s (%d symbols: %s)", diffRes.Mode, len(diffRes.TouchedEntities), strings.Join(names, ", "))
+				} else {
+					targetDisplay = filepath.Base(absDir)
+				}
+			}
+
+			var blastResults []*impact.BlastRadiusResult
+			idx, idxErr := talon.BuildImpactIndexCached(ctx, st, tenantID, wsID)
+			if idxErr == nil && diffRes != nil && len(diffRes.TouchedEntities) > 0 {
+				seenAffected := make(map[string]impact.SeverityLevel)
+				for _, te := range diffRes.TouchedEntities {
+					br := impact.ComputeBlastRadius(idx, te.ID.String(), impact.BlastRadiusConfig{
+						MaxDepth:        5,
+						MinConfidence:   0.50,
+						IncludeInferred: true,
+					})
+					blastResults = append(blastResults, br)
+					for sev, list := range br.BySeverity {
+						for _, item := range list {
+							if prev, exists := seenAffected[item.EntityID]; !exists || sevRank(sev) > sevRank(prev) {
+								seenAffected[item.EntityID] = sev
+							}
 						}
 					}
 				}
-			}
-			affectedCount = len(seenAffected)
-			for _, sev := range seenAffected {
-				sevMap[string(sev)]++
-			}
-		} else if idxErr == nil && symbolStr != "" {
-			var entityIDStr string
-			_ = st.Pool().QueryRow(ctx, `
+				affectedCount = len(seenAffected)
+				for _, sev := range seenAffected {
+					sevMap[string(sev)]++
+				}
+			} else if idxErr == nil && symbolStr != "" {
+				var entityIDStr string
+				_ = st.Pool().QueryRow(ctx, `
 				SELECT id::text FROM entities
 				WHERE workspace_id = $1 AND name = $2 AND kind != 'external'
 				ORDER BY is_exported DESC LIMIT 1
 			`, wsID, symbolStr).Scan(&entityIDStr)
 
-			if entityIDStr != "" {
-				br := impact.ComputeBlastRadius(idx, entityIDStr, impact.BlastRadiusConfig{
-					MaxDepth:        5,
-					MinConfidence:   0.50,
-					IncludeInferred: true,
-				})
-				blastResults = append(blastResults, br)
-				affectedCount = br.TotalAffected
-				sevMap["CRITICAL"] = len(br.BySeverity[impact.SeverityCritical])
-				sevMap["HIGH"] = len(br.BySeverity[impact.SeverityHigh])
-				sevMap["MEDIUM"] = len(br.BySeverity[impact.SeverityMedium])
-				sevMap["LOW"] = len(br.BySeverity[impact.SeverityLow])
-			}
-		} else if !isDiffMode {
-			// Whole-workspace check: report the workspace size. In diff mode a
-			// change that touches no indexed symbols affects nothing we can see,
-			// so the count stays 0 and evidence_coverage explains why.
-			_ = st.Pool().QueryRow(ctx, `
+				if entityIDStr != "" {
+					br := impact.ComputeBlastRadius(idx, entityIDStr, impact.BlastRadiusConfig{
+						MaxDepth:        5,
+						MinConfidence:   0.50,
+						IncludeInferred: true,
+					})
+					blastResults = append(blastResults, br)
+					affectedCount = br.TotalAffected
+					sevMap["CRITICAL"] = len(br.BySeverity[impact.SeverityCritical])
+					sevMap["HIGH"] = len(br.BySeverity[impact.SeverityHigh])
+					sevMap["MEDIUM"] = len(br.BySeverity[impact.SeverityMedium])
+					sevMap["LOW"] = len(br.BySeverity[impact.SeverityLow])
+				}
+			} else if !isDiffMode {
+				// Whole-workspace check: report the workspace size. In diff mode a
+				// change that touches no indexed symbols affects nothing we can see,
+				// so the count stays 0 and evidence_coverage explains why.
+				_ = st.Pool().QueryRow(ctx, `
 				SELECT COUNT(*) FROM entities WHERE workspace_id = $1 AND kind != 'external'
 			`, wsID).Scan(&affectedCount)
-		}
+			}
 
-		// 2. Correlate 3-State Evidence (SUPPORTED / UNVERIFIED / CONTRADICTED) + ADR claims
-		evState := map[string]int64{"SUPPORTED": 0, "UNVERIFIED": 0, "CONTRADICTED": 0}
-		rows, err := st.Pool().Query(ctx, `
+			// 2. Correlate 3-State Evidence (SUPPORTED / UNVERIFIED / CONTRADICTED) + ADR claims
+			rows, err := st.Pool().Query(ctx, `
 			SELECT status, COUNT(*)
 			FROM claim_verifications
 			WHERE workspace_id = $1
 			GROUP BY status
 		`, wsID)
-		if err == nil {
-			for rows.Next() {
-				var stName string
-				var cnt int64
-				if rows.Scan(&stName, &cnt) == nil {
-					evState[stName] = cnt
+			if err == nil {
+				for rows.Next() {
+					var stName string
+					var cnt int64
+					if rows.Scan(&stName, &cnt) == nil {
+						evState[stName] = cnt
+					}
 				}
+				rows.Close()
 			}
-			rows.Close()
-		}
 
-		// Verify ADR document_claims against current AST
-		adrContradictions := 0
-		adrBaseline := 0
-		netNewClaims := map[uuid.UUID]bool{}
-		var baselineADRMessages []string
-		var adrViolations []string
-		ke := knowledge.NewEvaluator(st.Pool())
-		if isDiffMode && diffRes != nil {
-			// A rule already broken on the base commit is baseline: only a
-			// rule the diff itself breaks is net-new and blocks the change.
-			ke.WithDiffScope(diffScopeForRules(diffRes))
-		}
-		if kStats, _, kErr := ke.EvaluateWorkspace(ctx, tenantID, wsID); kErr == nil && kStats != nil {
-			adrContradictions = kStats.NetNewContradicted
-			adrBaseline = kStats.Contradicted - kStats.NetNewContradicted
-			netNewClaims = kStats.NetNewClaimIDs
-			evState["CONTRADICTED"] += int64(kStats.Contradicted)
-			evState["SUPPORTED"] += int64(kStats.Supported)
-		}
-		if adrContradictions+adrBaseline > 0 {
-			cRows, cErr := st.Pool().Query(ctx, `
+			// Verify ADR document_claims against current AST
+			adrContradictions := 0
+			adrBaseline := 0
+			netNewClaims := map[uuid.UUID]bool{}
+			var baselineADRMessages []string
+			var adrViolations []string
+			ke := knowledge.NewEvaluator(st.Pool())
+			if isDiffMode && diffRes != nil {
+				// A rule already broken on the base commit is baseline: only a
+				// rule the diff itself breaks is net-new and blocks the change.
+				ke.WithDiffScope(diffScopeForRules(diffRes))
+			}
+			if kStats, _, kErr := ke.EvaluateWorkspace(ctx, tenantID, wsID); kErr == nil && kStats != nil {
+				adrContradictions = kStats.NetNewContradicted
+				adrBaseline = kStats.Contradicted - kStats.NetNewContradicted
+				netNewClaims = kStats.NetNewClaimIDs
+				evState["CONTRADICTED"] += int64(kStats.Contradicted)
+				evState["SUPPORTED"] += int64(kStats.Supported)
+			}
+			if adrContradictions+adrBaseline > 0 {
+				cRows, cErr := st.Pool().Query(ctx, `
 				SELECT id, COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
 				FROM document_claims
 				WHERE tenant_id = $1 AND workspace_id = $2 AND status = 'CONTRADICTED'
 				ORDER BY document_path, line_start, id
 			`, tenantID, wsID)
-			if cErr == nil {
-				for cRows.Next() {
-					var id uuid.UUID
-					var doc, subj, mod, pred, obj, rsn string
-					if cRows.Scan(&id, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
-						if !netNewClaims[id] {
-							// Broken before this change; reported, but it does not block it.
-							baselineADRMessages = append(baselineADRMessages,
+				if cErr == nil {
+					for cRows.Next() {
+						var id uuid.UUID
+						var doc, subj, mod, pred, obj, rsn string
+						if cRows.Scan(&id, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
+							if !netNewClaims[id] {
+								// Broken before this change; reported, but it does not block it.
+								baselineADRMessages = append(baselineADRMessages,
+									fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
+								continue
+							}
+							adrViolations = append(adrViolations,
 								fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
-							continue
 						}
-						adrViolations = append(adrViolations,
-							fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
+					}
+					cRows.Close()
+				}
+			}
+
+			// Protected paths ("Never edit `sdk/python/` directly"), checked
+			// against the changed files themselves.
+			var pathViolations []knowledge.PathViolation
+			var pathRepairs []string
+			advisoryPaths := 0
+			if covIn != nil && covIn.DiffError == nil && len(covIn.ChangedFiles) > 0 {
+				pathViolations, _ = knowledge.ProtectedPathViolations(ctx, st.Pool(), tenantID, wsID, covIn.ChangedFiles)
+				for _, v := range pathViolations {
+					adrViolations = append(adrViolations, v.Message())
+					if v.Advisory {
+						advisoryPaths++
+						pathRepairs = append(pathRepairs, fmt.Sprintf("Review the change to %s: the skill in %s says not to touch `%s`.", v.File, v.DocumentPath, v.Pattern))
+						continue
+					}
+					adrContradictions++
+					pathRepairs = append(pathRepairs, fmt.Sprintf("Revert the change to %s: %s (line %d) says no change may modify `%s`. Change the source it is generated from instead.", v.File, v.DocumentPath, v.DocumentLine, v.Pattern))
+				}
+			}
+
+			// 3. Build DiffScopeFilter if diff mode or net-new-only is requested
+			var scopeFilter *policy.DiffScopeFilter
+			if checkNetNewOnlyFlag || isDiffMode {
+				entMap := make(map[uuid.UUID]bool)
+				pkgMap := make(map[string]bool)
+				if diffRes != nil {
+					for _, te := range diffRes.TouchedEntities {
+						entMap[te.ID] = true
+					}
+					for _, p := range diffRes.TouchedPackages {
+						pkgMap[p] = true
 					}
 				}
-				cRows.Close()
-			}
-		}
-
-		// Protected paths ("Never edit `sdk/python/` directly"), checked
-		// against the changed files themselves.
-		var pathViolations []knowledge.PathViolation
-		var pathRepairs []string
-		advisoryPaths := 0
-		if covIn != nil && covIn.DiffError == nil && len(covIn.ChangedFiles) > 0 {
-			pathViolations, _ = knowledge.ProtectedPathViolations(ctx, st.Pool(), tenantID, wsID, covIn.ChangedFiles)
-			for _, v := range pathViolations {
-				adrViolations = append(adrViolations, v.Message())
-				if v.Advisory {
-					advisoryPaths++
-					pathRepairs = append(pathRepairs, fmt.Sprintf("Review the change to %s: the skill in %s says not to touch `%s`.", v.File, v.DocumentPath, v.Pattern))
-					continue
-				}
-				adrContradictions++
-				pathRepairs = append(pathRepairs, fmt.Sprintf("Revert the change to %s: %s (line %d) says no change may modify `%s`. Change the source it is generated from instead.", v.File, v.DocumentPath, v.DocumentLine, v.Pattern))
-			}
-		}
-
-		// 3. Build DiffScopeFilter if diff mode or net-new-only is requested
-		var scopeFilter *policy.DiffScopeFilter
-		if checkNetNewOnlyFlag || isDiffMode {
-			entMap := make(map[uuid.UUID]bool)
-			pkgMap := make(map[string]bool)
-			if diffRes != nil {
-				for _, te := range diffRes.TouchedEntities {
-					entMap[te.ID] = true
-				}
-				for _, p := range diffRes.TouchedPackages {
-					pkgMap[p] = true
+				scopeFilter = &policy.DiffScopeFilter{
+					TouchedEntityIDs: entMap,
+					TouchedPackages:  pkgMap,
+					AddedImports:     diff.AddedImportSet(diffRes),
+					OnlyNetNew:       true,
 				}
 			}
-			scopeFilter = &policy.DiffScopeFilter{
-				TouchedEntityIDs: entMap,
-				TouchedPackages:  pkgMap,
-				AddedImports:     diff.AddedImportSet(diffRes),
-				OnlyNetNew:       true,
+
+			// 4. Evaluate Policies & Seal Merkle Receipt (with BuildContext)
+			activeBuildCtx := analyzer.ResolveBuildContext(absDir, "", wsName, targetSpec)
+			if checkCommitFlag != "" {
+				activeBuildCtx.CommitSHA = checkCommitFlag
+				activeBuildCtx.CommitShort = checkCommitFlag[:min(12, len(checkCommitFlag))]
+				activeBuildCtx.ReproduceCommand = activeBuildCtx.FormatReproduceCommand(wsName)
+				activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
 			}
-		}
-
-		// 4. Evaluate Policies & Seal Merkle Receipt (with BuildContext)
-		activeBuildCtx := analyzer.ResolveBuildContext(absDir, "", wsName, targetSpec)
-		if checkCommitFlag != "" {
-			activeBuildCtx.CommitSHA = checkCommitFlag
-			activeBuildCtx.CommitShort = checkCommitFlag[:min(12, len(checkCommitFlag))]
-			activeBuildCtx.ReproduceCommand = activeBuildCtx.FormatReproduceCommand(wsName)
-			activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
-		}
-		if checkWorktreeDirtyFlag {
-			activeBuildCtx.WorktreeDirty = true
-			activeBuildCtx.ReproduceCommand = activeBuildCtx.FormatReproduceCommand(wsName)
-			activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
-		}
-		if checkDirtyTreeHashFlag != "" {
-			activeBuildCtx.DirtyFilesHash = checkDirtyTreeHashFlag
-			activeBuildCtx.ReproduceCommand = activeBuildCtx.FormatReproduceCommand(wsName)
-			activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
-		}
-
-		policyDir := checkPoliciesDirFlag
-		if policyDir == "" {
-			policyDir = filepath.Join(absDir, "policies")
-		}
-		eng := policy.NewEngine(st.Pool())
-		runRes, err := eng.Run(
-			ctx,
-			tenantID,
-			wsID,
-			policyDir,
-			"workspace",
-			wsName,
-			"garuda-check-cli",
-			policy.RunOptions{
-				DryRun:       !checkSaveFlag,
-				DiffScope:    scopeFilter,
-				RepoDir:      absDir,
-				BuildTarget:  targetSpec,
-				BuildContext: activeBuildCtx,
-			},
-		)
-		if err != nil {
-			return fmt.Errorf("policy evaluation failed: %w", err)
-		}
-
-		outcome := string(runRes.FinalDecision)
-		if adrContradictions > 0 {
-			outcome = string(policy.DecisionBlock)
-		} else if outcome == "ALLOW" && (evState["CONTRADICTED"]-int64(adrBaseline) > 0 || sevMap["CRITICAL"] > 5 || advisoryPaths > 0) {
-			outcome = "REVIEW"
-		}
-
-		var latestBlock *int64
-		var violations []string
-		var repairs []string
-		violations = append(violations, adrViolations...)
-		nonPathADR := len(adrViolations) - len(pathViolations)
-		if nonPathADR < 0 {
-			nonPathADR = 0
-		}
-		for _, v := range adrViolations[:nonPathADR] {
-			repairs = append(repairs, "Refactor code to satisfy ADR rule: "+v)
-		}
-		repairs = append(repairs, pathRepairs...)
-
-		for _, ev := range runRes.Evaluations {
-			if ev.MerkleBlockHeight != nil {
-				latestBlock = ev.MerkleBlockHeight
+			if checkWorktreeDirtyFlag {
+				activeBuildCtx.WorktreeDirty = true
+				activeBuildCtx.ReproduceCommand = activeBuildCtx.FormatReproduceCommand(wsName)
+				activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
 			}
-			if ev.Decision != policy.DecisionAllow {
-				for _, note := range ev.Evidence.ReasoningNotes {
-					violations = append(violations, fmt.Sprintf("[%s:%s] %s", ev.PolicyExternalID, ev.Decision, note))
-				}
-				repairs = append(repairs, fmt.Sprintf("Policy %s (%s): %s", ev.PolicyExternalID, ev.PolicyTitle, ev.Reason))
+			if checkDirtyTreeHashFlag != "" {
+				activeBuildCtx.DirtyFilesHash = checkDirtyTreeHashFlag
+				activeBuildCtx.ReproduceCommand = activeBuildCtx.FormatReproduceCommand(wsName)
+				activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
 			}
-		}
 
-		var blockedByStr *string
-		if runRes.BlockedBy != nil {
-			s := runRes.BlockedBy.String()
-			blockedByStr = &s
-		}
-
-		var matrixResults []talon.MatrixTargetVerdict
-		if checkMatrixFlag {
-			matrixResults, _ = talon.RunMatrixVerification(ctx, absDir, wsName, nil)
-		}
-
-		decision := ChangeControlDecision{
-			Workspace:               wsName,
-			TargetSymbol:            targetDisplay,
-			AffectedEntities:        affectedCount,
-			BySeverity:              sevMap,
-			EvidenceState:           evState,
-			ADRContradictions:       adrContradictions,
-			ProtectedPathViolations: pathViolations,
-			PoliciesEvaluated:       len(runRes.Evaluations),
-			NetNewViolations:        runRes.NetNewViolationsCount + adrContradictions,
-			BaselineViolations:      runRes.BaselineViolationsCount + adrBaseline,
-			BaselineRuleViolations:  baselineADRMessages,
-			Violations:              violations,
-			SelfRepairInstructions:  repairs,
-			BlockedBy:               blockedByStr,
-			BlockedByPolicy:         runRes.BlockedByPolicyID,
-			GovernanceOutcome:       outcome,
-			MerkleBlockHeight:       latestBlock,
-			BuildContext:            runRes.BuildContext,
-			EnvironmentDrift:        runRes.EnvironmentDrift,
-			MatrixResults:           matrixResults,
-			DurationMs:              time.Since(start).Milliseconds(),
-		}
-		if runRes.BuildContext != nil {
-			decision.ReproduceCommand = runRes.BuildContext.ReproduceCommand
-		}
-		if diffRes != nil {
-			decision.DiffMode = diffRes.Mode
-			decision.TouchedFiles = diffRes.TouchedFiles
-			decision.TouchedPackages = diffRes.TouchedPackages
-			for _, te := range diffRes.TouchedEntities {
-				decision.TouchedSymbols = append(decision.TouchedSymbols, fmt.Sprintf("%s.%s (%s:%d)", te.Package, te.Name, filepath.Base(te.FilePath), te.LineStart))
+			policyDir := checkPoliciesDirFlag
+			if policyDir == "" {
+				policyDir = filepath.Join(absDir, "policies")
 			}
-		}
-
-		decision.ImpactedEntities, decision.ImpactedEntitiesTruncated = impact.SummarizeImpacted(blastResults, absDir, impact.DefaultImpactedLimit)
-		if len(decision.ImpactedEntities) == 0 {
-			decision.ImpactedEntities = nil
-		}
-
-		// Reverse AST entrypoint & service-impact trace (P0.1: services.yaml + CODEOWNERS)
-		if idxErr == nil && idx != nil && len(blastResults) > 0 {
-			traceTargetIDs := make([]string, 0, len(blastResults))
-			for _, br := range blastResults {
-				if br != nil && br.TargetEntityID != "" {
-					traceTargetIDs = append(traceTargetIDs, br.TargetEntityID)
-				}
+			eng := policy.NewEngine(st.Pool())
+			runRes, err := eng.Run(
+				ctx,
+				tenantID,
+				wsID,
+				policyDir,
+				"workspace",
+				wsName,
+				"garuda-check-cli",
+				policy.RunOptions{
+					DryRun:       !checkSaveFlag,
+					DiffScope:    scopeFilter,
+					RepoDir:      absDir,
+					BuildTarget:  targetSpec,
+					BuildContext: activeBuildCtx,
+				},
+			)
+			if err != nil {
+				return fmt.Errorf("policy evaluation failed: %w", err)
 			}
-			if len(traceTargetIDs) > 0 {
-				svcCatalog, catErr := impact.LoadServiceCatalog(absDir, checkServicesFlag)
-				if catErr != nil {
-					fmt.Fprintf(os.Stderr, "warning: could not load services catalog: %v\n", catErr)
-					svcCatalog = &impact.ServiceCatalog{}
-				}
-				co := briefing.LoadCodeowners(absDir)
-				traceRes := impact.TraceServiceImpact(idx, traceTargetIDs, svcCatalog, co.Match, absDir, impact.DefaultServiceTraceConfig())
-				decision.ImpactedServices = traceRes.Services
-				decision.ReachedEntrypoints = traceRes.Entrypoints
-				decision.ImpactedOwners = traceRes.ImpactedOwners
-			}
-		}
 
-		if covIn != nil {
-			covIn.GraphAvailable = diffRes != nil && (idxErr == nil || len(diffRes.TouchedEntities) == 0)
-			covIn.ImpactedEntities = affectedCount
-			if diffRes != nil {
-				covIn.ResolvedFiles = diffRes.ResolvedFiles
-				covIn.TouchedEntities = len(diffRes.TouchedEntities)
+			outcome := string(runRes.FinalDecision)
+			if adrContradictions > 0 {
+				outcome = string(policy.DecisionBlock)
+			} else if outcome == "ALLOW" && (evState["CONTRADICTED"]-int64(adrBaseline) > 0 || sevMap["CRITICAL"] > 5 || advisoryPaths > 0) {
+				outcome = "REVIEW"
 			}
+
+			var latestBlock *int64
+			var violations []string
+			var repairs []string
+			violations = append(violations, adrViolations...)
+			nonPathADR := len(adrViolations) - len(pathViolations)
+			if nonPathADR < 0 {
+				nonPathADR = 0
+			}
+			for _, v := range adrViolations[:nonPathADR] {
+				repairs = append(repairs, "Refactor code to satisfy ADR rule: "+v)
+			}
+			repairs = append(repairs, pathRepairs...)
+
 			for _, ev := range runRes.Evaluations {
-				covIn.PolicyDecisions = append(covIn.PolicyDecisions, string(ev.Decision))
+				if ev.MerkleBlockHeight != nil {
+					latestBlock = ev.MerkleBlockHeight
+				}
+				if ev.Decision != policy.DecisionAllow {
+					for _, note := range ev.Evidence.ReasoningNotes {
+						violations = append(violations, fmt.Sprintf("[%s:%s] %s", ev.PolicyExternalID, ev.Decision, note))
+					}
+					repairs = append(repairs, fmt.Sprintf("Policy %s (%s): %s", ev.PolicyExternalID, ev.PolicyTitle, ev.Reason))
+				}
 			}
-			decision.EvidenceCoverage = talon.ComputeEvidenceCoverage(*covIn)
-			decision.PolicyOutcome = decision.GovernanceOutcome
-			effective, gate := talon.ApplyCoverageGate(decision.GovernanceOutcome, decision.EvidenceCoverage, talon.CoverageGateMode(checkCoverageGateFlag))
-			decision.CoverageGate = gate
-			if gate.Raised {
-				decision.GovernanceOutcome = effective
-				decision.SelfRepairInstructions = append(decision.SelfRepairInstructions,
-					"Coverage: "+gate.Reason+". Re-index (`garuda analyze . --incremental --save`) and check again, or ask a person to review the change.")
-			}
-		}
 
-		// Keep diff-mode decisions so the dashboard can show coverage and the
-		// code a change can affect. A failure here never changes the verdict.
-		if checkSaveFlag && covIn != nil {
-			if err := saveCheckDecision(ctx, st, tenantID, wsID, &decision); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: could not save this check for the dashboard: %v\n", err)
+			var blockedByStr *string
+			if runRes.BlockedBy != nil {
+				s := runRes.BlockedBy.String()
+				blockedByStr = &s
 			}
-		}
+
+			var matrixResults []talon.MatrixTargetVerdict
+			if checkMatrixFlag {
+				matrixResults, _ = talon.RunMatrixVerification(ctx, absDir, wsName, nil)
+			}
+
+			decision = ChangeControlDecision{
+				Workspace:               wsName,
+				TargetSymbol:            targetDisplay,
+				AffectedEntities:        affectedCount,
+				BySeverity:              sevMap,
+				EvidenceState:           evState,
+				ADRContradictions:       adrContradictions,
+				ProtectedPathViolations: pathViolations,
+				PoliciesEvaluated:       len(runRes.Evaluations),
+				NetNewViolations:        runRes.NetNewViolationsCount + adrContradictions,
+				BaselineViolations:      runRes.BaselineViolationsCount + adrBaseline,
+				BaselineRuleViolations:  baselineADRMessages,
+				Violations:              violations,
+				SelfRepairInstructions:  repairs,
+				BlockedBy:               blockedByStr,
+				BlockedByPolicy:         runRes.BlockedByPolicyID,
+				GovernanceOutcome:       outcome,
+				MerkleBlockHeight:       latestBlock,
+				BuildContext:            runRes.BuildContext,
+				EnvironmentDrift:        runRes.EnvironmentDrift,
+				MatrixResults:           matrixResults,
+				DurationMs:              time.Since(start).Milliseconds(),
+			}
+			if runRes.BuildContext != nil {
+				decision.ReproduceCommand = runRes.BuildContext.ReproduceCommand
+			}
+			if diffRes != nil {
+				decision.DiffMode = diffRes.Mode
+				decision.TouchedFiles = diffRes.TouchedFiles
+				decision.TouchedPackages = diffRes.TouchedPackages
+				for _, te := range diffRes.TouchedEntities {
+					decision.TouchedSymbols = append(decision.TouchedSymbols, fmt.Sprintf("%s.%s (%s:%d)", te.Package, te.Name, filepath.Base(te.FilePath), te.LineStart))
+				}
+			}
+
+			decision.ImpactedEntities, decision.ImpactedEntitiesTruncated = impact.SummarizeImpacted(blastResults, absDir, impact.DefaultImpactedLimit)
+			if len(decision.ImpactedEntities) == 0 {
+				decision.ImpactedEntities = nil
+			}
+
+			// Reverse AST entrypoint & service-impact trace (P0.1: services.yaml + CODEOWNERS)
+			if idxErr == nil && idx != nil && len(blastResults) > 0 {
+				traceTargetIDs := make([]string, 0, len(blastResults))
+				for _, br := range blastResults {
+					if br != nil && br.TargetEntityID != "" {
+						traceTargetIDs = append(traceTargetIDs, br.TargetEntityID)
+					}
+				}
+				if len(traceTargetIDs) > 0 {
+					svcCatalog, catErr := impact.LoadServiceCatalog(absDir, checkServicesFlag)
+					if catErr != nil {
+						fmt.Fprintf(os.Stderr, "warning: could not load services catalog: %v\n", catErr)
+						svcCatalog = &impact.ServiceCatalog{}
+					}
+					co := briefing.LoadCodeowners(absDir)
+					traceRes := impact.TraceServiceImpact(idx, traceTargetIDs, svcCatalog, co.Match, absDir, impact.DefaultServiceTraceConfig())
+					decision.ImpactedServices = traceRes.Services
+					decision.ReachedEntrypoints = traceRes.Entrypoints
+					decision.ImpactedOwners = traceRes.ImpactedOwners
+				}
+			}
+
+			if covIn != nil {
+				covIn.GraphAvailable = diffRes != nil && (idxErr == nil || len(diffRes.TouchedEntities) == 0)
+				covIn.ImpactedEntities = affectedCount
+				if diffRes != nil {
+					covIn.ResolvedFiles = diffRes.ResolvedFiles
+					covIn.TouchedEntities = len(diffRes.TouchedEntities)
+				}
+				for _, ev := range runRes.Evaluations {
+					covIn.PolicyDecisions = append(covIn.PolicyDecisions, string(ev.Decision))
+				}
+				decision.EvidenceCoverage = talon.ComputeEvidenceCoverage(*covIn)
+				decision.PolicyOutcome = decision.GovernanceOutcome
+				effective, gate := talon.ApplyCoverageGate(decision.GovernanceOutcome, decision.EvidenceCoverage, talon.CoverageGateMode(checkCoverageGateFlag))
+				decision.CoverageGate = gate
+				if gate.Raised {
+					decision.GovernanceOutcome = effective
+					decision.SelfRepairInstructions = append(decision.SelfRepairInstructions,
+						"Coverage: "+gate.Reason+". Re-index (`garuda analyze . --incremental --save`) and check again, or ask a person to review the change.")
+				}
+			}
+
+			// Keep diff-mode decisions so the dashboard can show coverage and the
+			// code a change can affect. A failure here never changes the verdict.
+			if checkSaveFlag && covIn != nil {
+				if err := saveCheckDecision(ctx, st, tenantID, wsID, &decision); err != nil {
+					fmt.Fprintf(os.Stderr, "warning: could not save this check for the dashboard: %v\n", err)
+				}
+			}
+			if checkKey != "" {
+				if raw, mErr := json.Marshal(&decision); mErr == nil {
+					talon.StoreCachedBytes("check", checkKey, raw)
+				}
+			}
+		} // end if !checkCached
 
 		if checkJSONFlag {
 			enc := json.NewEncoder(os.Stdout)

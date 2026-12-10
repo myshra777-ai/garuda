@@ -328,9 +328,12 @@ var talonGuardCmd = &cobra.Command{
 				analyzeTargetFlag = talonPlatformFlag
 				analyzeTagsFlag = talonTagsFlag
 				analyzeCGOFlag = cgoVal
-				if !talonJSONFlag && !talonHookFlag {
-					handleAnalyze(absRepo)
+				origStdout := os.Stdout
+				if talonJSONFlag || talonHookFlag {
+					os.Stdout = os.Stderr
 				}
+				handleAnalyze(absRepo)
+				os.Stdout = origStdout
 				incrementalFlag = false
 			}
 		}
