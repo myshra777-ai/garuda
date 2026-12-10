@@ -168,26 +168,23 @@ func LoadWorkspaceOnboardingBrief(
 		}
 	}
 
-	// 2. Distinct packages & top components (never falls back to 0 when entities exist)
+	// 2. Distinct production packages & top components (excluding tests, fixtures, generated, .d.ts)
 	var totalPkgs int
 	_ = st.Pool().QueryRow(ctx, `
-		SELECT COUNT(DISTINCT COALESCE(NULLIF(package, ''), '(root)'))::int
-		FROM entities
-		WHERE workspace_id = $1 AND kind NOT IN ('external', 'file')
-	`, workspaceID).Scan(&totalPkgs)
+		SELECT COUNT(DISTINCT COALESCE(NULLIF(e.package, ''), '(root)'))::int
+		FROM entities e
+		WHERE e.workspace_id = $1 AND e.kind NOT IN ('external', 'file', 'module')`+store.AnchoredProductionSQL("e", "e.workspace_id"),
+		workspaceID).Scan(&totalPkgs)
 	in.Scale.Packages = totalPkgs
 
 	if rows, qErr := st.Pool().Query(ctx, `
-		SELECT COALESCE(NULLIF(package, ''), '(root)') AS pkg,
+		SELECT COALESCE(NULLIF(e.package, ''), '(root)') AS pkg,
 		       COUNT(*)::int AS entity_cnt,
-		       COUNT(DISTINCT NULLIF(file_path, ''))::int AS file_cnt,
-		       COALESCE(MIN(NULLIF(file_path, '')), '') AS sample_file
-		FROM entities
-		WHERE workspace_id = $1
-		  AND kind NOT IN ('external', 'file', 'module')
-		  AND COALESCE(file_path, '') NOT ILIKE '%_test.go'
-		  AND COALESCE(file_path, '') NOT ILIKE '%/testdata/%'
-		  AND COALESCE(file_path, '') NOT ILIKE '%fixture%'
+		       COUNT(DISTINCT NULLIF(e.file_path, ''))::int AS file_cnt,
+		       COALESCE(MIN(NULLIF(e.file_path, '')), '') AS sample_file
+		FROM entities e
+		WHERE e.workspace_id = $1
+		  AND e.kind NOT IN ('external', 'file', 'module')`+store.AnchoredProductionSQL("e", "e.workspace_id")+`
 		GROUP BY pkg
 		ORDER BY entity_cnt DESC, pkg ASC
 		LIMIT 10
@@ -224,11 +221,7 @@ func LoadWorkspaceOnboardingBrief(
 		FROM entities e
 		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromProductionCodeSQL("c")+`
 		WHERE e.workspace_id = $1
-		  AND e.kind NOT IN ('external', 'package', 'file', 'module')
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%_test.go'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/tests/%'`+store.ProductionCodeSQL("e")+`
+		  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.AnchoredProductionSQL("e", "e.workspace_id")+`
 		GROUP BY e.id, e.name, e.kind, e.package, e.file_path
 		ORDER BY callers DESC, e.name ASC
 		LIMIT 8

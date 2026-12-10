@@ -31,7 +31,7 @@ func MergeResults(primary, secondary *Result) *Result {
 			primary.Entities = append(primary.Entities, e)
 		}
 	}
-	primary.Relationships = append(primary.Relationships, secondary.Relationships...)
+	primary.Relationships = DeduplicateRelationships(append(primary.Relationships, secondary.Relationships...))
 	primary.TypeDiagnostics = append(primary.TypeDiagnostics, secondary.TypeDiagnostics...)
 	if len(secondary.UnresolvedImports) > 0 {
 		seenUnres := make(map[string]bool, len(primary.UnresolvedImports)+len(secondary.UnresolvedImports))

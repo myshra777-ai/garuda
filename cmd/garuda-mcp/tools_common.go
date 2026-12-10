@@ -104,7 +104,8 @@ func IsFixturePathForRoot(wsRoot, pathOrPkg string) bool {
 
 // IsFixturePath returns true if a file path or package belongs to benchmark, test, or tutorial fixtures (B-01, B-14, B-18).
 func IsFixturePath(pathOrPkg string) bool {
-	p := "/" + strings.TrimLeft(strings.ToLower(filepath.ToSlash(strings.TrimSpace(pathOrPkg))), "/")
+	norm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(pathOrPkg), "\\", "/"))
+	p := "/" + strings.TrimLeft(norm, "/")
 	return strings.Contains(p, "/test/benchmark/truth_fixtures/") ||
 		strings.Contains(p, "/test/fixtures/") ||
 		strings.Contains(p, "/fixtures/") ||

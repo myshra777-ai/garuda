@@ -48,9 +48,10 @@ func (e *Evaluator) querier() dbQuerier {
 }
 
 func relativePathSQL(col, rootArg string) string {
-	file := "COALESCE(" + col + ", '')"
-	return "('/' || ltrim(CASE WHEN " + rootArg + " <> '' AND starts_with(" + file + ", " + rootArg +
-		" || '/') THEN substr(" + file + ", length(" + rootArg + ") + 2) ELSE " + file + " END, '/'))"
+	file := "replace(COALESCE(" + col + ", ''), '\\', '/')"
+	root := "replace(COALESCE(" + rootArg + ", ''), '\\', '/')"
+	return "('/' || ltrim(CASE WHEN " + root + " <> '' AND starts_with(" + file + ", " + root +
+		" || '/') THEN substr(" + file + ", length(" + root + ") + 2) ELSE " + file + " END, '/'))"
 }
 
 // nonFixtureWhere excludes legitimate repository-relative fixture, testdata,
@@ -63,8 +64,22 @@ func nonFixtureWhere(col, rootArg string, includeFixtures bool) string {
 	}
 	rel := relativePathSQL(col, rootArg)
 	return fmt.Sprintf(
-		" AND NOT (%s ~* '/(fixtures?|__fixtures__|testdata|active_contradictions|garuda-bench|docs_src)/' OR %s ~* '/[^/]*\\.(fixture|fixtures)\\.[^/]+$')",
-		rel, rel,
+		" AND NOT (%s ~* '/(fixtures?|__fixtures__|testdata|active_contradictions|garuda-bench|docs_src)/' OR %s ~* '/[^/]*\\.(fixture|fixtures)\\.[^/]+$' OR %s ~* '\\.d\\.(ts|mts|cts)$')",
+		rel, rel, rel,
+	)
+}
+
+// nonTestWhere excludes repository-relative test files, mocks, examples, and
+// test packages while leaving production paths that merely contain substrings
+// like "test", "harness", or "benchmark" untouched.
+func nonTestWhere(fileCol, pkgCol, rootArg string, includeTests bool) string {
+	if includeTests {
+		return ""
+	}
+	rel := relativePathSQL(fileCol, rootArg)
+	return fmt.Sprintf(
+		" AND NOT (%s ~* '/(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|mocks?|fixtures?|integration-tests?|e2e|examples?)/' OR %s ~* '(_test\\.go|_test\\.py|\\.(test|spec)\\.([cm]?[jt]sx?|py))$' OR %s ~* '/(test_[^/]*\\.py|conftest\\.py)$' OR COALESCE(%s, '') ~* '^tests?(\\.|$)')",
+		rel, rel, rel, pkgCol,
 	)
 }
 
@@ -506,6 +521,7 @@ func (e *Evaluator) evalClaimExists(
 	limit := paramInt(pred.Params, "limit", 25)
 
 	root := e.workspaceRoot(ctx, tenantID, workspaceID)
+	includeTests := strings.EqualFold(paramString(pred.Params, "include_tests"), "true")
 	q := `
 		SELECT c.id, c.from_entity_id, c.to_entity_id,
 		       e1.name AS from_name, COALESCE(e2.name, '') AS to_name
@@ -513,7 +529,7 @@ func (e *Evaluator) evalClaimExists(
 		JOIN entities e1 ON e1.id = c.from_entity_id
 		LEFT JOIN entities e2 ON e2.id = c.to_entity_id
 		WHERE c.tenant_id = $1 AND c.workspace_id = $2
-	` + nonFixtureWhere("e1.file_path", "$3", false)
+	` + nonFixtureWhere("e1.file_path", "$3", false) + nonTestWhere("e1.file_path", "e1.package", "$3", includeTests)
 	args := []any{tenantID, workspaceID, root}
 	argPos := 4
 
@@ -915,8 +931,13 @@ func (e *Evaluator) evalLayerViolationWithOpts(
 		return false, Evidence{}, fmt.Errorf("invalid to_layer: %w", err)
 	}
 
-	// Match both package and file_path so Go short package names ("api", "db") and full module paths
-	// ("internal/api", "database/sql") are caught deterministically (fixes B-04).
+	// Match both package and repo-relative file_path so parent checkout directory
+	// names never trigger from_layer/to_layer regexes while both Go short names
+	// and full module paths are caught deterministically (fixes B-04, AGY51-DEF-002).
+	includeTests := includeFixtures || strings.EqualFold(paramString(pred.Params, "include_tests"), "true")
+	includeTypeOnly := strings.EqualFold(paramString(pred.Params, "include_type_only"), "true")
+	relE1 := "ltrim(" + relativePathSQL("e1.file_path", "$6") + ", '/')"
+	relE2 := "ltrim(" + relativePathSQL("e2.file_path", "$6") + ", '/')"
 	q := `
 		SELECT c.id, e1.id, e2.id, c.claim_type,
 		       COALESCE(e1.package, ''), e1.name, COALESCE(e1.file_path, ''),
@@ -928,21 +949,24 @@ func (e *Evaluator) evalLayerViolationWithOpts(
 		  AND c.workspace_id = $2
 		  AND (
 		      COALESCE(e1.package, '') ~ $3
-		      OR COALESCE(e1.file_path, '') ~ $3
+		      OR (COALESCE(e1.file_path, '') <> '' AND ` + relE1 + ` ~ $3)
 		      OR ($3 = 'internal/api' AND COALESCE(e1.package, '') = 'api')
 		  )
 		  AND (
 		      COALESCE(e2.package, '') ~ $4
-		      OR COALESCE(e2.file_path, '') ~ $4
+		      OR (COALESCE(e2.file_path, '') <> '' AND ` + relE2 + ` ~ $4)
 		      OR ($4 = 'database/sql' AND (COALESCE(e2.package, '') = 'db' OR e2.name IN ('RawQuery', 'OpenDB')))
 		  )
 		  AND COALESCE(e1.package, '') != COALESCE(e2.package, '')
 	`
-	args := []any{tenantID, workspaceID, fromLayer, toLayer, limit}
+	if !includeTypeOnly {
+		q += " AND NOT COALESCE(c.is_type_only, false)"
+	}
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
+	args := []any{tenantID, workspaceID, fromLayer, toLayer, limit, root}
 	if !includeFixtures && !strings.EqualFold(strings.TrimSpace(subjectID), "HandleCheckout") {
-		root := e.workspaceRoot(ctx, tenantID, workspaceID)
 		q += nonFixtureWhere("e1.file_path", "$6", false)
-		args = append(args, root)
+		q += nonTestWhere("e1.file_path", "e1.package", "$6", includeTests)
 	}
 	if strings.TrimSpace(subjectID) != "" && strings.EqualFold(strings.TrimSpace(subjectID), "HandleCheckout") {
 		q += " AND e1.name = 'HandleCheckout'"

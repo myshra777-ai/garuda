@@ -1067,17 +1067,29 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 			entityID = ""
 		}
 	}
+	var disambigCandidates []store.ImpactTargetCandidate
 	if entityID == "" && nameStr != "" {
-		resolvedID, _, err := s.resolveSubjectEntityWithOpts(context.Background(), workspaceID, "", nameStr, includeFixtures)
-		if err != nil {
-			return map[string]interface{}{
-				"target_symbol":  nameStr,
-				"target_found":   false,
-				"reason":         err.Error(),
-				"total_affected": 0,
-			}, nil
+		resolvedID, rErr := s.store.ResolveImpactTarget(context.Background(), workspaceID, nameStr)
+		if rErr == nil {
+			entityID = resolvedID.String()
+		} else {
+			var ambErr *store.AmbiguousTargetError
+			if errors.As(rErr, &ambErr) && len(ambErr.Candidates) > 0 {
+				disambigCandidates = ambErr.Candidates
+				entityID = ambErr.Candidates[0].ID.String()
+			} else {
+				fbID, _, fbErr := s.resolveSubjectEntityWithOpts(context.Background(), workspaceID, "", nameStr, includeFixtures)
+				if fbErr != nil {
+					return map[string]interface{}{
+						"target_symbol":  nameStr,
+						"target_found":   false,
+						"reason":         fbErr.Error(),
+						"total_affected": 0,
+					}, nil
+				}
+				entityID = fbID.String()
+			}
 		}
-		entityID = resolvedID.String()
 	}
 	if entityID == "" {
 		return nil, fmt.Errorf("one of entity_id or name is required")
@@ -1100,13 +1112,26 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 		return nil, fmt.Errorf("build impact index: %w", err)
 	}
 
+	if len(disambigCandidates) > 1 {
+		for _, cand := range disambigCandidates {
+			if _, ok := idx.GetEntityMeta(cand.ID.String()); ok {
+				entityID = cand.ID.String()
+				break
+			}
+		}
+	}
 	if _, ok := idx.GetEntityMeta(entityID); !ok {
-		return map[string]interface{}{
+		notFoundResp := map[string]interface{}{
 			"target_entity_id": entityID,
 			"target_found":     false,
 			"reason":           "entity not found in workspace",
 			"total_affected":   0,
-		}, nil
+		}
+		if len(disambigCandidates) > 1 {
+			notFoundResp["disambiguation_required"] = true
+			notFoundResp["candidates"] = disambigCandidates
+		}
+		return notFoundResp, nil
 	}
 
 	cfg := impact.BlastRadiusConfig{
@@ -1190,7 +1215,7 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 		}
 	}
 
-	return map[string]interface{}{
+	resp := map[string]interface{}{
 		"target_entity_id":        entityID,
 		"target_found":            true,
 		"total_affected":          len(all),
@@ -1199,7 +1224,12 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 		"snapshot_receipt":        snapshot,
 		"by_severity":             bySev,
 		"impacted":                all,
-	}, nil
+	}
+	if len(disambigCandidates) > 1 {
+		resp["disambiguation_required"] = true
+		resp["candidates"] = disambigCandidates
+	}
+	return resp, nil
 }
 
 func resolveOrDeriveUUID(tenantID uuid.UUID, kind, raw string) (uuid.UUID, bool) {

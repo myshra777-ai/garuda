@@ -4,7 +4,6 @@
 package analyzer
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -33,14 +32,19 @@ import (
 // part of the workspace; external packages remain as-is.
 
 var (
-	// import ... from 'path' / export ... from 'path'
-	tsImportFromRe = regexp.MustCompile(`^\s*(?:import|export)\s+.*?from\s+['"]([^'"]+)['"]`)
-	// import 'path'  (bare side-effect import)
-	tsImportBareRe = regexp.MustCompile(`^\s*import\s+['"]([^'"]+)['"]`)
-	// import('path') dynamic import with string literal
-	tsDynamicImportRe = regexp.MustCompile(`\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)`)
-	// const X = require('path')
-	tsRequireRe = regexp.MustCompile(`require\s*\(\s*['"]([^'"]+)['"]\s*\)`)
+	// Masked-code patterns match syntax structure while preserving byte offsets into commentFree.
+	// import ... from '...' / export ... from '...'
+	tsImportFromRe = regexp.MustCompile(`^\s*(?:import|export)\s+.*?from\s+['"]([^'"]*)['"]`)
+	// import '...' (bare side-effect import)
+	tsImportBareRe = regexp.MustCompile(`^\s*import\s+['"]([^'"]*)['"]`)
+	// import('...') dynamic import with string literal
+	tsDynamicImportRe = regexp.MustCompile(`\bimport\s*\(\s*['"]([^'"]*)['"]\s*\)`)
+	// const X = require('...')
+	tsRequireRe = regexp.MustCompile(`\brequire\s*\(\s*['"]([^'"]*)['"]\s*\)`)
+	// import type ... / export type ...
+	tsTypeOnlyStmtRe = regexp.MustCompile(`^\s*(?:import|export)\s+type\b`)
+	// import { type A, type B } from '...'
+	tsNamedBlockRe = regexp.MustCompile(`^\s*(?:import|export)\s*\{([^}]*)\}\s*from\b`)
 )
 
 // tsconfig holds the subset of tsconfig.json we care about.
@@ -175,55 +179,75 @@ func ResolveTypeScriptImports(absPath string, fileEntityByPath map[string]uuid.U
 			return nil
 		}
 
-		f, err := os.Open(path)
+		src, err := os.ReadFile(path)
 		if err != nil {
 			return nil
 		}
-		defer f.Close()
 
 		relPath := relPathFrom(absPath, path)
-		scanner := bufio.NewScanner(f)
-		scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-		lineNo := 0
-		for scanner.Scan() {
-			lineNo++
-			line := scanner.Text()
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "*") {
+		maskedCode, commentFree := typescript.MaskNonCodePreserveLayout(src)
+		maskedLines := strings.Split(maskedCode, "\n")
+		commentLines := strings.Split(commentFree, "\n")
+
+		for i, maskedLine := range maskedLines {
+			lineNo := i + 1
+			if strings.TrimSpace(maskedLine) == "" {
 				continue
 			}
+			origLine := commentLines[i]
 
-			var specifiers []string
-			if m := tsImportFromRe.FindStringSubmatch(line); m != nil {
-				specifiers = append(specifiers, m[1])
+			type specEntry struct {
+				spec       string
+				isTypeOnly bool
 			}
-			if m := tsImportBareRe.FindStringSubmatch(line); m != nil {
-				specifiers = append(specifiers, m[1])
-			}
-			for _, m := range tsDynamicImportRe.FindAllStringSubmatch(line, -1) {
-				if len(m) > 1 {
-					specifiers = append(specifiers, m[1])
+			var specifiers []specEntry
+			if loc := tsImportFromRe.FindStringSubmatchIndex(maskedLine); len(loc) >= 4 {
+				spec := strings.TrimSpace(origLine[loc[2]:loc[3]])
+				if spec != "" {
+					specifiers = append(specifiers, specEntry{spec: spec, isTypeOnly: isTSLineTypeOnly(maskedLine)})
 				}
 			}
-			for _, m := range tsRequireRe.FindAllStringSubmatch(line, -1) {
-				if len(m) > 1 {
-					specifiers = append(specifiers, m[1])
+			if loc := tsImportBareRe.FindStringSubmatchIndex(maskedLine); len(loc) >= 4 {
+				spec := strings.TrimSpace(origLine[loc[2]:loc[3]])
+				if spec != "" {
+					specifiers = append(specifiers, specEntry{spec: spec, isTypeOnly: false})
+				}
+			}
+			for _, loc := range tsDynamicImportRe.FindAllStringSubmatchIndex(maskedLine, -1) {
+				if len(loc) >= 4 {
+					spec := strings.TrimSpace(origLine[loc[2]:loc[3]])
+					if spec != "" {
+						specifiers = append(specifiers, specEntry{spec: spec, isTypeOnly: false})
+					}
+				}
+			}
+			for _, loc := range tsRequireRe.FindAllStringSubmatchIndex(maskedLine, -1) {
+				if len(loc) >= 4 {
+					spec := strings.TrimSpace(origLine[loc[2]:loc[3]])
+					if spec != "" {
+						specifiers = append(specifiers, specEntry{spec: spec, isTypeOnly: false})
+					}
 				}
 			}
 
-			for _, spec := range specifiers {
-				targetFile := idx.resolveImport(path, spec)
+			for _, entry := range specifiers {
+				targetFile := idx.resolveImport(path, entry.spec)
 				if targetFile == "" {
 					continue
 				}
 				targetRel := relPathFrom(absPath, targetFile)
+				resMethod := "TS_IMPORT"
+				if entry.isTypeOnly {
+					resMethod = "TS_TYPE_ONLY"
+				}
 				rels = append(rels, Relationship{
 					From:             tsEntityNameFromPath(relPath),
 					To:               tsEntityNameFromPath(targetRel),
 					Type:             string(RelImports),
+					IsTypeOnly:       entry.isTypeOnly,
 					Confidence:       0.95,
 					ResolutionStatus: "RESOLVED",
-					ResolutionMethod: "TS_IMPORT",
+					ResolutionMethod: resMethod,
 					EpistemicClass:   "OBSERVATION",
 					Evidence: Evidence{
 						File:      relPath,
@@ -242,6 +266,34 @@ func ResolveTypeScriptImports(absPath string, fileEntityByPath map[string]uuid.U
 		return nil, fmt.Errorf("typescript import walk: %w", err)
 	}
 	return rels, nil
+}
+
+// isTSLineTypeOnly returns true if a masked import/export-from line only imports/exports types.
+func isTSLineTypeOnly(maskedLine string) bool {
+	if tsTypeOnlyStmtRe.MatchString(maskedLine) {
+		return true
+	}
+	if m := tsNamedBlockRe.FindStringSubmatch(maskedLine); m != nil {
+		inner := strings.TrimSpace(m[1])
+		if inner == "" {
+			return false
+		}
+		specs := strings.Split(inner, ",")
+		total := 0
+		typed := 0
+		for _, sp := range specs {
+			sp = strings.TrimSpace(sp)
+			if sp == "" {
+				continue
+			}
+			total++
+			if strings.HasPrefix(sp, "type ") || strings.HasPrefix(sp, "type\t") {
+				typed++
+			}
+		}
+		return total > 0 && typed == total
+	}
+	return false
 }
 
 // tsEntityNameFromPath converts a relative file path to the hierarchical
