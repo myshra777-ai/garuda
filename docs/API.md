@@ -4,6 +4,21 @@ This reference documents the complete command-line interface (`bin/garuda` and `
 
 ---
 
+## Development reference (11 December 2026)
+
+The generated MCP catalog below remains the canonical 60-tool surface (47 read-only, 13 mutating). The current development source includes canonical and portable naming profiles, expanded local document queries, incremental analysis, structured inspection and Talon parity. Check the installed version and command help before using development functionality in a stable deployment.
+
+```bash
+garuda --version
+garuda docs query --help
+garuda inspect --help
+garuda context --help
+garuda-talon pre-edit --help
+garuda-mcp --help
+```
+
+Treat tool output as scoped evidence: verify workspace, revision, applicable policies and coverage before acting. See [the dated capability and evidence update](benchmarks/DECEMBER_2026_UPDATE.md) and [practical limits](LIMITATIONS.md).
+
 ## 1. Environment & Zero-Config `.env` Resolution
 
 All Garuda binaries (`garuda`, `garuda-talon`, `garuda-api`, `garuda-mcp`) automatically load `.env` from the current working directory or repository root on startup via `internal/config/env.go`.
@@ -130,7 +145,7 @@ Analyzes a Go (`go/types`, `go.work`, `vendor/`), Python (AST + cross-file alias
 # Full repository analysis
 ./bin/garuda analyze ~/garuda-validation/go/chi --workspace go-validation-10 --save
 
-# Sub-second incremental re-index of dirty working-tree files
+# Incremental re-index of dirty working-tree files (workload-dependent latency)
 ./bin/garuda analyze . --workspace go-validation-10 --incremental --files internal/api/handler.go --save
 ```
 

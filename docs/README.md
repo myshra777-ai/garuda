@@ -1,0 +1,28 @@
+# Garuda documentation
+
+**Understand the system. Anticipate change. Build with evidence.**
+
+![Platform architecture](../assets/garuda-platform-dec11.svg)
+
+## Start with your goal
+
+| I want to… | Read |
+|---|---|
+| Install a released Engine | [Installation](../INSTALL.md) · [AI-assisted setup](INSTALL_WITH_AI.md) |
+| Run my first rule and change check | [Quickstart](../QUICKSTART.md) |
+| Explore the interface | [Visual walkthrough](WALKTHROUGH.md) |
+| Configure CI, policies and MCP | [Playbook](../PLAYBOOK.md) · [API and CLI](API.md) |
+| Understand the system design | [Architecture](ARCHITECTURE.md) · [Capabilities](CAPABILITIES.md) |
+| Understand what is supported | [Use cases](USE_CASES_AND_EDGE_CASES.md) · [Limitations](LIMITATIONS.md) |
+| Evaluate the research | [December update](benchmarks/DECEMBER_2026_UPDATE.md) · [Evidence](../EVIDENCE.md) · [Progress](../GARUDA_PROGRESS.md) |
+| Compare products and availability | [Editions](EDITIONS.md) · [Packaging](PAID_TIERS_AND_CAPABILITIES.md) |
+| Follow releases and direction | [Release history](RELEASE_HISTORY.md) · [Roadmap](../ROADMAP.md) · [Vision](../VISION.md) |
+| Contribute or report security issues | [Contribution guide](../CONTRIBUTING.md) · [Private security reporting](../SECURITY.md) |
+
+## Release status
+
+The [latest published stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) is distinct from the development source. The December 11 cumulative changes are merged; the [dated evidence summary](benchmarks/DECEMBER_2026_UPDATE.md) records the candidate measurements and remaining gates. Teams and Harness are commercial development tracks. Knowledge Base is a separately offered planned subscription.
+
+![Candidate progress](../assets/garuda-evidence-dec11.svg)
+
+The public documentation summarizes verified scope, limitations and safe usage. Detailed security investigation and commercial internal evidence are handled separately.

@@ -4,6 +4,23 @@
 
 ---
 
+## Current source versus released capability
+
+![Garuda capability boundaries](../assets/garuda-platform-dec11.svg)
+
+The cumulative December 11 Engine source is merged. Older matrices below document historical supported behavior and verification tiers; a GA or 100% fixture label does not extend beyond that recorded scope. Consult the [published stable release](https://github.com/myshra777-ai/garuda/releases/latest) and [current development evidence](benchmarks/DECEMBER_2026_UPDATE.md) separately.
+
+| Merged development capability | Verified research scope |
+|---|---|
+| Go, Python, JavaScript and TypeScript extraction and architecture rules | 64 known labeled fixtures; 27 positive and 37 negative |
+| Local repository document retrieval and structured inspection | 35/35 known facts, not open-ended retrieval accuracy |
+| Incremental graph indexing | 30/30 measured edits completed; 6/6 targeted clean Go equivalence scenarios |
+| Canonical and portable MCP naming | 60 tools per profile |
+| Talon and policy checks | Warm-operation measurements and scoped controls; verify actual gate configuration |
+| Local continuity primitives | Separate from commercial orchestration and planned external knowledge connectors |
+
+[Practical limitations](LIMITATIONS.md) · [API reference](API.md) · [Product editions](EDITIONS.md)
+
 ## 1. Plane 01 — Multi-Language AST, Incremental Sync & Call-Graph Extraction
 
 | Capability | Status | Verification Tier | Supported Semantics | Enforced Invariant |
@@ -63,7 +80,7 @@
 
 ---
 
-## 5. Plane 05 — Garuda Talon Active Agent Harness & 58-Tool MCP Surface
+## 5. Plane 05 — Garuda Talon Active Agent Harness & 60-Tool MCP Surface
 
 | Capability | Status | Verification Tier | Supported Semantics | Enforced Invariant |
 | :--- | :--- | :--- | :--- | :--- |

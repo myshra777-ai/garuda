@@ -1,6 +1,6 @@
 # Comparative research register
 
-Updated 9 December 2026. Scope: software intelligence, architecture governance, code review and complementary specialist tools. This register records historical comparisons and planned tests; it does not rank products universally.
+Updated 11 December 2026. Scope: software intelligence, architecture governance, code review and complementary specialist tools. This register records historical comparisons and planned tests; it does not rank products universally.
 
 ## Measured historical results (Run 4 final report)
 
@@ -30,6 +30,14 @@ Phase Two reported six correct local competitor fixture slots, with Trivy downlo
 
 The blind intake pipeline was incomplete: missing judges, truncation of findings and missing-score handling. No aggregate ranking or live model token comparison is supported.
 
+## December 11 comparative update
+
+![Known-control comparisons](../../assets/garuda-evidence-dec11.svg)
+
+The later AGY specialist study measured 64 architecture fixtures, with frozen Garuda F1 83.64%, configured Semgrep CE 98.18% and configured CodeQL 94.34%. The repaired Garuda candidate reached 100% on that same known set; this is regression evidence, not an unseen competitive win. Dependency-cruiser reached 100% on 32 JS/TS applicable cases; Import Linter reached 92.31% on 16 Python cases. Historical standalone retrieval scores were Wingbox 24/35, Graphify 26/35, Graph-It-Live 27/35 and frozen Garuda 11/35; the candidate reached 35/35.
+
+[Method, metrics and scope](DECEMBER_2026_UPDATE.md). No general-purpose SAST replacement claim: specialist source-to-sink analysis is complementary. Matched rematch and unseen acceptance remain pending.
+
 ## Current and planned competitors
 
 | Tool | Research task | Status |
@@ -49,7 +57,10 @@ The blind intake pipeline was incomplete: missing judges, truncation of findings
 | CodeRabbit | PR review | Planned |
 | Qodo | Review and test assistance | Planned |
 | Cursor Bugbot | PR review | Planned |
-| Graphify / Graphfy | Graph intelligence (verify exact product identity) | Planned |
+| Graphify | Graph intelligence | Historical known-question comparison; rematch pending |
+| Wingbox | Architecture and retrieval | Historical known-question comparison; rematch pending |
+| Graph-It-Live | Graph intelligence and retrieval | Historical known-question comparison; rematch pending |
+| ArchRadar | Architecture checks | Historical language-scoped evaluation; rematch pending |
 | Snyk | Dependency and security analysis | Planned |
 | Alibaba Open Code Review | Vendor benchmark, AI review accuracy and token use | Offline context preview reported; live arms unverified |
 

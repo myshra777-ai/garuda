@@ -11,6 +11,8 @@ What the assistant can do depends on the tool:
 
 Download links, file creation and running commands depend on the assistant's tools and your permissions. The [official GitHub release](https://github.com/myshra777-ai/garuda/releases/latest) is always the source of truth.
 
+Before an upgrade, ask the assistant to identify the installed and intended artifact versions, back up the workspace database, explain any migration and verify representative policy decisions afterward. Do not silently substitute a build of `main` for a stable release. [Development evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+
 ## The prompt (works in all four)
 
 Copy everything in the box.

@@ -18,6 +18,19 @@ Garuda connects graph-visible code dependencies, API contracts (`P5`), and suppl
 | **Review production behavior** | Reconciles supplied OpenTelemetry OTLP/JSON traces against indexed static symbols (`garuda runtime reconcile`). | Available Today (Engine) |
 | **Work with multiple AI agents** | Briefings, pre/post-edit Talon hooks, and handoffs in the open-source Engine; governed multi-agent orchestration, budgets, and Change Passports in private **Garuda Harness**. | Engine (Today) · Harness (In Dev) |
 
+## Practical acceptance scenarios
+
+| Scenario | Useful workflow | Boundary |
+|---|---|---|
+| Onboard to a mixed Go/Python/JS/TS repository | Index the supported source; retrieve local docs, hubs and entrypoints; inspect change impact | Check build context and unresolved dependencies; Java remains beta. |
+| Modify an architecture-sensitive component | Review Talon pre-edit context, check the diff, run tests and require the CI gate | Known fixture results do not establish universal business or security correctness. |
+| Audit a large monorepo | Use cached checks for quick feedback and full verification for central edits | Some large edits need substantial analysis; [recorded timings](benchmarks/DECEMBER_2026_UPDATE.md). |
+| Verify untrusted input handling | Combine architectural context with a specialist security scanner and human review | General-purpose taint analysis is not an established Engine capability. |
+| Upgrade historical imported rules | Back up, rehearse the upgrade, compare positive and negative rule cases | Verify policy semantics before enforcing in production. |
+| Continue work using another AI provider | Use portable context and verified revisions; approve consequential actions | Live cross-provider and distributed acceptance remain separate from local contracts. |
+
+These limitations were identified through testing and practical use. Broader coverage is a next-release priority, subject to verification. See [limitations](LIMITATIONS.md).
+
 ## 2. Grounded Impact Assessment & LLM Workaround Loop
 
 Traditional linters, unit tests, and diff-only AI reviewers inspect isolated files. Garuda builds a broader, evidence-backed change-impact assessment and pairs cleanly with your LLM of choice:

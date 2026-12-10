@@ -1,0 +1,24 @@
+date,series,source,metric,value,denominator,unit,scope
+2026-12-11,historical,e5e9c00,entities,624939,,count,12 frozen repositories
+2026-12-11,historical,e5e9c00,relationships,980810,,count,12 frozen repositories
+2026-12-11,historical,e5e9c00,sum_repository_mean_graph_time,238.101,,seconds,not total workflow time
+2026-12-11,historical,fe90f2f,sum_repository_mean_graph_time,114.543,,seconds,not total workflow time
+2026-12-11,historical,b63a2b6,sum_repository_mean_graph_time,221.245,,seconds,not total workflow time
+2026-12-11,historical,b44e828,relationships,1014304,,count,12 frozen repositories
+2026-12-11,historical,b44e828,sum_repository_mean_graph_time,250.221,,seconds,not total workflow time
+2026-12-11,historical,9d3a74f,entities,634962,,count,12 frozen repositories
+2026-12-11,historical,9d3a74f,relationships,1014304,,count,12 frozen repositories
+2026-12-11,historical,9d3a74f,sum_repository_mean_graph_time,227.672,,seconds,not total workflow time
+2026-12-11,frozen,5806cda,architecture_f1,83.64,64,percent,known labeled fixtures
+2026-12-11,candidate,a129a45,architecture_f1,100,64,percent,known labeled fixtures
+2026-12-11,frozen,5806cda,retrieval_facts,11,35,count,known questions
+2026-12-11,candidate,a129a45,retrieval_facts,35,35,count,known questions
+2026-12-11,candidate,a129a45,incremental_edits_completed,30,30,count,development corpus
+2026-12-11,candidate,a129a45,incremental_edits_under_3s,13,30,count,development corpus
+2026-12-11,candidate,a129a45,incremental_edits_under_10s,23,30,count,development corpus
+2026-12-11,candidate,a129a45,cached_check_p95,142.62,10,ms,recorded warm timing table
+2026-12-11,candidate,a129a45,talon_pre_edit_p95,41.12,10,ms,recorded warm timing table
+2026-12-11,candidate,a129a45,talon_verify_edit_p95,1249.28,10,ms,auto-index disabled
+2026-12-11,candidate,a129a45,incremental_equivalence,6,6,count,clean Go scenarios
+2026-12-11,candidate,a129a45,mcp_tools,60,60,count,each naming profile
+2026-12-11,merged_pr,a3399c9,workflow_success,4,4,count,PR head workflows

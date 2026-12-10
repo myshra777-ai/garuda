@@ -2,7 +2,7 @@
 
 # Garuda Positioning
 
-**Internal & canonical reference.** This document is the canonical statement of what Garuda is, what it is not, and how its capabilities and evidence should be described. All public-facing material — `README.md`, `docs/CAPABILITIES.md`, `EVIDENCE.md`, release notes, and pitch materials — derives from this document and [`capabilities.json`](../capabilities.json). If a claim is not backed by [`capabilities.json`](../capabilities.json) and [`EVIDENCE.md`](../EVIDENCE.md), it is not a claim Garuda makes.
+**Public positioning reference.** This document is the canonical statement of what Garuda is, what it is not, and how its capabilities and evidence should be described. All public-facing material — `README.md`, `docs/CAPABILITIES.md`, `EVIDENCE.md`, release notes, and pitch materials — derives from this document and [`capabilities.json`](../capabilities.json). If a claim is not backed by [`capabilities.json`](../capabilities.json) and [`EVIDENCE.md`](../EVIDENCE.md), it is not a claim Garuda makes.
 
 ---
 
@@ -11,12 +11,12 @@
 Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.
 
 - **Understand:** Map the relationships across code, cloud infrastructure, and written docs into one deterministic graph.
-- **Anticipate:** Know the exact blast radius, rule impacts, and IAM consequences of a change before editing.
+- **Anticipate:** Inspect graph-visible blast radius, applicable rules and supported infrastructure relationships before editing.
 - **Build:** Give humans and AI agents verified confidence to make safe changes—not just telling developers what not to break, but helping them understand what they can safely build next.
 
-## The shorter pitch (16 words)
+## The shorter pitch
 
-Garuda maps your code, cloud, and docs so teams and AI agents never guess what breaks.
+Garuda maps code, cloud and documents so teams and AI agents can understand what changes affect.
 
 ## The problem
 
@@ -82,6 +82,11 @@ Garuda strictly separates compiler fixtures, synthetic fault-injection simulatio
 ---
 
 ## Where Garuda is today
+
+![Platform boundaries](../assets/garuda-platform-dec11.svg)
+
+The [December 11 evidence update](benchmarks/DECEMBER_2026_UPDATE.md) separates historical, repaired-candidate and merged-source results. Engine is the free foundation; Teams owns organizational governance and Harness owns bounded execution. Knowledge Base is a separate planned, approval-based subscription. Do not present planned integrations, known-fixture scores or simulated provider workflows as general availability or production proof.
+
 
 **Shipped in the repository:**
 - **4 Zero-CGO Binaries**: `garuda` (CLI), `garuda-mcp` (60-tool MCP server), `garuda-api` (HTTP gateway & PWA server), and `garuda-talon` (active agent harness).

@@ -24,6 +24,10 @@ You will receive an acknowledgement within 72 hours. If the issue is valid, we w
 
 If the issue is not valid, we will explain why and close the report.
 
+## Engineering evidence and disclosure
+
+Public documentation describes capability boundaries and safe workflows rather than sensitive internal investigation records. A passing benchmark or cryptographic receipt is not a security certification. Use defense in depth, appropriate specialist security scanners, restricted credentials, verified build context and required CI gates. Security-relevant reports, affected-version assessment and mitigations follow the private reporting and coordinated advisory process above. See [current limitations](docs/LIMITATIONS.md).
+
 ## Supported versions
 
 Security fixes go into the latest release. Older releases receive a fix only when the issue is critical and the fix is small.

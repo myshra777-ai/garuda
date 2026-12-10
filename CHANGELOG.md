@@ -4,6 +4,12 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+### Development source — 2026-12-11
+- Expanded supported language extraction, graph identity and local repository knowledge retrieval.
+- Improved incremental graph refresh, policy verification, portable MCP compatibility and CI reporting.
+- Recorded known-fixture architecture and retrieval regressions, responsiveness and local platform acceptance in the [December 11 evidence update](docs/benchmarks/DECEMBER_2026_UPDATE.md).
+- Merged [#195](https://github.com/myshra777-ai/garuda/pull/195); stable artifact acceptance and matched unseen validation remain separate. Review [practical limitations](docs/LIMITATIONS.md) before adoption.
+
 ## [v1.9.15] - 2026-12-04 — PR Change Brief, P11 Change History, P12 Reports & Briefs, MCP OAuth 2.1 & Offline Access Keys
 
 ### Added

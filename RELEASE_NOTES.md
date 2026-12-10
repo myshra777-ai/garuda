@@ -1,6 +1,6 @@
-# Garuda Engine v2.0.0
+# Garuda Engine — development update (11 December 2026)
 
-Stable distribution acceptance follows the verified Engine v2.0.0-rc.1. Back up PostgreSQL before upgrade, retain the prior binaries, and rebind legacy policy definitions from trusted sources when instructed.
+The cumulative [Engine source update #195](https://github.com/myshra777-ai/garuda/pull/195) is merged. It improves supported extraction, local document retrieval, incremental analysis, policy and MCP workflows and CI reporting. Four PR workflows passed. This is not an announcement of a stable 2.0.0 artifact. See [current development evidence](docs/benchmarks/DECEMBER_2026_UPDATE.md), [limitations](docs/LIMITATIONS.md), and [published releases](https://github.com/myshra777-ai/garuda/releases). Back up existing workspaces and validate upgrade behavior before adopting a candidate.
 
 # Garuda v1.9.16
 

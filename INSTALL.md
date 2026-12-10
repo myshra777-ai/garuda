@@ -1,5 +1,7 @@
 # Installing Garuda
 
+> **Release selection:** Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) when release-backed behavior is required. Building `main` uses development source, which includes the December 11 changes but is not a substitute for stable artifact acceptance. Before upgrading, back up data, retain previous binaries, rehearse on an isolated copy and verify representative policy decisions. See [release history](docs/RELEASE_HISTORY.md) and [current evidence](docs/benchmarks/DECEMBER_2026_UPDATE.md).
+
 Garuda runs on **Windows 10/11, macOS, Linux, ChromeOS (Linux container) and Android (Termux)**. One command installs everything into your home folder. No `sudo` for the default path, and no administrator rights, except that on a Windows PC without the Microsoft Visual C++ runtime, Windows asks once for permission to install it.
 
 - [Quick start](#quick-start)

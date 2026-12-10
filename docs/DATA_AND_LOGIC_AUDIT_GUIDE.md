@@ -1,8 +1,10 @@
 # Garuda Data & Business Logic Audits Guide
 
-**Resolving Cross-Team Metric Discrepancies, Active Architectural Contradictions, and Undocumented Formula Drift with 0.0–1.0 Team Weights—Without Fintech Regulatory Overhead**
+**Resolving Cross-Team Metric Discrepancies, Active Architectural Contradictions, and Undocumented Formula Drift with 0.0–1.0 Team Weights—Engineering Evidence for Human Review**
 
 ---
+
+These checks are engineering controls over supported code and recorded evidence. They do not constitute financial advice, statutory auditing or regulatory certification. Use domain validation, business tests and appropriate professional review. [Practical limits](LIMITATIONS.md) · [Current engineering evidence](benchmarks/DECEMBER_2026_UPDATE.md).
 
 ## 1. Executive Overview: Why Teams Need Data & Logic Audits
 

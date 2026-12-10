@@ -28,3 +28,12 @@ antigravity,agy2,js_fixtures_fixed,4,4,count,prior_failing_fixtures,reported
 antigravity,agy2,additional_entities,6877,,count,vs_a018c067,reported
 antigravity,agy2,additional_relationships,3360,,count,vs_a018c067,reported
 antigravity,agy2,evidence_manifest_entries,166,,count,combined_candidate,reported
+antigravity,frozen_5806cda,architecture_f1,83.64,64,percent,known_architecture_fixtures,reported_reconciled
+antigravity,wave6_a129a45,architecture_f1,100,64,percent,known_architecture_fixtures,reported_reconciled
+antigravity,frozen_5806cda,retrieval_facts,11,35,count,known_questions,reported_reconciled
+antigravity,wave6_a129a45,retrieval_facts,35,35,count,known_questions,reported_reconciled
+antigravity,wave6_a129a45,incremental_edit_completions,30,30,count,development_corpus,reported_reconciled
+antigravity,wave6_a129a45,incremental_edits_under_10s,23,30,count,development_corpus,reported_reconciled
+antigravity,wave6_a129a45,clean_go_equivalence,6,6,count,known_scenarios,reported_reconciled
+antigravity,wave6_a129a45,portable_mcp_tools,60,60,count,portable_profile,reported_reconciled
+integration,pr195_a3399c9,workflow_success,4,4,count,pr_head,remote_verified

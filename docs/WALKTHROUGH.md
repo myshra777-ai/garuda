@@ -1,6 +1,10 @@
 # Garuda System Walkthrough
 
-**A complete visual and technical tour of Garuda's 10-surface Software Intelligence Instrument (`/dashboard` PWA), the `Garuda Talon` active AI execution harness, deterministic `BuildContext` provenance receipts, cross-platform `--matrix` gates, 58 active MCP tools, and IDE integrations.**
+![Garuda platform boundaries](../assets/garuda-platform-dec11.svg)
+
+> [December 11 engineering update](benchmarks/DECEMBER_2026_UPDATE.md): expanded development capabilities and recorded benchmark scope. Existing dashboard screenshots below illustrate the documented interface; they are not screenshots of a newly released stable build.
+
+**A complete visual and technical tour of Garuda's 10-surface Software Intelligence Instrument (`/dashboard` PWA), the `Garuda Talon` active AI execution harness, deterministic `BuildContext` provenance receipts, cross-platform `--matrix` gates, 60 active MCP tools, and IDE integrations.**
 
 ---
 
