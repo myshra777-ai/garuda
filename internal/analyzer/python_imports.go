@@ -181,13 +181,27 @@ func ResolvePythonImports(absPath string, pkgEntityByName map[string]uuid.UUID) 
 		scanner := bufio.NewScanner(f)
 		scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 		lineNo := 0
+		var tripleDelim string
 		for scanner.Scan() {
 			lineNo++
 			line := scanner.Text()
 
-			// Skip blank lines and full-line comments
+			// Skip triple-quoted string / docstring blocks so literal text never creates IMPORTS edges.
+			if tripleDelim != "" {
+				if strings.Contains(line, tripleDelim) {
+					tripleDelim = ""
+				}
+				continue
+			}
 			trimmed := strings.TrimSpace(line)
 			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if strings.HasPrefix(trimmed, `"""`) || strings.HasPrefix(trimmed, `'''`) {
+				d := trimmed[:3]
+				if !strings.Contains(trimmed[3:], d) {
+					tripleDelim = d
+				}
 				continue
 			}
 

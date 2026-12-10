@@ -157,6 +157,7 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 			From:             r.FromID,
 			To:               r.ToID,
 			Type:             r.ClaimType,
+			IsTypeOnly:       r.IsTypeOnly,
 			Confidence:       r.Confidence,
 			ResolutionStatus: resStatus,
 			ResolutionMethod: resMethod,

@@ -255,6 +255,14 @@ func stripCommentsPreserveLines(src []byte) string {
 	return commentFree
 }
 
+// MaskNonCodePreserveLayout produces two strings of identical byte length and
+// newline positions as src: maskedCode (non-code replaced with spaces) and
+// commentFree (comments replaced with spaces while string/template contents
+// stay intact so literal targets can be sliced by matching byte offsets).
+func MaskNonCodePreserveLayout(src []byte) (string, string) {
+	return maskNonCodePreserveLayout(src)
+}
+
 // maskNonCodePreserveLayout produces two strings of identical byte length and
 // newline positions as src:
 //   - maskedCode: comments, string contents ('...'/'...'/`...` outside ${...}),

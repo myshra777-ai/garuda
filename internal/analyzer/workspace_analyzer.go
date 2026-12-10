@@ -263,7 +263,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	implRels := deriveWorkspaceInterfaceImplementations(result.Entities, result.Relationships, packageImports(packageFiles), typedPkgs)
 	result.Relationships = append(result.Relationships, implRels...)
 	embedRels := deriveWorkspaceStructEmbeddings(result.Entities, result.Relationships)
-	result.Relationships = append(result.Relationships, embedRels...)
+	result.Relationships = DeduplicateRelationships(append(result.Relationships, embedRels...))
 
 	for i := range result.Entities {
 		if generatedFiles[result.Entities[i].File] || IsGeneratedPath(result.Entities[i].File) {

@@ -138,6 +138,7 @@ type Import struct {
 	Default     string            // default import name
 	Namespace   string            // * as X (holds X) or "*" for `export * from`
 	Line        int
+	IsTypeOnly  bool
 }
 
 // UnwrapTSTypeAnnotation strips Promise<T>, Observable<T>, Readonly<T>, Array<T>,

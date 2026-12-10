@@ -87,6 +87,29 @@ func ProductionCallersCTE() string {
 		)`
 }
 
+// DeclarationFileSQL identifies ambient TypeScript declaration files (*.d.ts, *.d.mts, *.d.cts).
+func DeclarationFileSQL(alias string) string {
+	return "(replace(COALESCE(" + alias + `.file_path, ''), '\', '/') ~* '\.d\.(ts|mts|cts)$')`
+}
+
+// AnchoredProductionSQL filters entities to repository-relative production code by
+// stripping workspaces.root_path before matching fixture/test segments, and also
+// excludes generated code and TypeScript declaration files (GA54-DEF-002).
+func AnchoredProductionSQL(alias, wsCol string) string {
+	fileCol := alias + ".file_path"
+	pkgCol := alias + ".package"
+	file := "replace(COALESCE(" + fileCol + ", ''), '\\', '/')"
+	rootSubq := "(SELECT NULLIF(NULLIF(BTRIM(rtrim(replace(COALESCE(w.root_path, ''), '\\', '/'), '/')), ''), '.') FROM workspaces w WHERE w.id = " + wsCol + " LIMIT 1)"
+	rel := "('/' || ltrim(CASE WHEN " + rootSubq + " IS NOT NULL AND starts_with(" + file + ", " + rootSubq + " || '/') THEN substr(" + file + ", length(" + rootSubq + ") + 2) ELSE " + file + " END, '/'))"
+	return ` AND NOT ` + generatedSQL(alias) +
+		` AND NOT ` + DeclarationFileSQL(alias) +
+		` AND NOT (` + rel + ` ~* '/(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|mocks?|fixtures?|active_contradictions|garuda-bench|docs_src|integration-tests?|e2e|examples?)/'` +
+		` OR ` + rel + ` ~* '(_test\.go|_test\.py|\.(test|spec)\.([cm]?[jt]sx?|py)|[^/]*\.(fixture|fixtures)\.[^/]+)$'` +
+		` OR ` + rel + ` ~* '/(test_[^/]*\.py|conftest\.py)$'` +
+		` OR COALESCE(` + pkgCol + `, '') ~* '^tests?(\.|$)'` +
+		` OR COALESCE(` + pkgCol + `, '') ILIKE '%conftest%')`
+}
+
 func testSQL(alias string) string {
 	return `(COALESCE(` + alias + `.file_path, '') ~* '(^|/)(tests?|testdata|testutils?|testhelpers?|testing|test-utils?|__tests__|__fixtures__|__mocks__|mocks?|fixtures?|integration-tests?|e2e|examples?)/'` +
 		` OR COALESCE(` + alias + `.file_path, '') ~* '(_test\.go|_test\.py|\.(test|spec)\.([cm]?[jt]sx?|py))$'` +

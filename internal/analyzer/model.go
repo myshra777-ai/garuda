@@ -106,6 +106,7 @@ type Relationship struct {
 	From             string   `json:"from"`
 	To               string   `json:"to"`
 	Type             string   `json:"type"`
+	IsTypeOnly       bool     `json:"is_type_only,omitempty"`
 	Confidence       float64  `json:"confidence,omitempty"`
 	ResolutionStatus string   `json:"resolution_status,omitempty"`
 	ResolutionMethod string   `json:"resolution_method,omitempty"`

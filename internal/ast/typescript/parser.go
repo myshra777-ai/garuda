@@ -356,6 +356,13 @@ func extractImport(n *sitter.Node, f *treesitter.ParsedFile) Import {
 	if src := treesitter.ChildByField(n, "source"); src != nil {
 		imp.Source = strings.Trim(f.NodeText(src), `"'`)
 	}
+	rawStmt := strings.TrimSpace(f.NodeText(n))
+	if strings.HasPrefix(rawStmt, "import type ") || strings.HasPrefix(rawStmt, "import\ttype ") ||
+		strings.HasPrefix(rawStmt, "export type ") || strings.HasPrefix(rawStmt, "export\ttype ") {
+		imp.IsTypeOnly = true
+	}
+	totalNamed := 0
+	typeNamed := 0
 	if clause := treesitter.FindChildByType(n, "import_clause"); clause != nil {
 		for i := 0; i < int(clause.NamedChildCount()); i++ {
 			c := clause.NamedChild(i)
@@ -389,6 +396,10 @@ func extractImport(n *sitter.Node, f *treesitter.ParsedFile) Import {
 					if spec == nil {
 						continue
 					}
+					totalNamed++
+					if strings.HasPrefix(strings.TrimSpace(f.NodeText(spec)), "type ") {
+						typeNamed++
+					}
 					nameNode := treesitter.ChildByField(spec, "name")
 					aliasNode := treesitter.ChildByField(spec, "alias")
 					if nameNode != nil {
@@ -406,6 +417,34 @@ func extractImport(n *sitter.Node, f *treesitter.ParsedFile) Import {
 				}
 			}
 		}
+	} else if expClause := treesitter.FindChildByType(n, "export_clause"); expClause != nil {
+		for j := 0; j < int(expClause.NamedChildCount()); j++ {
+			spec := expClause.NamedChild(j)
+			if spec == nil {
+				continue
+			}
+			totalNamed++
+			if strings.HasPrefix(strings.TrimSpace(f.NodeText(spec)), "type ") {
+				typeNamed++
+			}
+			nameNode := treesitter.ChildByField(spec, "name")
+			aliasNode := treesitter.ChildByField(spec, "alias")
+			if nameNode != nil {
+				orig := strings.TrimSpace(f.NodeText(nameNode))
+				imp.Names = append(imp.Names, orig)
+				if aliasNode != nil {
+					al := strings.TrimSpace(f.NodeText(aliasNode))
+					if al != "" {
+						imp.NameAliases[al] = orig
+					}
+				} else {
+					imp.NameAliases[orig] = orig
+				}
+			}
+		}
+	}
+	if !imp.IsTypeOnly && totalNamed > 0 && typeNamed == totalNamed && imp.Default == "" && imp.Namespace == "" {
+		imp.IsTypeOnly = true
 	}
 	return imp
 }

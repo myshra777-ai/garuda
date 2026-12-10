@@ -51,6 +51,48 @@ func CanonicalOrder(result *Result) {
 	})
 }
 
+// DeduplicateRelationships collapses duplicate (From, To, Type) edges
+// deterministically so serialized JSON relationships match unique persisted DB
+// claims (preventing single-edge run variance like AGY51-DEF-006). Runtime
+// dependencies (IsTypeOnly=false), RESOLVED status, and higher confidence win.
+func DeduplicateRelationships(rels []Relationship) []Relationship {
+	if len(rels) <= 1 {
+		return rels
+	}
+	ordered := make([]Relationship, len(rels))
+	copy(ordered, rels)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return relationshipLess(&ordered[i], &ordered[j])
+	})
+	out := make([]Relationship, 0, len(ordered))
+	idxByKey := make(map[string]int, len(ordered))
+	for _, r := range ordered {
+		key := r.From + "|" + r.To + "|" + r.Type
+		if idx, exists := idxByKey[key]; exists {
+			existing := &out[idx]
+			if existing.IsTypeOnly && !r.IsTypeOnly {
+				existing.IsTypeOnly = false
+				if r.ResolutionMethod != "" {
+					existing.ResolutionMethod = r.ResolutionMethod
+				}
+			}
+			if r.Confidence > existing.Confidence {
+				existing.Confidence = r.Confidence
+			}
+			if existing.ResolutionStatus != "RESOLVED" && r.ResolutionStatus == "RESOLVED" {
+				existing.ResolutionStatus = r.ResolutionStatus
+				if r.ResolutionMethod != "" {
+					existing.ResolutionMethod = r.ResolutionMethod
+				}
+			}
+			continue
+		}
+		idxByKey[key] = len(out)
+		out = append(out, r)
+	}
+	return out
+}
+
 func relationshipLess(a, b *Relationship) bool {
 	switch {
 	case a.From != b.From:

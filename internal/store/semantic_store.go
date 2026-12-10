@@ -206,6 +206,24 @@ func (s *PostgresStore) SaveEntities(
 	return tx.Commit(ctx)
 }
 
+// parseExternalTargetForClaim splits an external symbol/module reference into
+// package path, symbol name, and module path. For IMPORTS claims, dotted Python
+// module names like "internal.store" represent the module itself rather than
+// package.Symbol, so the full module name is preserved.
+func parseExternalTargetForClaim(target, claimType string) (pkgPath, symName, modPath string) {
+	if strings.EqualFold(claimType, string(analyzer.RelImports)) && !strings.Contains(target, "/") {
+		pkgPath = strings.TrimSpace(target)
+		symName = pkgPath
+		if !strings.Contains(pkgPath, ".") {
+			modPath = "std"
+		} else {
+			modPath = pkgPath
+		}
+		return pkgPath, symName, modPath
+	}
+	return parseExternalTarget(target)
+}
+
 // parseExternalTarget splits a symbol reference into package path, symbol name, and module path.
 // Standard library packages are grouped under 'std' to avoid repository noise.
 func parseExternalTarget(target string) (pkgPath, symName, modPath string) {
@@ -317,26 +335,33 @@ func (s *PostgresStore) SaveSemanticGraph(
 			entity.Generated || analyzer.IsGeneratedPath(entity.File),
 		)
 
-		// Register lookups
+		// Register lookups (external/import placeholder entities must not shadow
+		// package/symbol resolution by bare Name, and methods must not overwrite
+		// top-level package functions/types sharing the same Package + Name).
 		entityIDMap[entity.ID] = entityID
-		if entity.Name != "" {
-			entityIDMap[entity.Name] = entityID
-		}
-		if entity.Package != "" && entity.Name != "" {
-			entityIDMap[entity.Package+"."+entity.Name] = entityID
-			entityIDMap[entity.Package+":"+entity.Name] = entityID
-		}
-		if entity.PackagePath != "" && entity.Name != "" {
-			entityIDMap[entity.PackagePath+"."+entity.Name] = entityID
-			entityIDMap[entity.PackagePath+":"+entity.Name] = entityID
-		}
-		if entity.ReceiverType != "" && entity.Name != "" {
-			entityIDMap[entity.ReceiverType+"."+entity.Name] = entityID
-			if entity.Package != "" {
-				entityIDMap[entity.Package+"."+entity.ReceiverType+"."+entity.Name] = entityID
-			}
-			if entity.PackagePath != "" {
-				entityIDMap[entity.PackagePath+"."+entity.ReceiverType+"."+entity.Name] = entityID
+		if entity.Kind != analyzer.KindExternal {
+			if entity.ReceiverType != "" && entity.Name != "" {
+				entityIDMap[entity.ReceiverType+"."+entity.Name] = entityID
+				if entity.Package != "" {
+					entityIDMap[entity.Package+"."+entity.ReceiverType+"."+entity.Name] = entityID
+				}
+				if entity.PackagePath != "" {
+					entityIDMap[entity.PackagePath+"."+entity.ReceiverType+"."+entity.Name] = entityID
+				}
+			} else {
+				if entity.Name != "" {
+					if _, exists := entityIDMap[entity.Name]; !exists {
+						entityIDMap[entity.Name] = entityID
+					}
+				}
+				if entity.Package != "" && entity.Name != "" {
+					entityIDMap[entity.Package+"."+entity.Name] = entityID
+					entityIDMap[entity.Package+":"+entity.Name] = entityID
+				}
+				if entity.PackagePath != "" && entity.Name != "" {
+					entityIDMap[entity.PackagePath+"."+entity.Name] = entityID
+					entityIDMap[entity.PackagePath+":"+entity.Name] = entityID
+				}
 			}
 		}
 	}
@@ -375,14 +400,14 @@ func (s *PostgresStore) SaveSemanticGraph(
 		INSERT INTO claims (
 			id, tenant_id, workspace_id, repository_id, snapshot_id,
 			from_entity_id, to_entity_id, claim_type, epistemic_class, confidence,
-			resolution_status, resolution_method,
+			resolution_status, resolution_method, is_type_only,
 			file_path, commit_sha, line_start, line_end,
 			created_at
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10,
-			$11, $12,
-			$13, $14, $15, $16,
+			$11, $12, $13,
+			$14, $15, $16, $17,
 			NOW()
 		)
 		ON CONFLICT (workspace_id, from_entity_id, to_entity_id, claim_type) DO UPDATE SET
@@ -391,6 +416,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 			confidence         = EXCLUDED.confidence,
 			resolution_status  = EXCLUDED.resolution_status,
 			resolution_method  = EXCLUDED.resolution_method,
+			is_type_only       = EXCLUDED.is_type_only,
 			file_path          = EXCLUDED.file_path,
 			commit_sha         = EXCLUDED.commit_sha,
 			line_start         = EXCLUDED.line_start,
@@ -402,7 +428,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 		toID, toOk := entityIDMap[rel.To]
 
 		if !fromOk {
-			pkgPath, symName, modPath := parseExternalTarget(rel.From)
+			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.From, rel.Type)
 			extFromID := externalStubID(tenantID, workspaceID, rel.From)
 			relBatch.Queue(insertStubSQL, extFromID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
 			fromID = extFromID
@@ -410,7 +436,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 		}
 
 		if !toOk {
-			pkgPath, symName, modPath := parseExternalTarget(rel.To)
+			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.To, rel.Type)
 			extToID := externalStubID(tenantID, workspaceID, rel.To)
 			relBatch.Queue(insertStubSQL, extToID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
 			toID = extToID
@@ -449,7 +475,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 			upsertClaimSQL,
 			claimID, tenantID, workspaceID, repoID, analysisID,
 			fromID, toID, rel.Type, epistemicClass, confidence,
-			resolutionStatus, resolutionMethod,
+			resolutionStatus, resolutionMethod, rel.IsTypeOnly,
 			filePath, commitSHA, lineStart, lineEnd,
 		)
 	}
