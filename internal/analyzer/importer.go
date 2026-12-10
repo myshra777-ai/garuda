@@ -174,6 +174,11 @@ func (imp *MultiModuleImporter) ImportFrom(path, srcDir string, mode types.Impor
 			imp.mu.Unlock()
 			return nil, err
 		}
+		if pkg != nil {
+			imp.mu.Lock()
+			imp.packages[path] = pkg
+			imp.mu.Unlock()
+		}
 		return pkg, nil
 	}
 

@@ -168,6 +168,15 @@ func (imp *MultiModuleImporter) tryLoadExportCache(cacheKey, pkgPath, dirPath st
 		_ = os.Remove(blobPath)
 		return nil, 0, false
 	}
+	imp.mu.Lock()
+	for k, v := range importsSnap {
+		if k != "" && v != nil && v.Complete() {
+			if _, exists := imp.packages[k]; !exists {
+				imp.packages[k] = v
+			}
+		}
+	}
+	imp.mu.Unlock()
 	return pkg, entry.ExternalErrors, true
 }
 
