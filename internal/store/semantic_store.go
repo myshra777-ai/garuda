@@ -1246,47 +1246,12 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 	stats.ClaimsDeleted = int(delTag.RowsAffected())
 
 	// 3. Build complete canonical entityIDMap from result (zero SQL cost) while
-	// queueing upserts ONLY for entities in invalidated (non-deleted) files.
+	// queueing chunked UNNEST upserts ONLY for entities in invalidated (non-deleted) files.
 	entityIDMap := make(map[string]uuid.UUID, len(result.Entities)*4)
 	dirtyEntityKeys := make(map[string]bool)
 	keptDirtyIDs := make(map[uuid.UUID]bool)
-	entityBatch := &pgx.Batch{}
-
-	const upsertEntitySQL = `
-		INSERT INTO entities (
-			id, tenant_id, workspace_id, repository_id, analysis_id,
-			name, kind, package, package_path, module_path, receiver_type,
-			file_path, commit_sha, line, line_start, line_end,
-			signature, fields, methods, is_exported, language, is_generated,
-			created_at, updated_at
-		) VALUES (
-			$1, $2, $3, $4, $5,
-			$6, $7, $8, $9, $10, $11,
-			$12, $13, $14, $15, $16,
-			$17, $18, $19, $20, COALESCE(NULLIF($21, ''), 'go'), $22,
-			NOW(), NOW()
-		)
-		ON CONFLICT (id) DO UPDATE SET
-			analysis_id   = EXCLUDED.analysis_id,
-			name          = EXCLUDED.name,
-			kind          = EXCLUDED.kind,
-			package       = EXCLUDED.package,
-			package_path  = EXCLUDED.package_path,
-			module_path   = EXCLUDED.module_path,
-			receiver_type = EXCLUDED.receiver_type,
-			file_path     = EXCLUDED.file_path,
-			language      = EXCLUDED.language,
-			commit_sha    = EXCLUDED.commit_sha,
-			line          = EXCLUDED.line,
-			line_start    = EXCLUDED.line_start,
-			line_end      = EXCLUDED.line_end,
-			signature     = EXCLUDED.signature,
-			fields        = EXCLUDED.fields,
-			methods       = EXCLUDED.methods,
-			is_exported   = EXCLUDED.is_exported,
-			is_generated  = EXCLUDED.is_generated,
-			updated_at    = NOW()
-	`
+	entityRows := make([]entityUpsertRow, 0, len(dirtySet)*4+8)
+	entityIdxByID := make(map[uuid.UUID]int)
 
 	for i := range result.Entities {
 		entity := &result.Entities[i]
@@ -1321,28 +1286,41 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 		if line == 0 && entity.LineStart > 0 {
 			line = entity.LineStart
 		}
-		entityBatch.Queue(
-			upsertEntitySQL,
-			entityID, tenantID, workspaceID, repoID, analysisID,
-			entity.Name, string(entity.Kind), entity.Package,
-			entity.PackagePath, entity.ModulePath, entity.ReceiverType,
-			entity.File, commitSHA, line, entity.LineStart, entity.LineEnd,
-			entity.Signature, fieldsJSON, methodsJSON, entity.Exported, entity.Language,
-			entity.Generated || analyzer.IsGeneratedPath(entity.File),
-		)
-		stats.EntitiesUpserted++
-	}
-
-	if entityBatch.Len() > 0 {
-		br := tx.SendBatch(ctx, entityBatch)
-		for i := 0; i < entityBatch.Len(); i++ {
-			if _, err := br.Exec(); err != nil {
-				_ = br.Close()
-				return stats, fmt.Errorf("failed to incrementally upsert entity: %w", err)
-			}
+		row := entityUpsertRow{
+			id:          entityID,
+			tenantID:    tenantID,
+			workspaceID: workspaceID,
+			repoID:      repoID,
+			analysisID:  analysisID,
+			name:        entity.Name,
+			kind:        string(entity.Kind),
+			pkg:         entity.Package,
+			pkgPath:     entity.PackagePath,
+			modPath:     entity.ModulePath,
+			recvType:    entity.ReceiverType,
+			filePath:    entity.File,
+			commitSHA:   commitSHA,
+			line:        line,
+			lineStart:   entity.LineStart,
+			lineEnd:     entity.LineEnd,
+			signature:   entity.Signature,
+			fieldsJSON:  fieldsJSON,
+			methodsJSON: methodsJSON,
+			isExported:  entity.Exported,
+			language:    entity.Language,
+			isGenerated: entity.Generated || analyzer.IsGeneratedPath(entity.File),
 		}
-		if err := br.Close(); err != nil {
-			return stats, fmt.Errorf("failed to close incremental entity batch: %w", err)
+		if prevIdx, dup := entityIdxByID[entityID]; dup {
+			entityRows[prevIdx] = row
+		} else {
+			entityIdxByID[entityID] = len(entityRows)
+			entityRows = append(entityRows, row)
+		}
+	}
+	stats.EntitiesUpserted = len(entityRows)
+	if len(entityRows) > 0 {
+		if err := flushEntityChunks(ctx, tx, entityRows); err != nil {
+			return stats, err
 		}
 	}
 
@@ -1385,49 +1363,11 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 		return rows.Err()
 	}
 
-	// 4. Upsert claims originating from invalidated files.
-	relBatch := &pgx.Batch{}
-	const insertStubSQL = `
-		INSERT INTO entities (
-			id, tenant_id, workspace_id, repository_id, analysis_id,
-			name, kind, package, package_path, module_path, receiver_type,
-			file_path, commit_sha, line, line_start, line_end,
-			signature, fields, methods, is_exported, language,
-			created_at, updated_at
-		) VALUES (
-			$1, $2, $3, $4, $5,
-			$6, 'external', $7, $7, $8, '',
-			'', $9, 0, 0, 0,
-			'', '[]'::jsonb, '[]'::jsonb, true, 'external',
-			NOW(), NOW()
-		) ON CONFLICT (id) DO NOTHING
-	`
-	const upsertClaimSQL = `
-		INSERT INTO claims (
-			id, tenant_id, workspace_id, repository_id, snapshot_id,
-			from_entity_id, to_entity_id, claim_type, epistemic_class, confidence,
-			resolution_status, resolution_method, is_type_only,
-			file_path, commit_sha, line_start, line_end,
-			created_at
-		) VALUES (
-			$1, $2, $3, $4, $5,
-			$6, $7, $8, $9, $10,
-			$11, $12, $13,
-			$14, $15, $16, $17,
-			NOW()
-		)
-		ON CONFLICT (workspace_id, from_entity_id, to_entity_id, claim_type) DO UPDATE SET
-			snapshot_id        = EXCLUDED.snapshot_id,
-			epistemic_class    = EXCLUDED.epistemic_class,
-			confidence         = EXCLUDED.confidence,
-			resolution_status  = EXCLUDED.resolution_status,
-			resolution_method  = EXCLUDED.resolution_method,
-			is_type_only       = EXCLUDED.is_type_only,
-			file_path          = EXCLUDED.file_path,
-			commit_sha         = EXCLUDED.commit_sha,
-			line_start         = EXCLUDED.line_start,
-			line_end           = EXCLUDED.line_end
-	`
+	// 4. Upsert claims originating from invalidated files using chunked UNNEST bulk SQL.
+	var stubRows []extStubRow
+	seenStubs := make(map[uuid.UUID]bool)
+	claimRows := make([]claimUpsertRow, 0, len(dirtySet)*4+8)
+	claimIdxByKey := make(map[string]int)
 
 	for _, rel := range result.Relationships {
 		evRel := normalizeRepoRelPath(absRoot, rel.Evidence.File)
@@ -1450,14 +1390,26 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 		if !fromOk {
 			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.From, rel.Type)
 			extFromID := externalStubID(tenantID, workspaceID, rel.From)
-			relBatch.Queue(insertStubSQL, extFromID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
+			if !seenStubs[extFromID] {
+				seenStubs[extFromID] = true
+				stubRows = append(stubRows, extStubRow{
+					id: extFromID, tenantID: tenantID, workspaceID: workspaceID, repoID: repoID, analysisID: analysisID,
+					name: symName, pkgPath: pkgPath, modPath: modPath, commitSHA: commitSHA,
+				})
+			}
 			fromID = extFromID
 			entityIDMap[rel.From] = extFromID
 		}
 		if !toOk {
 			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.To, rel.Type)
 			extToID := externalStubID(tenantID, workspaceID, rel.To)
-			relBatch.Queue(insertStubSQL, extToID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
+			if !seenStubs[extToID] {
+				seenStubs[extToID] = true
+				stubRows = append(stubRows, extStubRow{
+					id: extToID, tenantID: tenantID, workspaceID: workspaceID, repoID: repoID, analysisID: analysisID,
+					name: symName, pkgPath: pkgPath, modPath: modPath, commitSHA: commitSHA,
+				})
+			}
 			toID = extToID
 			entityIDMap[rel.To] = extToID
 		}
@@ -1488,27 +1440,31 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 			lineEnd = lineStart
 		}
 
-		claimID := uuid.New()
-		relBatch.Queue(
-			upsertClaimSQL,
-			claimID, tenantID, workspaceID, repoID, analysisID,
-			fromID, toID, rel.Type, epistemicClass, confidence,
-			resolutionStatus, resolutionMethod, rel.IsTypeOnly,
-			filePath, commitSHA, lineStart, lineEnd,
-		)
-		stats.ClaimsUpserted++
+		cKey := fromID.String() + "|" + toID.String() + "|" + rel.Type
+		cRow := claimUpsertRow{
+			id: uuid.New(), tenantID: tenantID, workspaceID: workspaceID, repoID: repoID, snapshotID: analysisID,
+			fromID: fromID, toID: toID, claimType: rel.Type, epistemicClass: epistemicClass, confidence: confidence,
+			resolutionStatus: resolutionStatus, resolutionMethod: resolutionMethod, isTypeOnly: rel.IsTypeOnly,
+			filePath: filePath, commitSHA: commitSHA, lineStart: lineStart, lineEnd: lineEnd,
+		}
+		if prevIdx, dup := claimIdxByKey[cKey]; dup {
+			cRow.id = claimRows[prevIdx].id
+			claimRows[prevIdx] = cRow
+		} else {
+			claimIdxByKey[cKey] = len(claimRows)
+			claimRows = append(claimRows, cRow)
+		}
 	}
 
-	if relBatch.Len() > 0 {
-		br := tx.SendBatch(ctx, relBatch)
-		for i := 0; i < relBatch.Len(); i++ {
-			if _, err := br.Exec(); err != nil {
-				_ = br.Close()
-				return stats, fmt.Errorf("failed to incrementally upsert claim: %w", err)
-			}
+	if len(stubRows) > 0 {
+		if err := flushExtStubChunks(ctx, tx, stubRows); err != nil {
+			return stats, err
 		}
-		if err := br.Close(); err != nil {
-			return stats, fmt.Errorf("failed to close incremental claim batch: %w", err)
+	}
+	stats.ClaimsUpserted = len(claimRows)
+	if len(claimRows) > 0 {
+		if err := flushClaimChunks(ctx, tx, claimRows); err != nil {
+			return stats, err
 		}
 	}
 

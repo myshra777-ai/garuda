@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 )
@@ -148,21 +151,81 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 	funcReturnTypes := make(map[string]string) // qualified fn/method → unwrapped ReturnType
 
 	ctx := context.Background()
-	parsedModules := make(map[string]*Module)
+	parsedModules := make(map[string]*Module, len(files))
 	var parsedFiles []string // parsedModules' keys in walk (sorted) order
 
-	for _, filePath := range files {
-		src, err := os.ReadFile(filePath)
-		if err != nil {
+	type parsedFileSlot struct {
+		filePath   string
+		moduleName string
+		lang       string
+		src        []byte
+		mod        *Module
+		hit        bool
+		ok         bool
+	}
+	slots := make([]parsedFileSlot, len(files))
+	if len(files) > 0 {
+		var nextIdx atomic.Int64
+		workers := runtime.NumCPU()
+		if workers < 2 {
+			workers = 2
+		}
+		if workers > len(files) {
+			workers = len(files)
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var wp *Parser
+				defer func() {
+					if wp != nil {
+						wp.Close()
+					}
+				}()
+				for {
+					idx := int(nextIdx.Add(1) - 1)
+					if idx >= len(files) {
+						return
+					}
+					fp := files[idx]
+					src, rErr := os.ReadFile(fp)
+					if rErr != nil {
+						continue
+					}
+					modName := deriveModuleName(rootPath, fp)
+					lang := LanguageForFile(fp)
+					m, hit, _ := ReadCachedModule(rootPath, fp, modName, src)
+					if !hit || m == nil {
+						if wp == nil {
+							wp = NewParser()
+						}
+						var pErr error
+						m, hit, pErr = wp.ParseCached(ctx, rootPath, fp, modName, src)
+						if pErr != nil || m == nil {
+							continue
+						}
+					}
+					slots[idx] = parsedFileSlot{
+						filePath: fp, moduleName: modName, lang: lang, src: src, mod: m, hit: hit, ok: true,
+					}
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	for _, sl := range slots {
+		if !sl.ok {
 			continue
 		}
-		moduleName := deriveModuleName(rootPath, filePath)
-		lang := LanguageForFile(filePath)
-		m, hit, err := parser.ParseCached(ctx, rootPath, filePath, moduleName, src)
-		if err != nil {
-			continue
-		}
-		if hit {
+		filePath := sl.filePath
+		moduleName := sl.moduleName
+		lang := sl.lang
+		src := sl.src
+		m := sl.mod
+		if sl.hit {
 			result.Stats.CachedFiles++
 		} else {
 			result.Stats.ParsedFiles++

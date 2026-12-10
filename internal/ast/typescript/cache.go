@@ -47,23 +47,37 @@ func moduleCachePath(cacheDir, rootPath, relPath, moduleName string, src []byte)
 	return filepath.Join(cacheDir, hexDigest[:2], hexDigest+".gob")
 }
 
+// ReadCachedModule attempts to load a parsed *Module from the persistent disk cache
+// without allocating a Tree-sitter parser on cache hit.
+func ReadCachedModule(rootPath, filePath, moduleName string, src []byte) (*Module, bool, error) {
+	dir := astCacheDir()
+	if dir == "" {
+		return nil, false, nil
+	}
+	rel := repoRelativeFile(rootPath, filePath)
+	cp := moduleCachePath(dir, rootPath, rel, moduleName, src)
+	raw, err := os.ReadFile(cp)
+	if err != nil {
+		return nil, false, nil
+	}
+	var mod Module
+	if gob.NewDecoder(bytes.NewReader(raw)).Decode(&mod) != nil {
+		_ = os.Remove(cp)
+		return nil, false, nil
+	}
+	mod.Path = filePath
+	return &mod, true, nil
+}
+
 // ParseCached loads a parsed TS/JS *Module from persistent disk cache when unchanged,
 // falling back to parser.Parse and atomically caching the result.
 func (p *Parser) ParseCached(ctx context.Context, rootPath, filePath, moduleName string, src []byte) (*Module, bool, error) {
-	dir := astCacheDir()
-	rel := repoRelativeFile(rootPath, filePath)
-	if dir != "" {
-		cp := moduleCachePath(dir, rootPath, rel, moduleName, src)
-		if raw, err := os.ReadFile(cp); err == nil {
-			var mod Module
-			if gob.NewDecoder(bytes.NewReader(raw)).Decode(&mod) == nil {
-				mod.Path = filePath
-				return &mod, true, nil
-			}
-			_ = os.Remove(cp)
-		}
+	if mod, hit, _ := ReadCachedModule(rootPath, filePath, moduleName, src); hit && mod != nil {
+		return mod, true, nil
 	}
 
+	dir := astCacheDir()
+	rel := repoRelativeFile(rootPath, filePath)
 	m, err := p.Parse(ctx, src, filePath, moduleName)
 	if err != nil {
 		return nil, false, err
