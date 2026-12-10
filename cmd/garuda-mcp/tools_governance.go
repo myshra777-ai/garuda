@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +21,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/tenant"
+	"github.com/myshra777-ai/garuda/internal/types"
 )
 
 var defaultTenantID = tenant.CanonicalID
@@ -1241,95 +1243,17 @@ func resolveOrDeriveUUID(tenantID uuid.UUID, kind, raw string) (uuid.UUID, bool)
 }
 
 func validateContinuityPayload(raw interface{}) ([]string, string) {
-	if raw == nil {
-		return []string{"checkpoint_data"}, "checkpoint_data is required (omitted payload rejected)"
-	}
-	m, ok := raw.(map[string]interface{})
-	if !ok {
-		return []string{"checkpoint_data"}, "checkpoint_data must be a JSON object"
-	}
-	if len(m) == 0 {
-		return []string{"checkpoint_data"}, "checkpoint_data must not be empty"
-	}
-	schemaVer, _ := m["schema_version"].(string)
-	if !strings.EqualFold(strings.TrimSpace(schemaVer), "continuity_envelope_v1") {
-		return nil, ""
-	}
-	var missing []string
-	requireNonEmpty := func(key string) {
-		val, exists := m[key]
-		if !exists || val == nil {
-			missing = append(missing, key)
-			return
-		}
-		switch typed := val.(type) {
-		case string:
-			if strings.TrimSpace(typed) == "" {
-				missing = append(missing, key)
-			}
-		case []interface{}:
-			if len(typed) == 0 {
-				missing = append(missing, key)
-			}
-		case []string:
-			if len(typed) == 0 {
-				missing = append(missing, key)
-			}
-		case map[string]interface{}:
-			if len(typed) == 0 {
-				missing = append(missing, key)
-			}
-		}
-	}
-	for _, k := range []string{
-		"authenticated_owner",
-		"tenant_and_workspace_scope",
-		"exact_repository_revision",
-		"completed_work",
-		"pending_work",
-		"acceptance_criteria",
-	} {
-		requireNonEmpty(k)
-	}
-	if revMap, ok := m["exact_repository_revision"].(map[string]interface{}); ok {
-		sha, _ := revMap["git_commit_sha"].(string)
-		if strings.TrimSpace(sha) == "" {
-			missing = append(missing, "exact_repository_revision.git_commit_sha")
-		}
-	}
-	if len(missing) > 0 {
-		return missing, fmt.Sprintf("incomplete continuity_envelope_v1 checkpoint; missing required field(s): %s", strings.Join(missing, ", "))
-	}
-	return nil, ""
+	v := types.ValidateContinuityEnvelope(raw, time.Now().UTC())
+	return v.MissingFields, v.Reason
 }
 
 func extractEnvelopeRevisionAndScope(raw interface{}) (rev, tenantStr, wsStr string) {
-	m, ok := raw.(map[string]interface{})
-	if !ok {
-		return "", "", ""
+	v := types.ValidateContinuityEnvelope(raw, time.Now().UTC())
+	ws := v.Workspace
+	if ws == "" {
+		ws = v.WorkspaceID
 	}
-	if revMap, ok := m["exact_repository_revision"].(map[string]interface{}); ok {
-		if s, ok := revMap["git_commit_sha"].(string); ok {
-			rev = strings.TrimSpace(s)
-		}
-	}
-	if rev == "" {
-		for _, k := range []string{"git_commit_sha", "commit_sha", "repo_revision"} {
-			if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
-				rev = strings.TrimSpace(s)
-				break
-			}
-		}
-	}
-	if scopeMap, ok := m["tenant_and_workspace_scope"].(map[string]interface{}); ok {
-		if s, ok := scopeMap["tenant_id"].(string); ok {
-			tenantStr = strings.TrimSpace(s)
-		}
-		if s, ok := scopeMap["workspace"].(string); ok {
-			wsStr = strings.TrimSpace(s)
-		}
-	}
-	return rev, tenantStr, wsStr
+	return v.RepoRevision, v.TenantID, ws
 }
 
 func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, error) {
@@ -1362,12 +1286,17 @@ func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, err
 
 	reason, _ := args["reason"].(string)
 	checkpointData := args["checkpoint_data"]
-	if missing, msg := validateContinuityPayload(checkpointData); msg != "" || len(missing) > 0 {
+	valRes := types.ValidateContinuityEnvelope(checkpointData, time.Now().UTC())
+	if valRes.Status != "" || !valRes.Valid {
+		errCode := valRes.Status
+		if errCode == "" {
+			errCode = "incomplete_checkpoint"
+		}
 		return map[string]interface{}{
 			"status":          "failed",
-			"error":           "incomplete_checkpoint",
-			"reason":          msg,
-			"missing_fields":  missing,
+			"error":           errCode,
+			"reason":          valRes.Reason,
+			"missing_fields":  valRes.MissingFields,
 			"task_id":         taskID.String(),
 			"source_agent_id": sourceID.String(),
 			"target_agent_id": targetID.String(),
@@ -1514,35 +1443,79 @@ func (s *MCPServer) handleResume(args map[string]interface{}) (interface{}, erro
 		}, nil
 	}
 
+	// Schema, completeness, integrity digest, expiration, revocation, secret hygiene,
+	// tenant/workspace scope, and policy digest checks are FAIL-CLOSED and NEVER
+	// bypassed by `acknowledge_drift=true` (Wave 5 R7 foundational guarantee).
+	valRes := types.ValidateContinuityEnvelope(peekState, time.Now().UTC())
+	if inspectOnly, _ := args["inspect_only"].(bool); inspectOnly {
+		return map[string]interface{}{
+			"status":            "inspected",
+			"valid":             valRes.Valid && valRes.Status == "",
+			"validation_status": valRes.Status,
+			"reason":            valRes.Reason,
+			"missing_fields":    valRes.MissingFields,
+			"schema_version":    valRes.SchemaVersion,
+			"repo_revision":     valRes.RepoRevision,
+			"graph_fingerprint": valRes.GraphFingerprint,
+			"policy_digest":     valRes.PolicyDigest,
+			"agent_id":          agentID.String(),
+			"checkpoint_id":     checkpointID.String(),
+			"state":             peekState,
+		}, nil
+	}
+
+	if valRes.Status != "" || !valRes.Valid {
+		errStatus := valRes.Status
+		if errStatus == "" {
+			errStatus = "incomplete_checkpoint"
+		}
+		return map[string]interface{}{
+			"status":         errStatus,
+			"reason":         valRes.Reason,
+			"missing_fields": valRes.MissingFields,
+			"agent_id":       agentID.String(),
+			"checkpoint_id":  checkpointID.String(),
+		}, nil
+	}
+
+	if valRes.TenantID != "" && !strings.EqualFold(valRes.TenantID, tenantID.String()) {
+		return map[string]interface{}{
+			"status":        "scope_mismatch",
+			"reason":        fmt.Sprintf("checkpoint tenant %s does not match active tenant %s", valRes.TenantID, tenantID),
+			"agent_id":      agentID.String(),
+			"checkpoint_id": checkpointID.String(),
+		}, nil
+	}
+	envWs := valRes.Workspace
+	if envWs == "" {
+		envWs = valRes.WorkspaceID
+	}
+	if envWs != "" && wsName != "" && !strings.EqualFold(envWs, wsName) {
+		return map[string]interface{}{
+			"status":        "scope_mismatch",
+			"reason":        fmt.Sprintf("checkpoint workspace %q does not match active workspace %q", envWs, wsName),
+			"agent_id":      agentID.String(),
+			"checkpoint_id": checkpointID.String(),
+		}, nil
+	}
+
+	// Policy drift is never silently bypassed by acknowledge_drift.
+	if valRes.PolicyDigest != "" {
+		if curPol := strings.TrimSpace(fmt.Sprint(args["current_policy_digest"])); args["current_policy_digest"] != nil && curPol != "" && !strings.EqualFold(valRes.PolicyDigest, curPol) {
+			return map[string]interface{}{
+				"status":                 "policy_drift",
+				"reason":                 fmt.Sprintf("checkpoint policy_digest %s does not match current policy digest %s; re-verify governance before resume", valRes.PolicyDigest, curPol),
+				"expected_policy_digest": valRes.PolicyDigest,
+				"current_policy_digest":  curPol,
+				"agent_id":               agentID.String(),
+				"checkpoint_id":          checkpointID.String(),
+			}, nil
+		}
+	}
+
 	acknowledgeDrift, _ := args["acknowledge_drift"].(bool)
 	if !acknowledgeDrift {
-		if missing, msg := validateContinuityPayload(peekState); msg != "" || len(missing) > 0 {
-			return map[string]interface{}{
-				"status":         "incomplete_checkpoint",
-				"reason":         msg,
-				"missing_fields": missing,
-				"agent_id":       agentID.String(),
-				"checkpoint_id":  checkpointID.String(),
-			}, nil
-		}
-		cpRev, envTenant, envWs := extractEnvelopeRevisionAndScope(peekState)
-		if envTenant != "" && !strings.EqualFold(envTenant, tenantID.String()) {
-			return map[string]interface{}{
-				"status":        "scope_mismatch",
-				"reason":        fmt.Sprintf("checkpoint tenant %s does not match active tenant %s", envTenant, tenantID),
-				"agent_id":      agentID.String(),
-				"checkpoint_id": checkpointID.String(),
-			}, nil
-		}
-		if envWs != "" && wsName != "" && !strings.EqualFold(envWs, wsName) {
-			return map[string]interface{}{
-				"status":        "scope_mismatch",
-				"reason":        fmt.Sprintf("checkpoint workspace %q does not match active workspace %q", envWs, wsName),
-				"agent_id":      agentID.String(),
-				"checkpoint_id": checkpointID.String(),
-			}, nil
-		}
-		if cpRev != "" {
+		if valRes.RepoRevision != "" {
 			currentRev := strings.TrimSpace(fmt.Sprint(args["current_revision"]))
 			if args["current_revision"] == nil {
 				currentRev = ""
@@ -1553,21 +1526,33 @@ func (s *MCPServer) handleResume(args map[string]interface{}) (interface{}, erro
 					return map[string]interface{}{
 						"status":            "stale_revision",
 						"reason":            fmt.Sprintf("failed to verify git revision in %s: %v", repoDir, gitErr),
-						"expected_revision": cpRev,
+						"expected_revision": valRes.RepoRevision,
 						"agent_id":          agentID.String(),
 						"checkpoint_id":     checkpointID.String(),
 					}, nil
 				}
 				currentRev = strings.TrimSpace(string(gitOut))
 			}
-			if currentRev != "" && !strings.EqualFold(cpRev, currentRev) {
+			if currentRev != "" && !strings.EqualFold(valRes.RepoRevision, currentRev) {
 				return map[string]interface{}{
 					"status":            "stale_revision",
-					"reason":            fmt.Sprintf("checkpoint repository revision %s is stale relative to current HEAD %s; pass acknowledge_drift=true to resume with explicit reconciliation", cpRev, currentRev),
-					"expected_revision": cpRev,
+					"reason":            fmt.Sprintf("checkpoint repository revision %s is stale relative to current HEAD %s; pass acknowledge_drift=true to resume with explicit reconciliation", valRes.RepoRevision, currentRev),
+					"expected_revision": valRes.RepoRevision,
 					"current_revision":  currentRev,
 					"agent_id":          agentID.String(),
 					"checkpoint_id":     checkpointID.String(),
+				}, nil
+			}
+		}
+		if valRes.GraphFingerprint != "" {
+			if curFP := strings.TrimSpace(fmt.Sprint(args["current_graph_fingerprint"])); args["current_graph_fingerprint"] != nil && curFP != "" && !strings.EqualFold(valRes.GraphFingerprint, curFP) {
+				return map[string]interface{}{
+					"status":                     "stale_graph_fingerprint",
+					"reason":                     fmt.Sprintf("checkpoint graph_fingerprint %s differs from current %s; pass acknowledge_drift=true with reconciliation", valRes.GraphFingerprint, curFP),
+					"expected_graph_fingerprint": valRes.GraphFingerprint,
+					"current_graph_fingerprint":  curFP,
+					"agent_id":                   agentID.String(),
+					"checkpoint_id":              checkpointID.String(),
 				}, nil
 			}
 		}

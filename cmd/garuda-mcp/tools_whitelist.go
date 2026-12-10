@@ -26,7 +26,7 @@ var toolArgWhitelist = map[string][]string{
 	"garuda.propose_decision":            {"scope_domain", "scope_system", "workspace", "tenant_id"},
 	"garuda.create_task":                 {"workspace", "title", "description", "priority", "owner_agent_id", "target_agent_id", "agent_id", "task_id", "scope_domain", "scope_system", "tenant_id"},
 	"garuda.handoff":                     {"task_id", "source_agent_id", "target_agent_id", "reason", "checkpoint_digest", "workspace", "tenant_id"},
-	"garuda.resume":                      {"agent_id", "checkpoint_id", "workspace", "tenant_id"},
+	"garuda.resume":                      {"agent_id", "checkpoint_id", "workspace", "tenant_id", "inspect_only", "current_revision", "current_policy_digest", "current_graph_fingerprint"},
 	"garuda.talon_pre_edit":              {"workspace", "target", "symbol", "file", "include_fixtures", "tenant_id"},
 	"garuda.talon_verify_edit":           {"workspace", "repo_dir", "staged", "diff", "files", "save_ledger", "save_to_ledger", "tenant_id"},
 	"garuda.disambiguate_logic":          {"workspace", "team", "concept", "include_fixtures", "tenant_id"},
