@@ -62,6 +62,20 @@ jobs:
 
   go-checks:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: garuda_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d garuda_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -69,4 +83,14 @@ jobs:
           go-version-file: go.mod
       - run: go build ./...
       - run: go vet ./...
-      - run: go test -race -count=1 ./cmd/garuda ./cmd/garuda-api ./internal/api ./internal/policy ./internal/store
+      - name: Prepare isolated integration test database
+        env:
+          DATABASE_URL: postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable
+        run: |
+          set -euo pipefail
+          for migration in migrations/*.sql; do
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
+          done
+      - env:
+          DATABASE_URL: postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable
+        run: go test -race -count=1 ./cmd/garuda ./cmd/garuda-api ./internal/api ./internal/policy ./internal/store
