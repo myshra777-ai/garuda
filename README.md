@@ -15,6 +15,7 @@
   <a href="https://getgaruda.in/#start">Get started</a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#talk">Book a demo</a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#faq">FAQ</a> &nbsp;|&nbsp;
+  <a href="docs/README.md"><strong>Documentation</strong></a> &nbsp;|&nbsp;
   <a href="docs/USE_CASES_AND_EDGE_CASES.md">Use cases &amp; edge cases</a> &nbsp;|&nbsp;
   <a href="docs/LIMITATIONS.md">Limitations</a> &nbsp;|&nbsp;
   <a href="docs/RELEASE_HISTORY.md">Releases</a>
@@ -41,7 +42,7 @@
 
 - [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
 - [Release history](https://github.com/myshra777-ai/garuda/releases) — stable and historical prerelease downloads, including the December policy and distribution corrections.
-- [Quick start](QUICKSTART.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
+- [Documentation hub](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Quick start](QUICKSTART.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
 - [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Garuda progress over time](GARUDA_PROGRESS.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 
 ## Vision: software that remembers why
@@ -52,17 +53,19 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 ## What Garuda does for you
 
-- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were indexed in 4 min 10 s (36/36 repeated graph fingerprints and zero LLM tokens for deterministic indexing; Run 2 separately reported 12/12 normalized cross-machine matches).
+- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were studied; the sum of per-repository mean graph times was 250.221 s (36/36 repeated graph fingerprints and zero LLM tokens for deterministic indexing; Run 2 separately reported 12/12 normalized cross-machine matches).
 - **Shows what a change may affect.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists detected violations, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, with a targeted brief; historical source-size estimates are not measured live token savings.
 - **Checks the change after it is made.** Each edit gets an **ALLOW, WARN, REVIEW or BLOCK** decision. New problems are separated from existing ones, so the agent fixes what it introduced and nothing else.
-- **Reports what it could not verify.** Every check reports its evidence coverage. If changed code could not be analysed, an ALLOW becomes REVIEW, and strict mode blocks a change Garuda could not evaluate at all.
+- **Reports what it could not verify.** Review evidence coverage and the effective verdict under the selected gate mode. Incomplete evidence must not be interpreted as proof of safety.
 - **Keeps a record you can trust.** Supported checks record tamper-evident evidence; coverage and provenance describe what was checked.
 - **Posts a PR Change Brief with service & owner impact.** Traces modified symbols backwards to HTTP/CLI/service entrypoints via `services.yaml` and `CODEOWNERS`, posts one idempotent PR comment (with optional branded `garuda[bot]` App support), and can fail on BLOCK or REVIEW.
 - **Verifies API contracts & live OTel runtime (`P5` & `P7`).** Runs `garuda contract scan|diff` across OpenAPI, Protobuf, and GraphQL specs to catch contractual holes, undocumented endpoints, and ghost dependencies, and `garuda runtime reconcile` to reconcile indexed symbols against supplied OpenTelemetry trace exports.
 
 ## The Garuda Platform: Engine · Teams · Harness
+
+![Garuda platform boundaries](assets/garuda-platform-dec11.svg)
 
 | Edition | Availability | What it is for |
 |---|---|---|
@@ -71,32 +74,28 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 | **Harness — paid** | Development candidate; commercial acceptance pending | Bounded agent execution, role and budget controls, manifests, recovery and Teams coordination |
 | **Enterprise — custom, planned** | Not generally available | Scoped organizational access, SSO/SAML, SCIM, RBAC, self-hosted control plane, retention and operational assurance |
 
-Commercial features in a dashboard preview or repository do not imply production readiness. Teams scoped authorization, individual approver identity and independent receipt trust remain open; Harness durable leases and consequential-action recovery remain open. Free Engine features are not moved behind a paid tier.
+Commercial features in a dashboard preview or repository do not imply production readiness. Teams and Harness have recorded laboratory acceptance of selected controls; operational, live-provider and commercial acceptance remain separate. Free Engine features are not moved behind a paid tier.
 
 [Full editions and capabilities](docs/PAID_TIERS_AND_CAPABILITIES.md) · [Contact for design partnerships](https://getgaruda.in/#talk)
 
-## December 2026 research — Garuda and existing tools
+## Engineering evidence — 11 December 2026
 
-![Garuda engineering progress across historical benchmarks and Antigravity](assets/garuda-progress-timeline.svg)
+![Measured engineering progress](assets/garuda-evidence-dec11.svg)
 
-[Explore the full timeline, architecture diagram and six growth dimensions](GARUDA_PROGRESS.md).
+**Development update:** the cumulative Engine improvements are merged in [#195](https://github.com/myshra777-ai/garuda/pull/195), with four successful PR workflows. The measured development candidate and the published stable artifact remain distinct.
 
-**Development update (9 December 2026):** AGY-1 portable MCP naming and isolation and AGY-2 JavaScript, policy and Doctor corrections are merged. AGY-2 candidate results: 36/36 graph builds, 130/130 selected labels, 12/12 architecture states and 9/9 Talon scenarios. Final merged acceptance is pending. The [latest published stable download](https://github.com/myshra777-ai/garuda/releases/latest) is distinct from the current development version; [release history](docs/RELEASE_HISTORY.md) records the versions and #181 remains a distribution gate.
-
-| Evidence | Result |
+| Evidence | Recorded result |
 |---|---|
-| Frozen corpus | 12 production repositories; 13.4M LOC reported |
-| Historical Run 4 graph | 1,014,304 edges |
-| Reported Codex phases 1–8 | 288/288 successful repeatable builds across distinct candidates |
-| Exact RC1 public corpus | 36/36 builds, 130/130 labeled rule matches, 12/12 architecture cases |
-| Latest reported Engine suite | 796 passing test events, 7 skips |
-| Native RC1 archive installation | Six targets passed; FreeBSD and Termux native execution pending |
+| Historical production corpus | 12 repositories; 13.4M LOC reported; 1,014,304 relationships in Run 4 |
+| Architecture regression | 64/64 known fixtures; F1 83.64% → 100% |
+| Standalone knowledge retrieval | 11/35 → 35/35 known gold facts |
+| Incremental edit sweep | 30/30 completed; 23/30 below 10 seconds |
+| Warm responsiveness | Cached check p95 142.62 ms; Talon pre-edit p95 41.12 ms |
+| Cross-client tools | 60/60 MCP tools in each naming profile |
 
-We deliberately test for failure, preserve first-run defects and give competitors favorable supported configurations. Historical selected comparisons include 130/130 vs tuned Semgrep 129/130 on four rules, and patched Garuda 9/9 vs Semgrep diff-aware 9/9 on architecture decisions. No overall tool ranking is claimed. Historical broader governance parity was 3/12 in Phase Two; the original database snapshot is unavailable.
+These are scoped maintainer-led research results, not universal accuracy or a release guarantee. Historical competitors are not freshly rerun against the repaired candidate. Final matched rematch, unseen corpus and stable artifact acceptance remain planned.
 
-[Detailed research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth ledger and CSV](docs/benchmarks/GROWTH.md) · [Competitor comparison and planned tests](docs/benchmarks/COMPETITOR_REGISTER.md) · [Full frozen corpus and reproduction scripts](docs/benchmarks/phase-eight-engine/README.md)
-
-Phase Eight evidence has conflicting binary SHA-256 fields pending reconciliation; see the research record. Stable-release-specific benchmark evidence is tracked separately from the historical RC1 results.
+[Full December update and charts](docs/benchmarks/DECEMBER_2026_UPDATE.md) · [Engineering growth](GARUDA_PROGRESS.md) · [Comparative register](docs/benchmarks/COMPETITOR_REGISTER.md) · [Reproduction corpus](docs/benchmarks/phase-eight-engine/README.md) · [Current limitations](docs/LIMITATIONS.md)
 
 ## Historical proof: 11 open-source codebases, one laptop
 
@@ -226,7 +225,7 @@ Garuda works alongside architecture tests, linters, static analysers and AI code
 
 ## Languages and limits
 
-Pure/mixed JavaScript coverage (.js/.mjs/.cjs/.jsx, CommonJS and statically resolvable dynamic imports) was expanded on main in [#190](https://github.com/myshra777-ai/garuda/pull/190); this is not a claim about the older stable binary. Offline Go dependency gaps and remaining JS diagnostic limitations are documented in [progress](GARUDA_PROGRESS.md).
+Pure/mixed JavaScript coverage (.js/.mjs/.cjs/.jsx, CommonJS and statically resolvable dynamic imports) was expanded on main in [#190](https://github.com/myshra777-ai/garuda/pull/190); this is not a claim about the older stable binary. Build-context and dynamic-language coverage boundaries are documented in [limitations](docs/LIMITATIONS.md).
 
 - **Go** is analysed with the compiler's own type checker; **Python** and **TypeScript** (including monorepos with workspace packages and path aliases) are supported; **Java** is in beta.
 - Calls made through dependency injection, reflection or framework hooks may not appear in a static graph, so some counts are a floor. Runtime traces can be added to close the gap.
@@ -245,7 +244,9 @@ Paid pilots are subject to commercial security and recovery acceptance. An offli
 
 ## What's new
 
-- **Coverage decides**: a change Garuda could not fully analyse is no longer passed as ALLOW, in the CLI, hooks, MCP and the GitHub Action alike (`--coverage-gate standard|strict|report`).
+**Merged development updates (11 December):** stronger extraction and graph identity, local document retrieval, incremental indexing, portable MCP integration, governance checks and CI reporting. See the [dated research update](docs/benchmarks/DECEMBER_2026_UPDATE.md) before treating candidate observations as released behavior.
+
+- **Coverage decides**: coverage-aware gates are designed to distinguish incomplete evidence from clean supported checks; review the selected gate mode (`--coverage-gate standard|strict|report`).
 - **Connect by URL**: `garuda-mcp --http` serves every tool at `http://127.0.0.1:8096/mcp`, local-only by default and token-protected on any other address.
 - **Repeatable results**: matched builds and inputs produced repeatable graphs in the recorded corpus, in Go, Python and TypeScript.
 - **PR Change Brief & Reverse AST Service Tracer (`P0.1`–`P0.4`)**: `services.yaml` + `CODEOWNERS` owner mapping, `garuda pr-brief`, `garuda.pr_brief` MCP tool, Change Review service-impact panel, idempotent PR comments in `action.yml`, and optional branded `garuda[bot]` GitHub App token support.
@@ -261,6 +262,8 @@ Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.m
 - **Security reports:** see [`SECURITY.md`](SECURITY.md). Please do not open a public issue.
 
 ## Learn more
+
+Start at the [documentation hub](docs/README.md) for an overview of the complete public guide.
 
 - [`QUICKSTART.md`](QUICKSTART.md): the full walkthrough
 - [`docs/case-studies/OPEN_SOURCE_AUDIT_2026.md`](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md): 11 open-source codebases audited on one laptop

@@ -6,6 +6,12 @@ Garuda governs autonomous coding agents (Claude Code, Cursor, OpenAI Codex, Wind
 
 ---
 
+## Before you begin
+
+Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) for a release-backed setup. The December development changes are documented [separately](docs/benchmarks/DECEMBER_2026_UPDATE.md). Confirm your version with `garuda --version`, review applicable rules, and do not interpret partial evidence as approval. For an existing workspace, back up and rehearse upgrades before enforcing changes.
+
+![Garuda workflow and product boundaries](assets/garuda-platform-dec11.svg)
+
 ## ⚡ Try It in 60 Seconds (Zero Setup Demo)
 
 Want to see what Garuda is built to catch, on a 200-line sample fintech microservice, before configuring anything? The demo needs no database.

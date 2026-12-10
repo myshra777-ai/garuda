@@ -1,6 +1,8 @@
 # Garuda Knowledge Base — design direction (planned)
 
-**Historical context, checked against current software evidence.** This is a proposed commercial capability, not a setup guide for an available product.
+**Historical context, checked against current software evidence.** This is a proposed separate commercial subscription, with approval-based access, not a setup guide for an available product. It is not bundled into Teams or Harness. Local repository document retrieval in Engine is distinct from the planned external connector layer.
+
+![Platform boundaries](../assets/garuda-platform-dec11.svg)
 
 ## Architecture
 

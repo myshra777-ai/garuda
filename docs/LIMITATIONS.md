@@ -1,8 +1,8 @@
 # What Garuda Can and Cannot Guarantee
 
-> Release-specific caveat: [stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) and [RC1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) are distinct builds. RC1 includes policy lifecycle and installer corrections. Commercial security/recovery acceptance is incomplete; see [research record](benchmarks/RESEARCH_RECORD.md).
+> Release-specific caveat: [stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) and [RC1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) are distinct builds. RC1 includes policy lifecycle and installer corrections. The 11 December merged development revision is newer than these historical artifacts; commercial acceptance is separate; see [research record](benchmarks/RESEARCH_RECORD.md).
 
-Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the current technical boundaries of the open-source Garuda Engine (`v1.9.16`), **Garuda Teams**, and **Garuda Harness**.
+Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the technical boundaries of the open-source Garuda Engine (check your installed release), **Garuda Teams**, and **Garuda Harness**.
 
 | Area | What Garuda Provides Today | Honest Limitation |
 | :--- | :--- | :--- |
@@ -15,9 +15,21 @@ Garuda is built around epistemic honesty: every check separates what was determi
 | **Agent enforcement** | Pre-edit and post-edit Talon hooks for Cursor, Claude Code, Codex, and Git. | Local developer/agent hooks can always be bypassed; required GitHub CI status checks are the actual merge enforcement boundary. |
 | **Cryptographic ledger** | Seals check receipts and revisions in a tamper-evident RFC 6962 Merkle tree. | Proves the integrity and reproducibility of recorded evidence—not the completeness or semantic perfection of the underlying analysis. |
 
-## Development candidate boundaries (AGY-2)
+## Practical boundaries — December 2026
 
-Main includes expanded JavaScript support and absent-scope policy corrections. Final merged acceptance is pending. Offline Go module dependencies may leave `analysis_complete=false`. A dynamic-import diagnostic can match string-literal text, and fixture filtering can match an outer directory name. These remain closure items; do not hide incomplete analysis. See [progress timeline](../GARUDA_PROGRESS.md).
+These are use cases where additional evidence, specialist tools or human review may be necessary. They are identified through adversarial testing and practical engineering use. Work to improve these boundaries is targeted for the next stable release and subsequent releases, subject to validation; no blanket accuracy guarantee is implied.
+
+| If your team needs to… | What to expect | Recommended practice |
+|---|---|---|
+| Map a Go project without all required dependencies or build tags | The graph may be incomplete. | Supply the actual build context and dependencies; check coverage. |
+| Trace reflection, dynamic imports, dependency injection or runtime routing | Static evidence may not resolve all targets. | Add tests and supplied telemetry; verify unresolved links manually. |
+| Edit a central symbol in a large monorepo | Incremental analysis may take longer than a localized edit. | Plan a full verification pass for high-impact changes. |
+| Prove that untrusted data cannot reach a sensitive operation | Architecture and policy checks are not general-purpose source-to-sink security analysis. | Run specialist SAST, threat modeling and security tests alongside Garuda. |
+| Upgrade a long-lived workspace with imported and historical rules | Compatibility and effective rule semantics must be validated against the intended policy set. | Back up, rehearse the upgrade in isolation and check representative positive/negative decisions before enforcing in CI. |
+| Approve a change when relevant evidence is missing | A policy result is scoped to evaluated evidence, not unconditional proof of safety. | Review coverage, gate settings and independent checks; do not merge an inconclusive critical change. |
+| Resume an agent run across accounts, hosts or model providers | Local continuity contracts have laboratory evidence; live-provider and distributed behavior require further acceptance. | Preserve explicit provenance and human approval for consequential operations. |
+
+[Measured progress and remaining acceptance gates](benchmarks/DECEMBER_2026_UPDATE.md). For suspected security vulnerabilities, use the [responsible disclosure process](../SECURITY.md) rather than posting sensitive details publicly.
 
 ## Institutional memory (planned)
 

@@ -1,5 +1,7 @@
 # Garuda Operational Playbook
 
+> **December 11 development update:** [measured candidate results](docs/benchmarks/DECEMBER_2026_UPDATE.md) and [practical limitations](docs/LIMITATIONS.md). Confirm installed release and effective policy scope; combine architecture checks with specialist security tools and tests. Rehearse upgrades of historical policy sets before enforcing them in production. Use required CI checks for merge enforcement.
+
 **One-Command Setup · Active Agent Harness (`Garuda Talon`) · Diff-Scoped Change Control · 10-Surface Dashboard PWA · Reference**
 
 This playbook is the complete operational guide for installing, configuring, and running Garuda against real-world Go, Python, and TypeScript codebases across **Windows 10/11 (PowerShell)**, **macOS**, **Linux**, **Chromebook (ChromiumOS)**, and **Android (Termux & Chrome PWA)**.

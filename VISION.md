@@ -12,10 +12,12 @@ Organizations accumulate decisions in pull requests, tickets, design documents, 
 
 - **Engine (open source, available):** builds a local graph of supported code relationships, evaluates approved machine-checkable rules, describes impact and coverage, and produces verifiable records. Apache-2.0 remains the foundation.
 - **Teams (commercial, early access):** coordinates ownership, cross-repository governance, approvals and organizational evidence. AWS-focused Cloud Intelligence extends the graph toward infrastructure and contracts.
-- **Harness (commercial, development):** coordinates bounded agent execution, scoped tools, review and portable execution records. Live provider acceptance is a separate milestone.
+- **Harness (commercial, development):** coordinates bounded agent execution, scoped tools, review and portable execution records. Local continuity and integrated contract tests are recorded; live provider acceptance is a separate milestone.
 - **Garuda Knowledge Base (planned commercial capability):** connects authorized historical decisions and requirements to current code, policies and runtime evidence, then helps teams decide what to build, revive, replace or retire.
 
-These are complementary layers, not four unrelated products. See [editions](docs/EDITIONS.md), [roadmap](ROADMAP.md) and [evidence](EVIDENCE.md) for availability and verification.
+![Garuda platform boundaries](assets/garuda-platform-dec11.svg)
+
+These are complementary layers, not four unrelated products. The planned Knowledge Base is a separate approval-based commercial subscription, not a bundled feature. See [editions](docs/EDITIONS.md), [roadmap](ROADMAP.md) and [evidence](EVIDENCE.md) for availability and verification.
 
 ## Code-verified institutional memory
 

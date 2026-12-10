@@ -1,12 +1,12 @@
 # Garuda Release History
 
-Every Garuda release is documented around four engineering questions: **what was broken (and how it was found)**, **what changed (and how it was fixed)**, **what new capability was introduced**, and **how it was verified**. Future releases follow [`docs/RELEASE_TEMPLATE.md`](RELEASE_TEMPLATE.md).
+Each Garuda release records user-visible capability boundaries, changes, verification scope and release status. Sensitive security investigation details are handled through [responsible disclosure](../SECURITY.md); historical published entries are retained. Future releases follow [`docs/RELEASE_TEMPLATE.md`](RELEASE_TEMPLATE.md).
 
 ---
 
 ## Development after v1.9.16 (not a stable release entry)
 
-[Garuda progress over time](../GARUDA_PROGRESS.md) documents RC1, subsequent research and merged AGY changes. The latest published stable version remains v1.9.16 as of 9 December 2026; stable distribution gate #181 and final merged acceptance remain pending.
+[Garuda progress over time](../GARUDA_PROGRESS.md) documents RC1, subsequent research and merged AGY changes. The December 11 cumulative [#195](https://github.com/myshra777-ai/garuda/pull/195) source update is merged, with four successful PR workflows. It includes extraction, local knowledge retrieval, incremental indexing, policy and continuity improvements. This is not a new stable release entry. See [dated engineering evidence](benchmarks/DECEMBER_2026_UPDATE.md) and the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest).
 
 ## v1.9.16 — 2026-12-04 (P5 Contract Intelligence, P7 Runtime OTel Reconciliation, 60 MCP Tools & Truth Sync)
 

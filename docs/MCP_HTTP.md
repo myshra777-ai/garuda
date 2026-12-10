@@ -4,7 +4,7 @@
 
 ## Development interoperability note
 
-Antigravity CLI 1.5.25 was tested over local stdio with `GARUDA_MCP_TOOL_NAMING=portable` (merged #186). All 60 schemas were accepted; representative calls and negative scope checks passed. Canonical dotted names remain the default. This is development evidence, not a guarantee for the older stable download or every remote client. Public multi-user endpoint acceptance and ChatGPT plugin publication are separate workstreams. See [progress timeline](../GARUDA_PROGRESS.md).
+Antigravity CLI 1.5.25 was tested over local stdio with `GARUDA_MCP_TOOL_NAMING=portable` (merged #186). All 60 schemas were accepted; representative calls and negative scope checks passed. Canonical dotted names remain the default. This is development evidence, not a guarantee for the older stable download or every remote client. Public multi-user endpoint acceptance and ChatGPT plugin publication are separate workstreams. The later development candidate recorded all 60 tools in both naming profiles; verify the profile and transport supported by your installed release. See [December evidence](benchmarks/DECEMBER_2026_UPDATE.md) and [progress timeline](../GARUDA_PROGRESS.md).
 
 ## First, which kind of client do you have?
 

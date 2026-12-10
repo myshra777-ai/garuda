@@ -1,15 +1,17 @@
 # Garuda vX.Y.Z
 
-**Release date:** YYYY-MM-DD · **License:** Apache-2.0 · [Full changelog](../CHANGELOG.md) · [Limitations](LIMITATIONS.md)
+**Release date:** YYYY-MM-DD · **License:** Apache-2.0 · [Changelog](../CHANGELOG.md) · [Limitations](LIMITATIONS.md)
 
-## 1. What Was Broken (and How It Was Found)
-- Describe each concrete bug, drift, or gap and the exact test, CI run, or audit that surfaced it.
+## 1. User-visible improvements
+- Describe supported workflows, corrected behavior and practical value without overstating coverage.
 
-## 2. What Changed (and How It Was Fixed)
-- Explain the root-cause fix for each issue above.
+## 2. Capability boundaries and safe adoption
+- Explain limitations using representative use cases, recommended mitigations and version scope.
+- Keep sensitive root-cause analysis, exploit details and private customer data out of routine public release notes. Use [responsible disclosure](../SECURITY.md) for security-relevant findings, affected versions, mitigations and advisories. Do not conceal material user risk.
 
-## 3. What New Capability Was Introduced
-- List concrete CLI, MCP, CI, or dashboard capabilities added in this release (distinguishing Engine vs. Teams vs. Harness).
+## 3. Verification and reproducibility
+- Record exact source and artifact identity, matched inputs, test denominators, passing, failing and unsupported cases, and measurement conditions.
+- Separate historical, candidate and released evidence. Do not treat known-fixture improvements as unseen accuracy.
 
-## 4. How It Was Verified
-- Record the exact build, `go test -race`, manifest sync, and live smoke commands that passed before tagging.
+## 4. Availability and upgrade
+- Record actual published artifact, supported platforms, migration/rollback verification and remaining release gates. Distinguish Engine, Teams, Harness and separate planned Knowledge Base.

@@ -6,6 +6,12 @@ A passive MCP server answers when an agent asks. Talon adds a workflow around th
 
 Talon is not a universal sandbox and does not guarantee that every agent action can be intercepted. Use the CLI/CI gate as an explicit enforcement boundary and test the behavior of every configured hook.
 
+## Measured development workflow
+
+![Garuda platform architecture](../assets/garuda-platform-dec11.svg)
+
+The December candidate recorded warm pre-edit p95 of 41.12 ms and cached read-only check p95 of 142.62 ms. Post-edit verification can take longer (recorded p95 1,249.28 ms with auto-index disabled). These are local operation timings, not end-to-end agent latency. Review [benchmark scope](benchmarks/DECEMBER_2026_UPDATE.md). Use the effective verdict, coverage and independent tests to decide whether an edit is ready for review. Verify hook compatibility on the installed release.
+
 ## The lifecycle
 
 1. **Compile the contract.** Talon combines ingested workspace document claims, YAML policies and selected high-impact symbols into a Markdown contract.

@@ -1,6 +1,6 @@
 # Free, paid and enterprise capabilities
 
-Updated 8 December 2026. This matrix describes intended packaging and present acceptance separately. A paid preview or source implementation is not a generally available service.
+Updated 11 December 2026. This matrix describes intended packaging and present acceptance separately. A paid preview or source implementation is not a generally available service.
 
 **Released** = available Engine functionality within documented scope; **candidate** = implementation/early-access track, commercial acceptance incomplete; **planned** = not a released offering; **—** = not included as a distinct commercial capability. Paid editions build on the free Engine, not a withdrawal of its features.
 
@@ -18,8 +18,11 @@ Updated 8 December 2026. This matrix describes intended packaging and present ac
 | AWS static Cloud Intelligence | Preview only | Candidate / development | Intended integration | Planned |
 | Individual receipt-bound approvals and independent trust | Local evidence only | Candidate; security gates open | Teams integration | Planned |
 | Bounded role/budget execution and portable run manifests | MCP tools and hooks | Dispatch integration | Candidate | Planned |
-| Durable leases, fencing and restart deduplication | — | — | Acceptance pending | Planned |
-| Knowledge Base, permission-aware decision memory | — | Planned | Planned | Planned |
+| Local recovery, leases and restart deduplication | — | — | Candidate; local controls tested | Planned |
+| Local repository document retrieval (expanded) | Merged development source | Uses Engine | Uses Engine | Uses Engine |
+| Versioned organizational directives | Local evidence only | Candidate | Teams integration | Planned |
+| Governed portable continuity | Local primitives | Teams integration | Candidate | Planned |
+| Knowledge Base, permission-aware decision memory | — | Separate planned subscription | Separate planned subscription | Separate planned subscription |
 | SSO/SAML, SCIM, granular RBAC, self-hosting, SLA | — | — | — | Planned / negotiated |
 
 ## Report exports
@@ -32,7 +35,7 @@ AWS-focused static IaC and recognizable SDK/IAM analysis, serverless policies an
 
 ## Commercial trust boundaries
 
-Teams requires installation/repository/tenant scoping, individual approval identity and revocation, trusted receipt verification and webhook replay acceptance. Harness requires durable leases, fencing and safe reconciliation of uncertain consequential actions. See the [research record](benchmarks/RESEARCH_RECORD.md). Pilot availability is conditional; contact the team rather than assuming production readiness.
+Teams and Harness have recorded local trust and recovery controls; operational deployment, key custody, live-provider and multi-host acceptance remain separate. Knowledge Base is planned as an approval-based separate subscription and is not bundled. See the [research record](benchmarks/RESEARCH_RECORD.md). Pilot availability is conditional; contact the team rather than assuming production readiness.
 
 ## Privacy
 

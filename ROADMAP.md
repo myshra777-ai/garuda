@@ -1,6 +1,6 @@
 # Garuda public roadmap
 
-> Current research and acceptance gates: [research record](docs/benchmarks/RESEARCH_RECORD.md) and [competitor register](docs/benchmarks/COMPETITOR_REGISTER.md). Engine RC1 is public; stable release validation is tracked separately. Teams and Harness remain conditional commercial tracks.
+> Current research and acceptance gates: [research record](docs/benchmarks/RESEARCH_RECORD.md) and [competitor register](docs/benchmarks/COMPETITOR_REGISTER.md). The cumulative Engine source update is merged; published artifacts and commercial acceptance are tracked separately.
 
 This roadmap describes direction and acceptance gates, not contractual delivery dates. Work may change with engineering evidence, customer feedback, resources and security review. The open-source Engine remains free under Apache-2.0.
 
@@ -10,18 +10,20 @@ This roadmap describes direction and acceptance gates, not contractual delivery 
 | Teams | Early access | Ownership, cross-repository impact, approvals, tenant isolation and evidence governance |
 | Cloud Intelligence | AWS MVP / early access | Validate IaC, IAM, bounded code-to-cloud impact and drift; expand providers only after evidence supports it |
 | Harness | Development | Bounded execution, recovery, role separation, portable manifests and live-provider acceptance |
-| Knowledge Base | Planned | Permission-aware, code-verified institutional memory in Teams and Harness |
+| Knowledge Base | Planned | Separately offered, permission-aware institutional memory integrated with Teams and Harness |
 | Enterprise | Planned | Identity federation, granular access, retention, deployment options and operational assurance |
 
 ## Engineering progress and publication gates
 
-![Historical engineering progress](assets/garuda-progress-timeline.svg)
+![Current engineering progress](assets/garuda-evidence-dec11.svg)
 
-[Progress timeline](GARUDA_PROGRESS.md) tracks six dimensions. AGY-0–1 reported complete; AGY-2 merged changes await closure. AGY-3 Teams security, AGY-4 Harness recovery, AGY-5 comparative experiments and AGY-6 integrated release acceptance are pending. AGY-7 evidence consolidation, AGY-8 claim audit and AGY-9 separate investor/public reports follow stable acceptance. These are sequencing gates, not delivery dates.
+![Platform boundaries](assets/garuda-platform-dec11.svg)
+
+[Progress timeline](GARUDA_PROGRESS.md) tracks six dimensions. AGY discovery and six remediation waves have recorded laboratory results, and the cumulative Engine PR #195 is merged. Next gates: candidate freeze, matched competitive rematch, unseen validation, integrated acceptance and stable artifact publication. Evidence consolidation and claim review accompany these gates. [December update](docs/benchmarks/DECEMBER_2026_UPDATE.md). These are sequencing gates, not delivery dates.
 
 ## Horizon 1 — Trustworthy foundation
 
-Complete reproducible regression and security acceptance across Engine, Teams and Harness. Publish frozen corpus manifests, exact build settings, sanitized evidence, benchmark methodology and limitations. Resolve policy persistence discrepancies and verify scoped authorization, approver identity, receipt authenticity/integrity and integrated recovery. Validate candidate patches before release. Do not equate isolated tests with deployed enterprise readiness.
+Complete reproducible regression and security acceptance across Engine, Teams and Harness. Publish frozen corpus manifests, exact build settings, sanitized evidence, benchmark methodology and limitations. Validate upgrades of historical and imported policies, scoped authorization, receipt trust and integrated recovery through representative use cases. Validate candidate patches before release. Do not equate isolated tests with deployed enterprise readiness.
 
 ## Horizon 2 — Governed execution and organizational context
 
@@ -35,7 +37,7 @@ Start with GitHub PRs/issues, Jira or Linear, and explicitly opted-in Slack chan
 2. Requirement and decision graph, semantic retrieval, code-link verification, contradiction tracking and lifecycle evidence.
 3. Harness Build vs. Revive feasibility workflow, human decision, policy checks and structured evidence export.
 
-An initial delivery hypothesis is roughly 2–3 months of staffed engineering after prerequisite security and infrastructure work; this is an estimate, not a commitment. Connector authorization and enterprise acceptance may extend it.
+Delivery depends on prerequisite security, infrastructure and permission acceptance. The Knowledge Base is a separate planned subscription, not included in Teams or Harness.
 
 ## Horizon 4 — Expanded institutional memory
 

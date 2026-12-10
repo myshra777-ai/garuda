@@ -1,6 +1,6 @@
 # Garuda progress over time
 
-**Evidence cutoff: 9 December 2026.** This is a living engineering ledger, not a final investor report or an independent certification. Stable Engine: [v1.9.16](https://github.com/myshra777-ai/garuda/releases/tag/v1.9.16). Development changes through [#188](https://github.com/myshra777-ai/garuda/pull/188) are merged; combined post-merge acceptance is pending. [Stable distribution gate #181](https://github.com/myshra777-ai/garuda/pull/181) remains open.
+**Evidence cutoff: 11 December 2026.** This is a living engineering ledger, not a certification. The cumulative Engine [#195](https://github.com/myshra777-ai/garuda/pull/195) is merged; stable artifact acceptance is separate. [Latest stable download](https://github.com/myshra777-ai/garuda/releases/latest).
 
 ![Garuda's engineering progress: historical corpus, rule detection, cross-client verification and release gates](assets/garuda-progress-timeline.svg)
 
@@ -19,7 +19,13 @@ Three distinct research series are tracked: original Claude Code/founder benchma
 | Dec 7–8, Codex P1–8 | Policy lifecycle, ownership, coverage, release candidate and installation work | 288/288 reported builds across eight distinct candidates; architecture cases 4/12 to 12/12; [P7](docs/benchmarks/phase-seven-engine/README.md), [P8](docs/benchmarks/phase-eight-engine/README.md) public corpus; P8 executable hash discrepancy unresolved |
 | Codex P11 | Original pure JavaScript fixture exposed missing analysis; specialist and Alibaba preview experiments | Historical v1.9.16 failure; offline Alibaba context preview only, no verified four-arm live model study |
 | Dec 8, AGY-0 → AGY-1 | Portable MCP tool names; tenant/workspace isolation; hygiene and budget exception corrections | [#186](https://github.com/myshra777-ai/garuda/pull/186), [#187](https://github.com/myshra777-ai/garuda/pull/187), [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8); 0/60 → 60/60 schemas accepted; representative calls executed, 21/21 profile equivalence |
-| Dec 8–9, AGY-2 | Pure/mixed JavaScript, CommonJS, static dynamic imports, policy absent-scope handling, explicit reactivation, Doctor client checks | [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189), [#190](https://github.com/myshra777-ai/garuda/pull/190); combined pre-merge candidate: 36/36 builds, 130/130 labels, 12/12 architecture states, 9/9 Talon cases; final merged rerun pending |
+| Dec 8–9, AGY-2 | Pure/mixed JavaScript, CommonJS, static dynamic imports, policy absent-scope handling, explicit reactivation, Doctor client checks | [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189), [#190](https://github.com/myshra777-ai/garuda/pull/190); combined pre-merge candidate: 36/36 builds, 130/130 labels, 12/12 architecture states, 9/9 Talon cases; AGY-2 merged closure subsequently recorded |
+| Dec 9–10, AGY-3–5 and six remediation waves | Commercial trust and recovery, extraction, retrieval, incremental indexing and continuity | Known architecture F1 83.64% → 100%; retrieval 11/35 → 35/35; 30/30 measured edits completed |
+| Dec 11, cumulative Engine integration | #195 merged; governance and CI acceptance for the PR head | Four workflows passed; final artifact and unseen validation pending |
+
+![Current engineering evidence](assets/garuda-evidence-dec11.svg)
+
+[Detailed December update](docs/benchmarks/DECEMBER_2026_UPDATE.md)
 
 ## Six dimensions
 
@@ -49,37 +55,26 @@ AGY-2 compared the combined candidate against predecessor a018c067: +6,877 entit
 
 ## Platform architecture and acceptance
 
-```mermaid
-flowchart LR
-    A[Code and team documents] --> E[Free Engine]
-    R[Supplied runtime traces] --> E
-    E --> G[Graph and evidence]
-    G --> P[Policy and Talon]
-    P --> C[CLI and CI change gate]
-    G --> T[Teams candidate]
-    P --> H[Harness candidate]
-    T --> H
-    H --> P
-```
+![Garuda platform architecture](assets/garuda-platform-dec11.svg)
 
 The diagram describes intended integration, not proof of every production workflow. Engine remains Apache-2.0 and free; commercial Teams and Harness require separate security and recovery acceptance.
 
 | Gate | State at cutoff |
 |---|---|
 | AGY-0 environment audit / AGY-1 interoperability | Reported complete |
-| AGY-2 Engine | Main changes merged; closure and final merged verification pending |
-| AGY-3 Teams | Scoped authorization, individual identity/revocation, receipt trust pending |
-| AGY-4 Harness | Durable leases, fencing, restart-safe deduplication and uncertain actions pending |
-| AGY-5 comparisons | Broader matched experiments pending |
+| AGY-2 Engine | Merged closure recorded; later six-wave candidate distinct |
+| AGY-3 Teams | Selected laboratory trust controls verified; operational acceptance pending |
+| AGY-4 Harness | Selected local recovery controls verified; multi-host and live-provider acceptance pending |
+| AGY-5 comparisons | Discovery and known-fixture remediation complete; matched rematch pending |
 | AGY-6 release | Stable distribution and integrated acceptance pending |
 | AGY-7–9 publication | Evidence consolidation, claim audit, separate investor/public reports planned |
 
-Remaining Engine limitations include offline Go dependencies (explicit incomplete analysis), dynamic-import diagnostics on string literals, fixture exclusion matching outer paths, and final merged acceptance. No claim of universal graph correctness, production commercial readiness, or completed live Alibaba model comparisons.
+Current limits are described as practical workflows in [limitations](docs/LIMITATIONS.md). Next gates include matched rematch, unseen validation, upgrade compatibility and stable artifact acceptance. No universal accuracy or commercial production-readiness claim.
 
 ## Evidence and reproduction
 
 - [Detailed research record](docs/benchmarks/RESEARCH_RECORD.md), [growth ledger](docs/benchmarks/GROWTH.md), [historical progression CSV](docs/benchmarks/progress-timeline.csv), [competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 - [Frozen public corpus and scripts](docs/benchmarks/phase-eight-engine/README.md), [limitations](docs/LIMITATIONS.md), [editions](docs/EDITIONS.md), [roadmap](ROADMAP.md).
-- Founder-local source collections: original benchmark archives under garuda-benchmark/raw_runs_1-4; Codex under garuda-openai-lab; AGY under garuda-benchmark/antigravity_research. These are archive identifiers, not public download links. Raw publication requires sanitization, exact manifests and claim audit.
+- Additional maintainer-held research records are reconciled into the [December update](docs/benchmarks/DECEMBER_2026_UPDATE.md). Public raw export requires sanitization, exact manifests and claim review.
 
 Append new observations with date, source and binary identity, corpus, environment, configuration, denominator, raw evidence, limitations and release status. Never overwrite historical failures or treat missing values as zero.

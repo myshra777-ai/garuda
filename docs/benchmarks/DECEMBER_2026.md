@@ -1,4 +1,6 @@
-# December 2026 benchmark — interim evidence summary
+# December 2026 benchmark — historical interim evidence summary
+
+> **Latest:** [December 11 engineering update, charts and reconciled metrics](DECEMBER_2026_UPDATE.md). This page retains the original interim evidence and should not be read as current release status.
 
 > Historical snapshot (Run 4 and Phases One/Two). For subsequent phases, public frozen commits, exact RC1 results, and ongoing research see [research record](RESEARCH_RECORD.md), [growth ledger](GROWTH.md), [comparative register](COMPETITOR_REGISTER.md) and [Phase Eight evidence](phase-eight-engine/README.md). Historical statements below describe the original cutoff, not current release status.
 

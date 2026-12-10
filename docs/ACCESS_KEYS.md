@@ -1,8 +1,10 @@
 # Access keys for Garuda Teams and Garuda Harness
 
-Everything Garuda does on your machine is free and open source. Garuda Teams
+Garuda Engine's open-source capabilities remain free under Apache-2.0. Garuda Teams
 and Garuda Harness are in early access, by invitation, and are unlocked with
 an **access key** issued by Garuda.
+
+An access key enables its named products; it is not evidence of commercial production acceptance. The planned Knowledge Base is a separate approval-based subscription, not bundled with Teams or Harness. See [editions and availability](EDITIONS.md).
 
 ## Getting and entering a key
 

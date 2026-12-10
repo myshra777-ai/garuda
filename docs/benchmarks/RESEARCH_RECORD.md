@@ -1,6 +1,6 @@
 # Garuda research record — December 2026
 
-Status: public research ledger, updated 9 December 2026. This record distinguishes founder-reported historical experiments, published reproducibility data, and pending experiments. It is not an independent certification.
+Status: public research ledger, updated 11 December 2026. This record distinguishes founder-reported historical experiments, published reproducibility data, and pending experiments. It is not an independent certification.
 
 ## Research protocol
 
@@ -54,9 +54,16 @@ Rule labels: OpenMeter context 37, slog.Default 5, panic 23; Polar session.commi
 
 Historical Phase Two broad governance parity 3/12 is preserved. Later reconstructed outcomes do not establish exact historical database state; original snapshot unavailable.
 
-## Antigravity research (AGY-0–2)
+## Antigravity research (AGY-0–2, historical)
 
-Founder-supplied execution reports, not independently rerun here. [#186](https://github.com/myshra777-ai/garuda/pull/186) and [#187](https://github.com/myshra777-ai/garuda/pull/187) merged portable MCP naming, tenant/workspace isolation and hygiene fixes. [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8) consolidated BudgetExceeded. AGY-1 recorded 60/60 accepted schemas (from 0/60), 21/21 equivalent representative invocations, read-only rejection and post-merge live smoke. AGY-2 recorded 36/36 repeat builds, 130/130 selected labels, 12/12 architecture states, 9/9 Talon cases and four corrected JS fixtures on a combined candidate. Against a018c067, five repositories gained 6,877 entities and 3,360 relationships in total; seven had zero count delta. [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189) and [#190](https://github.com/myshra777-ai/garuda/pull/190) are merged; final merged verification remains pending. The 166-file manifest is reported, not yet a public raw bundle. Offline Go module resolution, a string-literal dynamic-import diagnostic false positive and outer-directory fixture filtering remain closure items. See [progress timeline](../../GARUDA_PROGRESS.md).
+Founder-supplied execution reports, not independently rerun here. [#186](https://github.com/myshra777-ai/garuda/pull/186) and [#187](https://github.com/myshra777-ai/garuda/pull/187) merged portable MCP naming, tenant/workspace isolation and hygiene fixes. [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8) consolidated BudgetExceeded. AGY-1 recorded 60/60 accepted schemas (from 0/60), 21/21 equivalent representative invocations, read-only rejection and post-merge live smoke. AGY-2 recorded 36/36 repeat builds, 130/130 selected labels, 12/12 architecture states, 9/9 Talon cases and four corrected JS fixtures on a combined candidate. Against a018c067, five repositories gained 6,877 entities and 3,360 relationships in total; seven had zero count delta. [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189) and [#190](https://github.com/myshra777-ai/garuda/pull/190) are merged; AGY-2 merged closure was subsequently recorded. The original report is historical; the newer candidate results are separately documented. See [progress timeline](../../GARUDA_PROGRESS.md).
+
+
+## December 11 update — six-wave candidate and merged source
+
+![Candidate engineering evidence](../../assets/garuda-evidence-dec11.svg)
+
+[Detailed research update](DECEMBER_2026_UPDATE.md) and [machine-readable metrics](candidate-results-dec11.csv) record the known-fixture improvement (83.64% → 100% F1 on 64 architecture fixtures), exact retrieval improvement (11/35 → 35/35), 30/30 measured edit completions and 60 MCP tools in each naming profile. The 16-step local platform workflow used deterministic provider simulation, not real cross-provider model execution. [Engine #195](https://github.com/myshra777-ai/garuda/pull/195) merged with four successful PR workflows. Final rematch, unseen validation and stable artifact acceptance remain pending. Historical evidence and denominators are preserved.
 
 ## Pending research and publication
 
@@ -64,10 +71,10 @@ Founder-supplied execution reports, not independently rerun here. [#186](https:/
 |---|---|---|
 | Stable Engine 2.0 | #181 open; latest stable v1.9.16 | Actual tag, public artifacts, installer and rollback |
 | Teams | Pending scoped commercial acceptance | Identity, tenant/installation/repository scope, revocation, trusted receipts |
-| Harness | Pending integrated recovery | Durable leases, fencing, idempotency, restart |
+| Harness | Local laboratory recovery verified; commercial acceptance pending | Durable leases, fencing, idempotency, restart |
 | AWS Cloud Intelligence | Static synthetic checks reported; authorized repository acceptance pending | Frozen fixture, service and IAM ground truth, no live claims |
 | Claude/Codex/Gemini blind judging | Incomplete; not ranked | Full untruncated outputs, unbiased labels, model/config records, missingness policy |
-| Competitor research | See register | Equivalent tasks, raw outputs, setup effort, pinned versions |
+| Competitor research | Discovery and known-fixture remediation recorded; rematch pending | Equivalent tasks, raw outputs, setup effort, pinned versions |
 | Public audit PRs | Planned | Maintainer-relevant changes and verified architecture acceptance |
 
 Update with exact evidence links after each completed run. No inferred scores. See [competitor register](COMPETITOR_REGISTER.md).

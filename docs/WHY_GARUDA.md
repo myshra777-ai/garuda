@@ -3,13 +3,15 @@
 AI-assisted engineering makes software changes faster; organizations still need to understand consequences and enforce their own rules. Garuda checks supported changes against approved machine-checkable policies, reports coverage gaps and supplies evidence for review.
 You can see it work on your laptop with one command: `./bin/garuda demo`.
 
-**Proof on real code:** December Run 4 reported 13.4M LOC across 12 frozen repositories, 36/36 repeatable graph builds and 130/130 selected labeled violations. Codex reproduced the selected graph and rule results. Broader governance discrepancies remain open. [Benchmark scope and limitations](benchmarks/DECEMBER_2026.md).
+**Engineering evidence:** the historical 12-repository corpus reported 13.4M LOC, 1,014,304 relationships and 36/36 repeatable graph executions per measured batch. A later development candidate reached 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts. These are scoped results, not universal correctness or customer ROI. [Current benchmark evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+
+![Garuda engineering evidence](../assets/garuda-evidence-dec11.svg)
 
 ---
 
 ## 1. What an unchecked AI change costs
 
-AI changes usually pass the tests. The damage is in what the tests don't check.
+AI changes can pass existing tests while violating assumptions those tests do not cover.
 
 | What goes wrong | What it looks like | What it costs you |
 | :--- | :--- | :--- |

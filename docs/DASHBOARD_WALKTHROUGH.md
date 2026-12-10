@@ -1,6 +1,10 @@
 # Garuda Dashboard Walkthrough
 
-> **Scope:** the dashboard UI on the current `main` branch, as served from `/dashboard`. This guide explains the visible controls, panels, their purpose, and when to use them. The dashboard is a workspace view over Garuda's index, evidence, policy, and Talon services; it is not a replacement for the CLI or MCP interface.
+> **Scope:** the documented dashboard UI, as served from `/dashboard`. This guide explains the visible controls, panels, their purpose, and when to use them. The dashboard is a workspace view over Garuda's index, evidence, policy, and Talon services; it is not a replacement for the CLI or MCP interface.
+
+![Platform and evidence boundaries](../assets/garuda-platform-dec11.svg)
+
+Current development measurements are documented separately in the [December engineering update](benchmarks/DECEMBER_2026_UPDATE.md). Existing screenshots illustrate the documented interface; actual surfaces and release availability may differ. Treat partial evidence as a reason for review, not a clean result.
 
 ## 1. Before you begin
 

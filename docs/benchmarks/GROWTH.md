@@ -1,6 +1,6 @@
 # Garuda engineering growth ledger
 
-Updated 2026-12-09. Append new results rather than replacing prior failures. The subject is Garuda and comparable tools, not the speed of AI agents.
+Updated 2026-12-11. Append new results rather than replacing prior failures. The subject is Garuda and comparable tools, not the speed of AI agents.
 
 ![Graph verification and architecture growth](../../assets/garuda-growth-dec2026.svg)
 
@@ -47,7 +47,13 @@ Historical broad governance parity is not the architecture matrix: P1 5/12, P2 3
 
 For each future run record date, operator/tool, exact source/binary hashes, corpus version, configuration class, environment, ground truth, cases passed/failed/skipped/unsupported, timings and overhead, proof links, changes, limitations and release status. Add P9 Teams, P10 Harness and P11 competitor rows only after evidence is received. Do not backfill missing measurements as zero.
 
-## Antigravity research (AGY-0–2)
+## Antigravity research (AGY-0–2, historical)
 
-Founder-supplied execution reports, not independently rerun here. [#186](https://github.com/myshra777-ai/garuda/pull/186) and [#187](https://github.com/myshra777-ai/garuda/pull/187) merged portable MCP naming, tenant/workspace isolation and hygiene fixes. [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8) consolidated BudgetExceeded. AGY-1 recorded 60/60 accepted schemas (from 0/60), 21/21 equivalent representative invocations, read-only rejection and post-merge live smoke. AGY-2 recorded 36/36 repeat builds, 130/130 selected labels, 12/12 architecture states, 9/9 Talon cases and four corrected JS fixtures on a combined candidate. Against a018c067, five repositories gained 6,877 entities and 3,360 relationships in total; seven had zero count delta. [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189) and [#190](https://github.com/myshra777-ai/garuda/pull/190) are merged; final merged verification remains pending. The 166-file manifest is reported, not yet a public raw bundle. Offline Go module resolution, a string-literal dynamic-import diagnostic false positive and outer-directory fixture filtering remain closure items. See [progress timeline](../../GARUDA_PROGRESS.md).
+Founder-supplied execution reports, not independently rerun here. [#186](https://github.com/myshra777-ai/garuda/pull/186) and [#187](https://github.com/myshra777-ai/garuda/pull/187) merged portable MCP naming, tenant/workspace isolation and hygiene fixes. [Harness #8](https://github.com/myshra777-ai/garuda-harness/pull/8) consolidated BudgetExceeded. AGY-1 recorded 60/60 accepted schemas (from 0/60), 21/21 equivalent representative invocations, read-only rejection and post-merge live smoke. AGY-2 recorded 36/36 repeat builds, 130/130 selected labels, 12/12 architecture states, 9/9 Talon cases and four corrected JS fixtures on a combined candidate. Against a018c067, five repositories gained 6,877 entities and 3,360 relationships in total; seven had zero count delta. [#188](https://github.com/myshra777-ai/garuda/pull/188), [#189](https://github.com/myshra777-ai/garuda/pull/189) and [#190](https://github.com/myshra777-ai/garuda/pull/190) are merged; AGY-2 merged closure was subsequently recorded. The original report is historical; the newer candidate results are separately documented. See [progress timeline](../../GARUDA_PROGRESS.md).
 
+
+## December 11 update — six-wave candidate and merged source
+
+![Candidate engineering evidence](../../assets/garuda-evidence-dec11.svg)
+
+[Detailed research update](DECEMBER_2026_UPDATE.md) and [machine-readable metrics](candidate-results-dec11.csv) record the known-fixture improvement (83.64% → 100% F1 on 64 architecture fixtures), exact retrieval improvement (11/35 → 35/35), 30/30 measured edit completions and 60 MCP tools in each naming profile. The 16-step local platform workflow used deterministic provider simulation, not real cross-provider model execution. [Engine #195](https://github.com/myshra777-ai/garuda/pull/195) merged with four successful PR workflows. Final rematch, unseen validation and stable artifact acceptance remain pending. Historical evidence and denominators are preserved.

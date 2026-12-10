@@ -2,7 +2,11 @@
 
 Garuda is developed in the open. Contributions are welcome: language parsers, developer tooling, documentation, tests and bug fixes.
 
-This document is deliberately short. If something is missing, open an issue.
+This document is deliberately short. If something is missing, open an issue unless it is security-sensitive; report those privately.
+
+## Evidence-first contributions
+
+We welcome meaningful open-source improvements and maintainer-requested engineering audits, with a focus on reproducible changes rather than unsolicited bulk pull requests. Preserve ground truth, negative controls and original outcomes. Reuse frozen inputs and report failures, skips and unsupported cases separately. Do not disclose private research material or security-sensitive reproduction details through a public issue; use [SECURITY.md](SECURITY.md). For public claims, distinguish released and candidate evidence and link the [research ledger](docs/benchmarks/RESEARCH_RECORD.md).
 
 ## Before you start
 
