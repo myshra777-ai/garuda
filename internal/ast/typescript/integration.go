@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 )
@@ -34,9 +37,10 @@ type RelationRecord struct {
 	FromID           string
 	ToID             string
 	ClaimType        string // IMPORTS | INHERITS | IMPLEMENTS | CALLS
+	IsTypeOnly       bool
 	Confidence       float64
 	ResolutionStatus string // RESOLVED | AMBIGUOUS
-	ResolutionMethod string // TS_IMPORT | AST_EXACT | HEURISTIC
+	ResolutionMethod string // TS_IMPORT | TS_TYPE_ONLY | AST_EXACT | HEURISTIC
 	FilePath         string
 	Line             int
 }
@@ -50,12 +54,15 @@ type Result struct {
 }
 
 type Stats struct {
-	Files      int
-	Classes    int
-	Interfaces int
-	Functions  int
-	Methods    int
-	Imports    int
+	Files            int
+	CachedFiles      int
+	ParsedFiles      int
+	InvalidatedFiles []string
+	Classes          int
+	Interfaces       int
+	Functions        int
+	Methods          int
+	Imports          int
 }
 
 type tsConfigPaths struct {
@@ -144,19 +151,85 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 	funcReturnTypes := make(map[string]string) // qualified fn/method → unwrapped ReturnType
 
 	ctx := context.Background()
-	parsedModules := make(map[string]*Module)
+	parsedModules := make(map[string]*Module, len(files))
 	var parsedFiles []string // parsedModules' keys in walk (sorted) order
 
-	for _, filePath := range files {
-		src, err := os.ReadFile(filePath)
-		if err != nil {
+	type parsedFileSlot struct {
+		filePath   string
+		moduleName string
+		lang       string
+		src        []byte
+		mod        *Module
+		hit        bool
+		ok         bool
+	}
+	slots := make([]parsedFileSlot, len(files))
+	if len(files) > 0 {
+		var nextIdx atomic.Int64
+		workers := runtime.NumCPU()
+		if workers < 2 {
+			workers = 2
+		}
+		if workers > len(files) {
+			workers = len(files)
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var wp *Parser
+				defer func() {
+					if wp != nil {
+						wp.Close()
+					}
+				}()
+				for {
+					idx := int(nextIdx.Add(1) - 1)
+					if idx >= len(files) {
+						return
+					}
+					fp := files[idx]
+					src, rErr := os.ReadFile(fp)
+					if rErr != nil {
+						continue
+					}
+					modName := deriveModuleName(rootPath, fp)
+					lang := LanguageForFile(fp)
+					m, hit, _ := ReadCachedModule(rootPath, fp, modName, src)
+					if !hit || m == nil {
+						if wp == nil {
+							wp = NewParser()
+						}
+						var pErr error
+						m, hit, pErr = wp.ParseCached(ctx, rootPath, fp, modName, src)
+						if pErr != nil || m == nil {
+							continue
+						}
+					}
+					slots[idx] = parsedFileSlot{
+						filePath: fp, moduleName: modName, lang: lang, src: src, mod: m, hit: hit, ok: true,
+					}
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	for _, sl := range slots {
+		if !sl.ok {
 			continue
 		}
-		moduleName := deriveModuleName(rootPath, filePath)
-		lang := LanguageForFile(filePath)
-		m, err := parser.Parse(ctx, src, filePath, moduleName)
-		if err != nil {
-			continue
+		filePath := sl.filePath
+		moduleName := sl.moduleName
+		lang := sl.lang
+		src := sl.src
+		m := sl.mod
+		if sl.hit {
+			result.Stats.CachedFiles++
+		} else {
+			result.Stats.ParsedFiles++
+			result.Stats.InvalidatedFiles = append(result.Stats.InvalidatedFiles, filePath)
 		}
 		parsedModules[filePath] = m
 		parsedFiles = append(parsedFiles, filePath)
@@ -425,6 +498,7 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 				fmt.Sprintf("UNRESOLVABLE_DYNAMIC_%s: %s:%d -> %s", strings.ToUpper(dyn.Kind), repoRelativeFile(rootPath, filePath), dyn.Line, dyn.Expr))
 		}
 
+		importEdgeIdx := make(map[string]int) // moduleID + "|" + targetID -> index in result.Relationships
 		for _, imp := range m.Imports {
 			targetModule := resolver.resolve(filepath.Dir(filePath), imp.Source)
 
@@ -432,17 +506,82 @@ func AnalyzeDirectory(rootPath string) (*Result, error) {
 			if targetModule != "" {
 				if targetID, ok := moduleIDs[targetModule]; ok {
 					resolvedInternal = true
-					result.Relationships = append(result.Relationships, RelationRecord{
-						FromID:           moduleID,
-						ToID:             targetID,
-						ClaimType:        "IMPORTS",
-						Confidence:       1.0,
-						ResolutionStatus: "RESOLVED",
-						ResolutionMethod: "TS_IMPORT",
-						FilePath:         filePath,
-						Line:             imp.Line,
-					})
+					method := "TS_IMPORT"
+					if imp.IsTypeOnly {
+						method = "TS_TYPE_ONLY"
+					}
+					key := moduleID + "|" + targetID
+					if idx, exists := importEdgeIdx[key]; exists {
+						if result.Relationships[idx].IsTypeOnly && !imp.IsTypeOnly {
+							result.Relationships[idx].IsTypeOnly = false
+							result.Relationships[idx].ResolutionMethod = "TS_IMPORT"
+							result.Relationships[idx].Line = imp.Line
+						}
+					} else {
+						importEdgeIdx[key] = len(result.Relationships)
+						result.Relationships = append(result.Relationships, RelationRecord{
+							FromID:           moduleID,
+							ToID:             targetID,
+							ClaimType:        "IMPORTS",
+							IsTypeOnly:       imp.IsTypeOnly,
+							Confidence:       1.0,
+							ResolutionStatus: "RESOLVED",
+							ResolutionMethod: method,
+							FilePath:         filePath,
+							Line:             imp.Line,
+						})
+					}
 				}
+			}
+			// Cross-extension fallback: when a TypeScript file imports an unindexed
+			// on-disk JS/MJS/CJS target (e.g. `../db/legacy.mjs` without allowJs),
+			// resolve it to a deterministic module entity without distorting Stats.Files.
+			if !resolvedInternal && strings.HasPrefix(imp.Source, ".") {
+				if diskPath := resolveRelativeDiskTarget(filepath.Dir(filePath), imp.Source); diskPath != "" {
+					if relCheck, rErr := filepath.Rel(rootPath, diskPath); rErr == nil && !strings.HasPrefix(relCheck, "..") {
+						diskMod := deriveModuleName(rootPath, diskPath)
+						targetID, ok := moduleIDs[diskMod]
+						if !ok {
+							idDiskFile := repoRelativeFile(rootPath, diskPath)
+							targetID = deterministicID("typescript", "module", diskMod, idDiskFile, 0)
+							moduleIDs[diskMod] = targetID
+							moduleByPath[diskPath] = diskMod
+							result.Entities = append(result.Entities, EntityRecord{
+								ID:        targetID,
+								Name:      diskMod,
+								Kind:      "module",
+								Package:   diskMod,
+								FilePath:  diskPath,
+								LineStart: 1,
+								LineEnd:   1,
+								Language:  LanguageForFile(diskPath),
+							})
+						}
+						targetModule = diskMod
+						resolvedInternal = true
+						method := "TS_IMPORT"
+						if imp.IsTypeOnly {
+							method = "TS_TYPE_ONLY"
+						}
+						key := moduleID + "|" + targetID
+						if _, exists := importEdgeIdx[key]; !exists {
+							importEdgeIdx[key] = len(result.Relationships)
+							result.Relationships = append(result.Relationships, RelationRecord{
+								FromID:           moduleID,
+								ToID:             targetID,
+								ClaimType:        "IMPORTS",
+								IsTypeOnly:       imp.IsTypeOnly,
+								Confidence:       1.0,
+								ResolutionStatus: "RESOLVED",
+								ResolutionMethod: method,
+								FilePath:         filePath,
+								Line:             imp.Line,
+							})
+						}
+					}
+				}
+			}
+			if resolvedInternal && targetModule != "" {
 				if imp.Namespace != "" {
 					importedNamespaces[imp.Namespace] = targetModule
 				}
@@ -939,6 +1078,27 @@ func resolveRelativeImport(currentDir, importPath string, moduleByPath map[strin
 	for _, ext := range jstsFileExts {
 		if mod, ok := moduleByPath[filepath.Join(stem, "index"+ext)]; ok {
 			return mod
+		}
+	}
+	return ""
+}
+
+func resolveRelativeDiskTarget(currentDir, importPath string) string {
+	exact := filepath.Clean(filepath.Join(currentDir, importPath))
+	if st, err := os.Stat(exact); err == nil && !st.IsDir() && IsJSOrTSExtension(filepath.Ext(exact)) {
+		return exact
+	}
+	stem := filepath.Clean(filepath.Join(currentDir, TrimJSOrTSExtension(importPath)))
+	for _, ext := range jstsFileExts {
+		cand := stem + ext
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			return cand
+		}
+	}
+	for _, ext := range jstsFileExts {
+		cand := filepath.Join(stem, "index"+ext)
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			return cand
 		}
 	}
 	return ""

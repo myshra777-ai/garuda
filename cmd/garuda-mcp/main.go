@@ -1258,7 +1258,7 @@ var allTools = []map[string]interface{}{
 	},
 	{
 		"name":        "garuda.docs_graph",
-		"description": "Retrieve the 4-Tier Document-to-Code & Guardrails Lineage Matrix (Documents -> Normative Rules -> Active Policies -> AST Symbols).",
+		"description": "Retrieve the 4-Tier Document-to-Code & Guardrails Lineage Matrix (Documents -> Normative Rules -> Active Policies -> AST Symbols) plus optional non-normative structured document knowledge.",
 		"inputSchema": map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -1270,12 +1270,20 @@ var allTools = []map[string]interface{}{
 					"type":        "string",
 					"description": "Optional filter: ADR, SPEC, POLICY, or ALL",
 				},
+				"query": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional search filter across non-normative documentation knowledge headings, summaries, and code_refs",
+				},
+				"include_knowledge": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Include non-normative document_knowledge items (default true)",
+				},
 			},
 		},
 	},
 	{
 		"name":        "garuda.docs_ingest",
-		"description": "Ingest ADRs, design specs and agent instruction files (Markdown, PDF, DOCX, TXT, RST) from a file or folder into document_claims and correlate them against workspace AST symbols.",
+		"description": "Ingest ADRs, design specs, structured YAML/JSON configs, and agent instruction files (Markdown, PDF, DOCX, TXT, RST, YAML, JSON) from a file or folder into document_claims and non-normative document_knowledge.",
 		"inputSchema": map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -1991,7 +1999,7 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 			"content": []map[string]interface{}{
 				{
 					"type": "text",
-					"text": mustJSON(result),
+					"text": serializeToolResult(toolName, result),
 				},
 			},
 		},
@@ -2524,6 +2532,19 @@ func (s *MCPServer) errorResponse(id interface{}, code int, message string) MCPR
 func mustJSON(v interface{}) string {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return SanitizeGlobalJSONString(string(b))
+}
+
+// serializeToolResult preserves caller-supplied continuity payload fidelity
+// (e.g. exact verified_evidence_references paths across handoff/resume) while
+// sanitizing internal repo telemetry paths for all other tools (GAR57-GAP-01).
+func serializeToolResult(toolName string, v interface{}) string {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	switch toolName {
+	case "garuda.resume", "garuda.handoff":
+		return string(b)
+	default:
+		return SanitizeGlobalJSONString(string(b))
+	}
 }
 
 // workspaceOptionalTools may be called with a workspace that does not exist

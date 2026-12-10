@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -33,36 +34,45 @@ var (
 )
 
 var impactCmd = &cobra.Command{
-	Use:   "impact",
+	Use:   "impact [symbol-or-entity-id]",
 	Short: "Analyze blast radius of a specific entity in a workspace",
 	Long: `Computes the blast radius of changes to an entity.
 It performs a BFS traversal of the dependency graph to find all consumers.
-Evidence-backed and confidence-weighted.
+Supports workspace UUIDs or workspace names, and entity UUIDs or symbol names.
 
 Examples:
-  garuda impact --workspace <uuid> --target <entity-id>
-  garuda impact --workspace <uuid> --target <entity-id> --json
+  garuda impact --workspace wave2-engine-self --target PostgresStore
+  garuda impact PostgresStore --workspace wave2-engine-self --json
   garuda impact --workspace <uuid> --target <entity-id> --depth 5 --min-confidence 0.7`,
+	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
+		if flagTargetID == "" && len(args) == 1 {
+			flagTargetID = args[0]
+		}
 		handleImpact()
 	},
 }
 
 func init() {
-	impactCmd.Flags().StringVar(&flagWorkspaceID, "workspace", "", "Workspace UUID (Required)")
-	impactCmd.Flags().StringVar(&flagTargetID, "target", "", "Target Entity ID to trace (Required)")
+	impactCmd.Flags().StringVar(&flagWorkspaceID, "workspace", "", "Workspace name or UUID")
+	impactCmd.Flags().StringVar(&flagTargetID, "target", "", "Target Entity ID or symbol name")
 	impactCmd.Flags().IntVar(&flagMaxDepth, "depth", 3, "Maximum traversal depth")
 	impactCmd.Flags().Float64Var(&flagMinConf, "min-confidence", 0.50, "Minimum edge confidence threshold")
 	impactCmd.Flags().BoolVar(&flagJSON, "json", false, "Output machine-readable JSON")
 	impactCmd.Flags().StringVarP(&flagOutput, "output", "o", "", "Write report to file")
-	_ = impactCmd.MarkFlagRequired("workspace")
-	_ = impactCmd.MarkFlagRequired("target")
 }
 
 func handleImpact() {
 	ctx := context.Background()
-	dbURL := getDBURL()
+	if strings.TrimSpace(flagTargetID) == "" {
+		fmt.Fprintf(os.Stderr, "❌ Target entity ID or symbol name is required (--target or positional argument)\n")
+		os.Exit(1)
+	}
+	if strings.TrimSpace(flagWorkspaceID) == "" {
+		flagWorkspaceID = getWorkspaceName()
+	}
 
+	dbURL := getDBURL()
 	st, err := store.NewPostgresStore(dbURL)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "❌ Failed to connect to DB: %v\n", err)
@@ -70,18 +80,47 @@ func handleImpact() {
 	}
 	defer st.Close()
 
-	workspaceID, err := uuid.Parse(flagWorkspaceID)
+	tenantIDStr := getTenantIDString()
+	tenantUUID, err := uuid.Parse(tenantIDStr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "❌ Invalid workspace UUID: %v\n", err)
+		fmt.Fprintf(os.Stderr, "❌ Invalid tenant UUID %q: %v\n", tenantIDStr, err)
 		os.Exit(1)
 	}
-	// The target must be a UUID. Validate before doing any DB work so
-	// an invalid argument returns a clean error, not a panic deep in
-	// report printing.
-	if _, err := uuid.Parse(flagTargetID); err != nil {
-		fmt.Fprintf(os.Stderr, "❌ Invalid target UUID: %v\n", err)
+	tenantUUID = store.ResolveTenantForWorkspace(ctx, st.Pool(), tenantUUID, strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != "", flagWorkspaceID)
+
+	workspaceID, err := store.ResolveWorkspaceID(ctx, st.Pool(), tenantUUID, flagWorkspaceID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "❌ Failed to resolve workspace %q: %v\n", flagWorkspaceID, err)
 		os.Exit(1)
 	}
+
+	targetUUID, err := st.ResolveImpactTarget(ctx, workspaceID, flagTargetID)
+	if err != nil {
+		var ambErr *store.AmbiguousTargetError
+		if errors.As(err, &ambErr) {
+			if flagJSON {
+				payload, _ := json.MarshalIndent(map[string]any{
+					"error":                   ambErr.Error(),
+					"disambiguation_required": true,
+					"target":                  flagTargetID,
+					"workspace":               flagWorkspaceID,
+					"workspace_id":            workspaceID.String(),
+					"candidates":              ambErr.Candidates,
+				}, "", "  ")
+				fmt.Println(string(payload))
+			} else {
+				fmt.Fprintf(os.Stderr, "❌ Ambiguous symbol %q (%d candidates). Re-run with a qualified name or --target <uuid>:\n", flagTargetID, len(ambErr.Candidates))
+				for _, c := range ambErr.Candidates {
+					fmt.Fprintf(os.Stderr, "  • %s.%s (%s) — %s:%d  [id: %s]\n", c.Package, c.Name, c.Kind, c.FilePath, c.Line, c.ID)
+				}
+			}
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "❌ Failed to resolve target %q: %v\n", flagTargetID, err)
+		os.Exit(1)
+	}
+	resolvedTargetID := targetUUID.String()
+
 	// Build impact index (lazy in-memory projection)
 	idx, err := st.BuildImpactIndex(ctx, workspaceID)
 	if err != nil {
@@ -96,20 +135,24 @@ func handleImpact() {
 		IncludeInferred: true,
 	}
 
-	result := impact.ComputeBlastRadius(idx, flagTargetID, cfg)
+	result := impact.ComputeBlastRadius(idx, resolvedTargetID, cfg)
 
 	if flagJSON {
 		report := struct {
 			Version       string                  `json:"version"`
 			WorkspaceID   string                  `json:"workspace_id"`
+			Workspace     string                  `json:"workspace"`
+			TargetQuery   string                  `json:"target_query,omitempty"`
 			TargetEntity  string                  `json:"target_entity"`
 			AnalyzedAt    time.Time               `json:"analyzed_at"`
 			TotalAffected int                     `json:"total_affected"`
 			BlastRadius   []impact.ImpactedEntity `json:"blast_radius"`
 		}{
 			Version:       "1.0",
-			WorkspaceID:   flagWorkspaceID,
-			TargetEntity:  flagTargetID,
+			WorkspaceID:   workspaceID.String(),
+			Workspace:     flagWorkspaceID,
+			TargetQuery:   flagTargetID,
+			TargetEntity:  resolvedTargetID,
 			AnalyzedAt:    time.Now().UTC(),
 			TotalAffected: result.TotalAffected,
 			BlastRadius:   []impact.ImpactedEntity{},

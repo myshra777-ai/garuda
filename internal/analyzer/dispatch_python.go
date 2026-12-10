@@ -77,7 +77,14 @@ func AnalyzePythonWorkspace(ctx context.Context, absPath string) (*Result, error
 			Interfaces:       0,
 			Functions:        pyResult.Stats.Functions + pyResult.Stats.Methods,
 			Imports:          pyResult.Stats.Imports,
-			AnalysisComplete: true,
+			AnalysisComplete: len(pyResult.UnresolvedImports) == 0,
+		},
+		TypeDiagnostics:   append([]string(nil), pyResult.Diagnostics...),
+		UnresolvedImports: append([]string(nil), pyResult.UnresolvedImports...),
+		IncrementalStats: &IncrementalStats{
+			CachedFiles:      pyResult.Stats.CachedFiles,
+			ParsedFiles:      pyResult.Stats.ParsedFiles,
+			InvalidatedFiles: append([]string(nil), pyResult.Stats.InvalidatedFiles...),
 		},
 	}
 
@@ -130,6 +137,7 @@ func AnalyzePythonWorkspace(ctx context.Context, absPath string) (*Result, error
 			From:             r.FromID,
 			To:               r.ToID,
 			Type:             r.ClaimType,
+			IsTypeOnly:       r.IsTypeOnly,
 			Confidence:       r.Confidence,
 			ResolutionStatus: resStatus,
 			ResolutionMethod: resMethod,
@@ -168,6 +176,8 @@ func AnalyzePythonWorkspace(ctx context.Context, absPath string) (*Result, error
 				key := fromID + "|" + toID + "|" + ir.Type
 				if !seenEdges[key] {
 					seenEdges[key] = true
+					ir.From = fromID
+					ir.To = toID
 					result.Relationships = append(result.Relationships, ir)
 				}
 			}

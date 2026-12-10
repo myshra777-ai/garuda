@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,6 +21,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/tenant"
+	"github.com/myshra777-ai/garuda/internal/types"
 )
 
 var defaultTenantID = tenant.CanonicalID
@@ -1066,17 +1069,29 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 			entityID = ""
 		}
 	}
+	var disambigCandidates []store.ImpactTargetCandidate
 	if entityID == "" && nameStr != "" {
-		resolvedID, _, err := s.resolveSubjectEntityWithOpts(context.Background(), workspaceID, "", nameStr, includeFixtures)
-		if err != nil {
-			return map[string]interface{}{
-				"target_symbol":  nameStr,
-				"target_found":   false,
-				"reason":         err.Error(),
-				"total_affected": 0,
-			}, nil
+		resolvedID, rErr := s.store.ResolveImpactTarget(context.Background(), workspaceID, nameStr)
+		if rErr == nil {
+			entityID = resolvedID.String()
+		} else {
+			var ambErr *store.AmbiguousTargetError
+			if errors.As(rErr, &ambErr) && len(ambErr.Candidates) > 0 {
+				disambigCandidates = ambErr.Candidates
+				entityID = ambErr.Candidates[0].ID.String()
+			} else {
+				fbID, _, fbErr := s.resolveSubjectEntityWithOpts(context.Background(), workspaceID, "", nameStr, includeFixtures)
+				if fbErr != nil {
+					return map[string]interface{}{
+						"target_symbol":  nameStr,
+						"target_found":   false,
+						"reason":         fbErr.Error(),
+						"total_affected": 0,
+					}, nil
+				}
+				entityID = fbID.String()
+			}
 		}
-		entityID = resolvedID.String()
 	}
 	if entityID == "" {
 		return nil, fmt.Errorf("one of entity_id or name is required")
@@ -1099,13 +1114,26 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 		return nil, fmt.Errorf("build impact index: %w", err)
 	}
 
+	if len(disambigCandidates) > 1 {
+		for _, cand := range disambigCandidates {
+			if _, ok := idx.GetEntityMeta(cand.ID.String()); ok {
+				entityID = cand.ID.String()
+				break
+			}
+		}
+	}
 	if _, ok := idx.GetEntityMeta(entityID); !ok {
-		return map[string]interface{}{
+		notFoundResp := map[string]interface{}{
 			"target_entity_id": entityID,
 			"target_found":     false,
 			"reason":           "entity not found in workspace",
 			"total_affected":   0,
-		}, nil
+		}
+		if len(disambigCandidates) > 1 {
+			notFoundResp["disambiguation_required"] = true
+			notFoundResp["candidates"] = disambigCandidates
+		}
+		return notFoundResp, nil
 	}
 
 	cfg := impact.BlastRadiusConfig{
@@ -1189,7 +1217,7 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 		}
 	}
 
-	return map[string]interface{}{
+	resp := map[string]interface{}{
 		"target_entity_id":        entityID,
 		"target_found":            true,
 		"total_affected":          len(all),
@@ -1198,7 +1226,12 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 		"snapshot_receipt":        snapshot,
 		"by_severity":             bySev,
 		"impacted":                all,
-	}, nil
+	}
+	if len(disambigCandidates) > 1 {
+		resp["disambiguation_required"] = true
+		resp["candidates"] = disambigCandidates
+	}
+	return resp, nil
 }
 
 func resolveOrDeriveUUID(tenantID uuid.UUID, kind, raw string) (uuid.UUID, bool) {
@@ -1209,6 +1242,20 @@ func resolveOrDeriveUUID(tenantID uuid.UUID, kind, raw string) (uuid.UUID, bool)
 	return derived, false
 }
 
+func validateContinuityPayload(raw interface{}) ([]string, string) {
+	v := types.ValidateContinuityEnvelope(raw, time.Now().UTC())
+	return v.MissingFields, v.Reason
+}
+
+func extractEnvelopeRevisionAndScope(raw interface{}) (rev, tenantStr, wsStr string) {
+	v := types.ValidateContinuityEnvelope(raw, time.Now().UTC())
+	ws := v.Workspace
+	if ws == "" {
+		ws = v.WorkspaceID
+	}
+	return v.RepoRevision, v.TenantID, ws
+}
+
 func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, error) {
 	if ReadOnlyMode() {
 		return ReadOnlyRejection("garuda.handoff"), nil
@@ -1216,12 +1263,7 @@ func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, err
 	ctx := context.Background()
 	tenantID, _, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
-		tenantID = defaultTenantID
-		if rawTid, ok := args["tenant_id"].(string); ok && rawTid != "" {
-			if parsed, pErr := uuid.Parse(rawTid); pErr == nil {
-				tenantID = parsed
-			}
-		}
+		return nil, err
 	}
 
 	taskStr, _ := args["task_id"].(string)
@@ -1242,43 +1284,53 @@ func (s *MCPServer) handleHandoff(args map[string]interface{}) (interface{}, err
 	}
 	targetID, _ := resolveOrDeriveUUID(tenantID, "agent", targetStr)
 
+	reason, _ := args["reason"].(string)
+	checkpointData := args["checkpoint_data"]
+	valRes := types.ValidateContinuityEnvelope(checkpointData, time.Now().UTC())
+	if valRes.Status != "" || !valRes.Valid {
+		errCode := valRes.Status
+		if errCode == "" {
+			errCode = "incomplete_checkpoint"
+		}
+		return map[string]interface{}{
+			"status":          "failed",
+			"error":           errCode,
+			"reason":          valRes.Reason,
+			"missing_fields":  valRes.MissingFields,
+			"task_id":         taskID.String(),
+			"source_agent_id": sourceID.String(),
+			"target_agent_id": targetID.String(),
+		}, nil
+	}
+
 	if s.store != nil && s.safePool() != nil {
 		if !taskWasUUID {
-			_, _ = s.safePool().Exec(ctx, `
-				INSERT INTO tenants (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING
-			`, tenantID, "tenant-"+tenantID.String()[:8])
-			_, _ = s.safePool().Exec(ctx, `
-				INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
-				VALUES ($1, $2, $3, 'mcp-agent', $4, 'idle'),
-				       ($5, $2, $6, 'mcp-agent', $7, 'idle')
-				ON CONFLICT (id) DO UPDATE SET status = 'idle'
-			`, sourceID, tenantID, sourceStr, "sess-"+sourceID.String()[:8], targetID, targetStr, "sess-"+targetID.String()[:8])
-			_, _ = s.safePool().Exec(ctx, `
+			if err := ensureMCPAgents(ctx, s.safePool(), tenantID,
+				mcpAgentSpec{id: sourceID, name: sourceStr},
+				mcpAgentSpec{id: targetID, name: targetStr},
+			); err != nil {
+				return nil, err
+			}
+			if _, err := s.safePool().Exec(ctx, `
 				INSERT INTO tasks (id, tenant_id, title, status, owner_agent_id)
 				VALUES ($1, $2, $3, 'in_progress', $4)
 				ON CONFLICT (id) DO UPDATE SET owner_agent_id = EXCLUDED.owner_agent_id, status = 'in_progress'
-			`, taskID, tenantID, taskStr, sourceID)
+			`, taskID, tenantID, taskStr, sourceID); err != nil {
+				return nil, fmt.Errorf("ensure task %s: %w", taskID, err)
+			}
 		} else {
 			var exists bool
-			_ = s.safePool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id = $1 AND tenant_id = $2)`, taskID, tenantID).Scan(&exists)
-			if exists {
-				_, _ = s.safePool().Exec(ctx, `
-					INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
-					VALUES ($1, $2, $3, 'mcp-agent', $4, 'idle'),
-					       ($5, $2, $6, 'mcp-agent', $7, 'idle')
-					ON CONFLICT (id) DO UPDATE SET status = 'idle'
-				`, sourceID, tenantID, sourceStr, "sess-"+sourceID.String()[:8], targetID, targetStr, "sess-"+targetID.String()[:8])
+			if qErr := s.safePool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE id = $1 AND tenant_id = $2)`, taskID, tenantID).Scan(&exists); qErr != nil {
+				return nil, fmt.Errorf("lookup task %s: %w", taskID, qErr)
 			}
-		}
-	}
-
-	reason, _ := args["reason"].(string)
-	checkpointData := args["checkpoint_data"]
-	if checkpointData == nil {
-		checkpointData = map[string]interface{}{
-			"task_alias":   taskStr,
-			"source_alias": sourceStr,
-			"target_alias": targetStr,
+			if exists {
+				if err := ensureMCPAgents(ctx, s.safePool(), tenantID,
+					mcpAgentSpec{id: sourceID, name: sourceStr},
+					mcpAgentSpec{id: targetID, name: targetStr},
+				); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 
@@ -1332,15 +1384,11 @@ func (s *MCPServer) handleResume(args map[string]interface{}) (interface{}, erro
 		return ReadOnlyRejection("garuda.resume"), nil
 	}
 	ctx := context.Background()
-	tenantID, _, err := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
-		tenantID = defaultTenantID
-		if rawTid, ok := args["tenant_id"].(string); ok && rawTid != "" {
-			if parsed, pErr := uuid.Parse(rawTid); pErr == nil {
-				tenantID = parsed
-			}
-		}
+		return nil, err
 	}
+	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 
 	agentStr, _ := args["agent_id"].(string)
 	if agentStr == "" {
@@ -1373,10 +1421,151 @@ func (s *MCPServer) handleResume(args map[string]interface{}) (interface{}, erro
 		}
 		return map[string]interface{}{"status": "restored", "tenant_id": tenantID.String(), "agent_id": agentID.String(), "checkpoint_id": checkpointID.String(), "state": map[string]interface{}{"alias": checkpointStr}}, nil
 	}
-	state, err := s.store.ResumeAgent(ctx, tenantID, agentID, checkpointID)
-	if err != nil {
+
+	// Pre-resume validation (ownership, completeness, scope match, repo revision staleness)
+	// runs BEFORE ResumeAgent flips the active checkpoint row, leaving active checkpoints
+	// unconsumed on rejection so authorized recovery or explicit drift reconciliation can proceed.
+	peekState, inspectErr := s.store.InspectActiveCheckpoint(ctx, tenantID, agentID, checkpointID)
+	if inspectErr != nil {
+		if errors.Is(inspectErr, store.ErrUnauthorizedResume) {
+			return map[string]interface{}{
+				"status":        "unauthorized",
+				"reason":        inspectErr.Error(),
+				"agent_id":      agentID.String(),
+				"checkpoint_id": checkpointID.String(),
+			}, nil
+		}
 		return map[string]interface{}{
 			"status":        "not_found",
+			"reason":        inspectErr.Error(),
+			"agent_id":      agentID.String(),
+			"checkpoint_id": checkpointID.String(),
+		}, nil
+	}
+
+	// Schema, completeness, integrity digest, expiration, revocation, secret hygiene,
+	// tenant/workspace scope, and policy digest checks are FAIL-CLOSED and NEVER
+	// bypassed by `acknowledge_drift=true` (Wave 5 R7 foundational guarantee).
+	valRes := types.ValidateContinuityEnvelope(peekState, time.Now().UTC())
+	if inspectOnly, _ := args["inspect_only"].(bool); inspectOnly {
+		return map[string]interface{}{
+			"status":            "inspected",
+			"valid":             valRes.Valid && valRes.Status == "",
+			"validation_status": valRes.Status,
+			"reason":            valRes.Reason,
+			"missing_fields":    valRes.MissingFields,
+			"schema_version":    valRes.SchemaVersion,
+			"repo_revision":     valRes.RepoRevision,
+			"graph_fingerprint": valRes.GraphFingerprint,
+			"policy_digest":     valRes.PolicyDigest,
+			"agent_id":          agentID.String(),
+			"checkpoint_id":     checkpointID.String(),
+			"state":             peekState,
+		}, nil
+	}
+
+	if valRes.Status != "" || !valRes.Valid {
+		errStatus := valRes.Status
+		if errStatus == "" {
+			errStatus = "incomplete_checkpoint"
+		}
+		return map[string]interface{}{
+			"status":         errStatus,
+			"reason":         valRes.Reason,
+			"missing_fields": valRes.MissingFields,
+			"agent_id":       agentID.String(),
+			"checkpoint_id":  checkpointID.String(),
+		}, nil
+	}
+
+	if valRes.TenantID != "" && !strings.EqualFold(valRes.TenantID, tenantID.String()) {
+		return map[string]interface{}{
+			"status":        "scope_mismatch",
+			"reason":        fmt.Sprintf("checkpoint tenant %s does not match active tenant %s", valRes.TenantID, tenantID),
+			"agent_id":      agentID.String(),
+			"checkpoint_id": checkpointID.String(),
+		}, nil
+	}
+	envWs := valRes.Workspace
+	if envWs == "" {
+		envWs = valRes.WorkspaceID
+	}
+	if envWs != "" && wsName != "" && !strings.EqualFold(envWs, wsName) {
+		return map[string]interface{}{
+			"status":        "scope_mismatch",
+			"reason":        fmt.Sprintf("checkpoint workspace %q does not match active workspace %q", envWs, wsName),
+			"agent_id":      agentID.String(),
+			"checkpoint_id": checkpointID.String(),
+		}, nil
+	}
+
+	// Policy drift is never silently bypassed by acknowledge_drift.
+	if valRes.PolicyDigest != "" {
+		if curPol := strings.TrimSpace(fmt.Sprint(args["current_policy_digest"])); args["current_policy_digest"] != nil && curPol != "" && !strings.EqualFold(valRes.PolicyDigest, curPol) {
+			return map[string]interface{}{
+				"status":                 "policy_drift",
+				"reason":                 fmt.Sprintf("checkpoint policy_digest %s does not match current policy digest %s; re-verify governance before resume", valRes.PolicyDigest, curPol),
+				"expected_policy_digest": valRes.PolicyDigest,
+				"current_policy_digest":  curPol,
+				"agent_id":               agentID.String(),
+				"checkpoint_id":          checkpointID.String(),
+			}, nil
+		}
+	}
+
+	acknowledgeDrift, _ := args["acknowledge_drift"].(bool)
+	if !acknowledgeDrift {
+		if valRes.RepoRevision != "" {
+			currentRev := strings.TrimSpace(fmt.Sprint(args["current_revision"]))
+			if args["current_revision"] == nil {
+				currentRev = ""
+			}
+			if repoDir, ok := args["repo_dir"].(string); ok && strings.TrimSpace(repoDir) != "" {
+				gitOut, gitErr := exec.Command("git", "-C", strings.TrimSpace(repoDir), "rev-parse", "HEAD").Output()
+				if gitErr != nil {
+					return map[string]interface{}{
+						"status":            "stale_revision",
+						"reason":            fmt.Sprintf("failed to verify git revision in %s: %v", repoDir, gitErr),
+						"expected_revision": valRes.RepoRevision,
+						"agent_id":          agentID.String(),
+						"checkpoint_id":     checkpointID.String(),
+					}, nil
+				}
+				currentRev = strings.TrimSpace(string(gitOut))
+			}
+			if currentRev != "" && !strings.EqualFold(valRes.RepoRevision, currentRev) {
+				return map[string]interface{}{
+					"status":            "stale_revision",
+					"reason":            fmt.Sprintf("checkpoint repository revision %s is stale relative to current HEAD %s; pass acknowledge_drift=true to resume with explicit reconciliation", valRes.RepoRevision, currentRev),
+					"expected_revision": valRes.RepoRevision,
+					"current_revision":  currentRev,
+					"agent_id":          agentID.String(),
+					"checkpoint_id":     checkpointID.String(),
+				}, nil
+			}
+		}
+		if valRes.GraphFingerprint != "" {
+			if curFP := strings.TrimSpace(fmt.Sprint(args["current_graph_fingerprint"])); args["current_graph_fingerprint"] != nil && curFP != "" && !strings.EqualFold(valRes.GraphFingerprint, curFP) {
+				return map[string]interface{}{
+					"status":                     "stale_graph_fingerprint",
+					"reason":                     fmt.Sprintf("checkpoint graph_fingerprint %s differs from current %s; pass acknowledge_drift=true with reconciliation", valRes.GraphFingerprint, curFP),
+					"expected_graph_fingerprint": valRes.GraphFingerprint,
+					"current_graph_fingerprint":  curFP,
+					"agent_id":                   agentID.String(),
+					"checkpoint_id":              checkpointID.String(),
+				}, nil
+			}
+		}
+	}
+
+	state, err := s.store.ResumeAgent(ctx, tenantID, agentID, checkpointID)
+	if err != nil {
+		status := "not_found"
+		if errors.Is(err, store.ErrUnauthorizedResume) {
+			status = "unauthorized"
+		}
+		return map[string]interface{}{
+			"status":        status,
 			"reason":        err.Error(),
 			"agent_id":      agentID.String(),
 			"checkpoint_id": checkpointID.String(),

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -44,6 +45,7 @@ var (
 	ErrSourceTransitioning = errors.New("source agent is already in transition")
 	ErrTargetOffline       = errors.New("target agent is offline")
 	ErrSourceDoesNotOwn    = errors.New("source agent does not own this task")
+	ErrUnauthorizedResume  = errors.New("agent is not authorized to resume this checkpoint")
 )
 
 // ============================================================
@@ -178,6 +180,76 @@ func (s *PostgresStore) ExecuteHandoffTransaction(ctx context.Context, req *Hand
 	}, nil
 }
 
+// authorizeCheckpointQuerier checks within an existing tx or pool whether agentID
+// is permitted to resume an active checkpoint row (handoff target, current task
+// owner, or standalone checkpoint creator when no handoff/task owner exists).
+func authorizeCheckpoint(
+	ctx context.Context,
+	q interface {
+		QueryRow(context.Context, string, ...interface{}) pgx.Row
+	},
+	tenantID, agentID, checkpointID uuid.UUID,
+	taskID *uuid.UUID,
+	cpAgentStr string,
+) (bool, error) {
+	if taskID != nil && *taskID != uuid.Nil {
+		var handoffTargetID uuid.UUID
+		if err := q.QueryRow(ctx, `
+			SELECT target_agent_id
+			FROM handoffs
+			WHERE checkpoint_id = $1 AND tenant_id = $2
+			ORDER BY created_at DESC LIMIT 1
+		`, checkpointID, tenantID).Scan(&handoffTargetID); err == nil {
+			return handoffTargetID == agentID, nil
+		}
+
+		var ownerAgentID *uuid.UUID
+		if err := q.QueryRow(ctx, `
+			SELECT owner_agent_id
+			FROM tasks
+			WHERE id = $1 AND tenant_id = $2
+		`, *taskID, tenantID).Scan(&ownerAgentID); err == nil && ownerAgentID != nil {
+			return *ownerAgentID == agentID, nil
+		}
+	}
+
+	if trimmed := strings.TrimSpace(cpAgentStr); trimmed != "" {
+		return strings.EqualFold(trimmed, agentID.String()), nil
+	}
+	return false, nil
+}
+
+// InspectActiveCheckpoint verifies that an active checkpoint exists and that agentID
+// is authorized to resume it, returning its unmarshaled payload without consuming
+// the checkpoint row (used for pre-resume staleness/completeness checks).
+func (s *PostgresStore) InspectActiveCheckpoint(ctx context.Context, tenantID, agentID, checkpointID uuid.UUID) (interface{}, error) {
+	var jsonStr string
+	var taskID *uuid.UUID
+	var cpAgentStr string
+	err := s.pool.QueryRow(ctx, `
+		SELECT checkpoint_data::text, task_id, COALESCE(agent_id, '')
+		FROM agent_checkpoints
+		WHERE id = $1 AND tenant_id = $2 AND status = 'active'
+	`, checkpointID, tenantID).Scan(&jsonStr, &taskID, &cpAgentStr)
+	if err != nil {
+		return nil, fmt.Errorf("checkpoint not found: %w", err)
+	}
+	ok, authErr := authorizeCheckpoint(ctx, s.pool, tenantID, agentID, checkpointID, taskID, cpAgentStr)
+	if authErr != nil {
+		return nil, authErr
+	}
+	if !ok {
+		return nil, fmt.Errorf("%w: agent %s cannot resume checkpoint %s", ErrUnauthorizedResume, agentID, checkpointID)
+	}
+	var state interface{}
+	if len(jsonStr) > 0 {
+		if err := json.Unmarshal([]byte(jsonStr), &state); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal checkpoint data: %w", err)
+		}
+	}
+	return state, nil
+}
+
 // ============================================================
 // Resume Agent from Checkpoint
 // ============================================================
@@ -197,20 +269,31 @@ func (s *PostgresStore) ResumeAgent(ctx context.Context, tenantID, agentID, chec
 		return nil, err
 	}
 
-	// 2. Fetch checkpoint safely as text from jsonb
+	// 2. Fetch active checkpoint safely as text from jsonb with FOR UPDATE lock
 	var jsonStr string
+	var taskID *uuid.UUID
+	var cpAgentStr string
 	checkpointQuery := `
-		SELECT checkpoint_data::text
+		SELECT checkpoint_data::text, task_id, COALESCE(agent_id, '')
 		FROM agent_checkpoints
 		WHERE id = $1 AND tenant_id = $2 AND status = 'active'
 		FOR UPDATE
 	`
-	err = tx.QueryRow(ctx, checkpointQuery, checkpointID, tenantID).Scan(&jsonStr)
+	err = tx.QueryRow(ctx, checkpointQuery, checkpointID, tenantID).Scan(&jsonStr, &taskID, &cpAgentStr)
 	if err != nil {
 		return nil, fmt.Errorf("checkpoint not found: %w", err)
 	}
 
-	// 3. Unmarshal checkpoint data
+	// 3. Enforce authenticated ownership / authorized handoff transferee before consuming
+	ok, authErr := authorizeCheckpoint(ctx, tx, tenantID, agentID, checkpointID, taskID, cpAgentStr)
+	if authErr != nil {
+		return nil, authErr
+	}
+	if !ok {
+		return nil, fmt.Errorf("%w: agent %s cannot resume checkpoint %s", ErrUnauthorizedResume, agentID, checkpointID)
+	}
+
+	// 4. Unmarshal checkpoint data
 	var restoredState interface{}
 	if len(jsonStr) > 0 {
 		if err := json.Unmarshal([]byte(jsonStr), &restoredState); err != nil {
@@ -218,7 +301,7 @@ func (s *PostgresStore) ResumeAgent(ctx context.Context, tenantID, agentID, chec
 		}
 	}
 
-	// 4. Mark checkpoint as restored
+	// 5. Mark checkpoint as restored
 	restoreQuery := `
 		UPDATE agent_checkpoints SET status = 'restored', updated_at = NOW()
 		WHERE id = $1 AND tenant_id = $2
@@ -227,7 +310,7 @@ func (s *PostgresStore) ResumeAgent(ctx context.Context, tenantID, agentID, chec
 		return nil, err
 	}
 
-	// 5. Update agent status to 'working'
+	// 6. Update agent status to 'working'
 	if err := s.updateAgentStatus(ctx, tx, agentID, tenantID, "working"); err != nil {
 		return nil, err
 	}

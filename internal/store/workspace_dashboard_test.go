@@ -111,3 +111,85 @@ func TestResolveTenantForWorkspace(t *testing.T) {
 		t.Fatalf("ambiguous workspace name must stay on CanonicalID, got %s", got)
 	}
 }
+
+func TestProductionScope_BenchAndFixtureParentPath(t *testing.T) {
+	ctx := context.Background()
+	st := getTestPostgresStore(t)
+
+	tenantID := uuid.New()
+	wsBenchID := uuid.New()
+	wsBenchmarkID := uuid.New()
+	cleanup := func() {
+		_, _ = st.Pool().Exec(context.Background(), `DELETE FROM claims WHERE tenant_id = $1`, tenantID)
+		_, _ = st.Pool().Exec(context.Background(), `DELETE FROM entities WHERE tenant_id = $1`, tenantID)
+		_, _ = st.Pool().Exec(context.Background(), `DELETE FROM workspaces WHERE tenant_id = $1`, tenantID)
+		_, _ = st.Pool().Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenantID)
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO tenants (id, name) VALUES ($1, $2)`, tenantID, "ga54-"+tenantID.String()[:8]); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: Checkout path literally inside .../garuda-bench/synth-app with root_path recorded
+	benchRoot := "/tmp/parent/garuda-bench/synth-app"
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO workspaces (id, tenant_id, name, root_path) VALUES ($1, $2, $3, $4)`, wsBenchID, tenantID, "ws-ga54-bench", benchRoot); err != nil {
+		t.Fatal(err)
+	}
+	callerID, hubID, mockID, fixID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, e := range []struct {
+		id   uuid.UUID
+		name string
+		fp   string
+	}{
+		{callerID, "HandleRefund", benchRoot + "/internal/api/refund.go"},
+		{hubID, "RecordRefund", benchRoot + "/internal/billing/ledger.go"},
+		{mockID, "BenchMock", benchRoot + "/garuda-bench/mock.go"},
+		{fixID, "FixtureStub", benchRoot + "/fixtures/sample.go"},
+	} {
+		if _, err := st.Pool().Exec(ctx, `
+			INSERT INTO entities (id, tenant_id, workspace_id, name, kind, package, file_path, line, is_exported, language)
+			VALUES ($1, $2, $3, $4, 'function', 'pkg', $5, 1, true, 'go')
+		`, e.id, tenantID, wsBenchID, e.name, e.fp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Pool().Exec(ctx, `
+		INSERT INTO claims (id, tenant_id, workspace_id, from_entity_id, to_entity_id, claim_type, confidence, resolution_status, file_path, line_start)
+		VALUES ($1, $2, $3, $4, $5, 'CALLS', 1.0, 'RESOLVED', $6, 1)
+	`, uuid.New(), tenantID, wsBenchID, callerID, hubID, benchRoot+"/internal/api/refund.go"); err != nil {
+		t.Fatal(err)
+	}
+
+	counts, err := st.GetWorkspaceCounts(ctx, wsBenchID)
+	if err != nil {
+		t.Fatalf("GetWorkspaceCounts(wsBench): %v", err)
+	}
+	if counts.Entities != 2 {
+		t.Fatalf("GetWorkspaceCounts(wsBench) = %d, want 2 (exclude internal garuda-bench & fixtures, keep prod)", counts.Entities)
+	}
+	hubs, err := st.GetTopArchitecturalHubs(ctx, wsBenchID, 10)
+	if err != nil {
+		t.Fatalf("GetTopArchitecturalHubs(wsBench): %v", err)
+	}
+	if len(hubs) != 1 || hubs[0].Name != "RecordRefund" {
+		t.Fatalf("GetTopArchitecturalHubs(wsBench) = %+v, want [RecordRefund]", hubs)
+	}
+
+	// Case 2: Outer checkout path contains garuda-benchmark WITHOUT root_path set ('.') -> still preserved
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO workspaces (id, tenant_id, name, root_path) VALUES ($1, $2, $3, '.')`, wsBenchmarkID, tenantID, "ws-ga54-benchmark"); err != nil {
+		t.Fatal(err)
+	}
+	prodID := uuid.New()
+	if _, err := st.Pool().Exec(ctx, `
+		INSERT INTO entities (id, tenant_id, workspace_id, name, kind, package, file_path, line, is_exported, language)
+		VALUES ($1, $2, $3, 'BenchmarkProdFn', 'function', 'billing', '/home/user/garuda-benchmark/app/billing/fn.go', 1, true, 'go')
+	`, prodID, tenantID, wsBenchmarkID); err != nil {
+		t.Fatal(err)
+	}
+	bmCounts, err := st.GetWorkspaceCounts(ctx, wsBenchmarkID)
+	if err != nil || bmCounts.Entities != 1 {
+		t.Fatalf("GetWorkspaceCounts(garuda-benchmark parent) = (%+v, %v), want Entities=1", bmCounts, err)
+	}
+}

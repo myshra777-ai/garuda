@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -136,13 +137,25 @@ func (s *MCPServer) handlePRBrief(args map[string]interface{}) (interface{}, err
 			if t == "" {
 				continue
 			}
-			if _, ok := confinePath(repoDir, t); !ok {
+			safe, ok := confinePath(repoDir, t)
+			if !ok {
 				return map[string]interface{}{
 					"status": "rejected",
 					"reason": fmt.Sprintf("file %q escapes repository root", t),
 				}, nil
 			}
-			explicitFiles = append(explicitFiles, t)
+			realRoot := repoDir
+			if r, rErr := filepath.EvalSymlinks(repoDir); rErr == nil {
+				realRoot = r
+			}
+			rel, relErr := filepath.Rel(realRoot, safe)
+			if relErr != nil || !filepath.IsLocal(rel) || strings.Contains(rel, "..") {
+				return map[string]interface{}{
+					"status": "rejected",
+					"reason": fmt.Sprintf("file %q escapes repository root", t),
+				}, nil
+			}
+			explicitFiles = append(explicitFiles, filepath.ToSlash(rel))
 		}
 	}
 
@@ -174,7 +187,18 @@ func (s *MCPServer) handlePRBrief(args map[string]interface{}) (interface{}, err
 		}
 		diffScope = mode
 		if dErr == nil {
-			diffRes, _ := diff.ResolveTouchedEntities(ctx, s.safePool(), workspaceID, repoDir, mode, diffRange, deltas)
+			diffRes, rErr := diff.ResolveTouchedEntities(ctx, s.safePool(), workspaceID, repoDir, mode, diffRange, deltas)
+			if rErr != nil {
+				if errors.Is(rErr, diff.ErrInvalidPath) {
+					return map[string]interface{}{
+						"status": "rejected",
+						"reason": rErr.Error(),
+					}, nil
+				}
+				covIn.DiffError = rErr
+				covIn.GraphAvailable = false
+				diffRes = nil
+			}
 			if diffRes != nil {
 				diffScope = diffRes.Mode
 				touchedFiles = diffRes.TouchedFiles

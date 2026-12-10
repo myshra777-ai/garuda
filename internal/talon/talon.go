@@ -124,6 +124,31 @@ func CompileContract(
 	workspaceName, policyDir string,
 ) (*WorkspaceContract, error) {
 	policyDir = resolveTalonPolicyDir(policyDir)
+	cacheKey := ""
+	if !analyzer.CacheDisabled() {
+		stamps := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, policyDir)
+		cacheKey = sha256Hex(stamps.ContractStamp + "|" + workspaceName)
+		if cached, ok := loadCachedContract(cacheKey); ok {
+			return cached, nil
+		}
+	}
+	c, err := compileContractUncached(ctx, pool, tenantID, workspaceID, workspaceName, policyDir)
+	if err != nil {
+		return nil, err
+	}
+	if cacheKey != "" {
+		storeCachedContract(cacheKey, c)
+	}
+	return c, nil
+}
+
+func compileContractUncached(
+	ctx context.Context,
+	pool *pgxpool.Pool,
+	tenantID, workspaceID uuid.UUID,
+	workspaceName, policyDir string,
+) (*WorkspaceContract, error) {
+	policyDir = resolveTalonPolicyDir(policyDir)
 	repoDir := "."
 	if policyDir != "" {
 		repoDir = filepath.Dir(policyDir)
@@ -181,17 +206,9 @@ func CompileContract(
 			FROM entities e
 			JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromProductionCodeSQL("c")+`
 			WHERE e.workspace_id = $1
-			  AND e.kind NOT IN ('external', 'package', 'file', 'module')
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%active_contradictions%'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-bench%'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%docs_src%'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%conftest%'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%/tests/%'
+			  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.AnchoredEntityScopeSQL("e.file_path", "e.package", "e.workspace_id")+`
+			  AND COALESCE(e.file_path, '') !~* '/(tests?|garuda-validation)/'
 			  AND COALESCE(e.file_path, '') NOT ILIKE '%_test.go'
-			  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
-			  AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
 			  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
 			  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+store.ProductionCodeSQL("e")+`
 			GROUP BY e.id, e.name, e.kind, e.package, e.file_path
@@ -655,7 +672,7 @@ func BuildPreEditBriefingWithOpts(
 	}
 
 	if st != nil && len(brief.MatchedEntities) > 0 {
-		if idx, idxErr := st.BuildImpactIndex(ctx, workspaceID); idxErr == nil {
+		if idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID); idxErr == nil {
 			seen := make(map[string]impact.SeverityLevel)
 			for _, me := range brief.MatchedEntities {
 				br := impact.ComputeBlastRadius(idx, me.ID, impact.BlastRadiusConfig{
@@ -800,9 +817,23 @@ func RunGuard(
 	}
 
 	mode, deltas, deltaErr := diff.CollectGitDeltas(absRepo, opts.Staged, opts.DiffRev, opts.ExplicitFiles)
+	guardCacheKey := ""
+	if !opts.SaveLedger && !opts.Matrix && deltaErr == nil && !analyzer.CacheDisabled() {
+		guardCacheKey = computeGuardCacheKey(ctx, pool, tenantID, workspaceID, absRepo, policyDir, opts, mode, deltas, activeBuildCtx)
+		if cachedVerdict, ok := loadCachedGuardVerdict(guardCacheKey); ok {
+			cachedVerdict.DurationMs = time.Since(start).Milliseconds()
+			return cachedVerdict, nil
+		}
+	}
+
 	var diffRes *diff.TargetResolution
-	if pool != nil {
-		diffRes, _ = diff.ResolveTouchedEntities(ctx, pool, workspaceID, absRepo, mode, opts.DiffRev, deltas)
+	if pool != nil && deltaErr == nil {
+		var resolveErr error
+		diffRes, resolveErr = diff.ResolveTouchedEntities(ctx, pool, workspaceID, absRepo, mode, opts.DiffRev, deltas)
+		if resolveErr != nil {
+			deltaErr = resolveErr
+			diffRes = nil
+		}
 	}
 
 	sevMap := map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
@@ -810,7 +841,7 @@ func RunGuard(
 	graphAvailable := diffRes != nil
 
 	if st != nil && diffRes != nil && len(diffRes.TouchedEntities) > 0 {
-		idx, idxErr := st.BuildImpactIndex(ctx, workspaceID)
+		idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID)
 		if idxErr != nil {
 			graphAvailable = false
 		} else {
@@ -1093,6 +1124,9 @@ func RunGuard(
 		_ = os.WriteFile(filepath.Join(garudaDir, "LAST_DECISION.env"), []byte(envLines), 0644)
 	}
 
+	if guardCacheKey != "" && deltaErr == nil {
+		storeCachedGuardVerdict(guardCacheKey, verdict)
+	}
 	return verdict, nil
 }
 

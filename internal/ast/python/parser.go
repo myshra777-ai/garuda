@@ -12,12 +12,21 @@ import (
 // Public types
 // ─────────────────────────────────────────────────────────────────────────────
 
+// DynamicImportRef captures a dynamically constructed Python import call whose
+// module target cannot be statically resolved from string literals.
+type DynamicImportRef struct {
+	Kind string // "importlib" | "__import__"
+	Expr string
+	Line int
+}
+
 type Module struct {
-	Path      string
-	Module    string // dotted module path derived from file
-	Classes   []Class
-	Functions []Function
-	Imports   []Import
+	Path              string
+	Module            string // dotted module path derived from file
+	Classes           []Class
+	Functions         []Function
+	Imports           []Import
+	UnresolvedDynamic []DynamicImportRef
 }
 
 type Class struct {
@@ -53,12 +62,26 @@ type Function struct {
 }
 
 type Import struct {
-	Module      string
-	Names       []string          // for `from X import a, b` (canonical exported names)
-	NameAliases map[string]string // localAlias → exportedName (for `from X import a as b`)
-	Alias       string            // for `import X as Y`
-	Line        int
+	Module          string
+	Names           []string          // for `from X import a, b` (canonical exported names)
+	NameAliases     map[string]string // localAlias → exportedName (for `from X import a as b`)
+	Alias           string            // for `import X as Y`
+	Line            int
+	SourceKind      string // "top_level" | "function_local" | "conditional" | "type_checking" | "importlib"
+	IsTypeChecking  bool
+	IsConditional   bool
+	IsFunctionLocal bool
 }
+
+type pyContextBlock struct {
+	kind   string // "type_checking" | "conditional"
+	indent int
+}
+
+var (
+	rePyTypeCheckingIf = regexp.MustCompile(`^if\s+(?:typing\.)?TYPE_CHECKING\s*:`)
+	rePyConditionalBlk = regexp.MustCompile(`^(?:if\b.*|elif\b.*|else|try|except\b.*|finally)\s*:`)
+)
 
 // analysisFrame tracks an open block (class or function) during parsing.
 type analysisFrame struct {
@@ -92,7 +115,10 @@ func Parse(src, path, moduleName string) (*Module, error) {
 	m := &Module{Path: path, Module: moduleName}
 
 	var stack []analysisFrame
+	var ctxStack []pyContextBlock
 	lastDecorators := []string{}
+	importlibAliases := map[string]bool{"importlib": true}
+	importModuleAliases := map[string]bool{}
 
 	for i := 0; i < len(lines); i++ {
 		ln := lines[i]
@@ -106,6 +132,32 @@ func Parse(src, path, moduleName string) (*Module, error) {
 		// Pop stack: any block with indent >= current is closed
 		for len(stack) > 0 && indent <= stack[len(stack)-1].indent {
 			closeBlock(m, &stack, lines, i)
+		}
+		for len(ctxStack) > 0 && indent <= ctxStack[len(ctxStack)-1].indent {
+			ctxStack = ctxStack[:len(ctxStack)-1]
+		}
+		inTypeChecking := false
+		inConditional := false
+		for _, blk := range ctxStack {
+			if blk.kind == "type_checking" {
+				inTypeChecking = true
+			} else if blk.kind == "conditional" {
+				inConditional = true
+			}
+		}
+		inFunction := false
+		for _, fr := range stack {
+			if fr.kind == "def" {
+				inFunction = true
+				break
+			}
+		}
+		if rePyTypeCheckingIf.MatchString(text) {
+			ctxStack = append(ctxStack, pyContextBlock{kind: "type_checking", indent: indent})
+			continue
+		}
+		if rePyConditionalBlk.MatchString(text) {
+			ctxStack = append(ctxStack, pyContextBlock{kind: "conditional", indent: indent})
 		}
 		// Decorator — accumulate for next def/class
 		if dm := reDecor.FindStringSubmatch(text); dm != nil {
@@ -257,7 +309,22 @@ func Parse(src, path, moduleName string) (*Module, error) {
 			}
 		}
 
-		// Imports — at module level or inside functions
+		// Imports — at module level, inside functions, or conditional/TYPE_CHECKING blocks
+		classifyImportKind := func(imp *Import) {
+			imp.IsTypeChecking = inTypeChecking
+			imp.IsConditional = inConditional
+			imp.IsFunctionLocal = inFunction
+			switch {
+			case inTypeChecking:
+				imp.SourceKind = "type_checking"
+			case inFunction:
+				imp.SourceKind = "function_local"
+			case inConditional:
+				imp.SourceKind = "conditional"
+			default:
+				imp.SourceKind = "top_level"
+			}
+		}
 		if im := reImport.FindStringSubmatch(text); im != nil {
 			for _, spec := range splitTopLevel(im[1], ',') {
 				spec = strings.TrimSpace(spec)
@@ -271,6 +338,14 @@ func Parse(src, path, moduleName string) (*Module, error) {
 				} else {
 					imp.Module = spec
 				}
+				if imp.Module == "importlib" {
+					if imp.Alias != "" {
+						importlibAliases[imp.Alias] = true
+					} else {
+						importlibAliases["importlib"] = true
+					}
+				}
+				classifyImportKind(&imp)
 				m.Imports = append(m.Imports, imp)
 			}
 			continue
@@ -300,14 +375,33 @@ func Parse(src, path, moduleName string) (*Module, error) {
 					aliases[spec] = spec
 				}
 			}
-			m.Imports = append(m.Imports, Import{
+			if mod == "importlib" {
+				for localName, origName := range aliases {
+					if origName == "import_module" {
+						importModuleAliases[localName] = true
+					}
+				}
+			}
+			imp := Import{
 				Module:      mod,
 				Names:       names,
 				NameAliases: aliases,
 				Line:        ln.LineNum,
-			})
+			}
+			classifyImportKind(&imp)
+			m.Imports = append(m.Imports, imp)
 			continue
 		}
+
+		// Statically resolvable and unresolvable importlib.import_module / __import__ calls.
+		staticImp, unresolvedDyn := extractDynamicImportCalls(text, ln.LineNum, moduleName, importlibAliases, importModuleAliases)
+		for i := range staticImp {
+			staticImp[i].IsTypeChecking = inTypeChecking
+			staticImp[i].IsConditional = inConditional
+			staticImp[i].IsFunctionLocal = inFunction
+			m.Imports = append(m.Imports, staticImp[i])
+		}
+		m.UnresolvedDynamic = append(m.UnresolvedDynamic, unresolvedDyn...)
 	}
 
 	// Close any remaining open blocks
@@ -766,4 +860,192 @@ func topLevelColon(s string) int {
 		}
 	}
 	return -1
+}
+
+// extractDynamicImportCalls scans a single cleaned Python code line outside
+// string literals for calls to importlib.import_module(...), aliased
+// import_module(...), and __import__(...). Pure string-literal module targets
+// become static Import records with SourceKind "importlib"; variable or
+// computed arguments are recorded in UnresolvedDynamic without fabricating edges.
+func extractDynamicImportCalls(
+	text string,
+	lineNum int,
+	currentModule string,
+	importlibAliases map[string]bool,
+	importModuleAliases map[string]bool,
+) ([]Import, []DynamicImportRef) {
+	if !strings.Contains(text, "(") {
+		return nil, nil
+	}
+	var imports []Import
+	var unresolved []DynamicImportRef
+	var quote byte
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			continue
+		}
+		if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			continue
+		}
+		start := i
+		for i < len(text) && (text[i] == '_' || text[i] == '.' || (text[i] >= 'a' && text[i] <= 'z') || (text[i] >= 'A' && text[i] <= 'Z') || (text[i] >= '0' && text[i] <= '9')) {
+			i++
+		}
+		ident := text[start:i]
+		kind := ""
+		if ident == "__import__" {
+			kind = "__import__"
+		} else if dot := strings.IndexByte(ident, '.'); dot > 0 {
+			modPart := ident[:dot]
+			fnPart := ident[dot+1:]
+			if importlibAliases[modPart] && fnPart == "import_module" {
+				kind = "importlib"
+			}
+		} else if importModuleAliases[ident] {
+			kind = "importlib"
+		}
+		if kind == "" {
+			i--
+			continue
+		}
+		j := i
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t') {
+			j++
+		}
+		if j >= len(text) || text[j] != '(' {
+			i--
+			continue
+		}
+		closeIdx := findMatchingParen(text, j)
+		if closeIdx < 0 {
+			continue
+		}
+		i = closeIdx
+		rawArgs := strings.TrimSpace(text[j+1 : closeIdx])
+		args := splitTopLevel(rawArgs, ',')
+		if len(args) == 0 {
+			continue
+		}
+		modLit, ok := parseSimplePythonStringLiteral(args[0])
+		if !ok || strings.TrimSpace(modLit) == "" {
+			unresolved = append(unresolved, DynamicImportRef{
+				Kind: kind,
+				Expr: rawArgs,
+				Line: lineNum,
+			})
+			continue
+		}
+		modLit = strings.TrimSpace(modLit)
+		if strings.HasPrefix(modLit, ".") {
+			pkgCtx := currentModule
+			if len(args) >= 2 {
+				arg2 := strings.TrimSpace(args[1])
+				if strings.HasPrefix(arg2, "package=") {
+					arg2 = strings.TrimSpace(strings.TrimPrefix(arg2, "package="))
+				}
+				if pLit, pOk := parseSimplePythonStringLiteral(arg2); pOk && pLit != "" {
+					pkgCtx = pLit
+				} else if len(args) >= 2 {
+					unresolved = append(unresolved, DynamicImportRef{Kind: kind, Expr: rawArgs, Line: lineNum})
+					continue
+				}
+			}
+			modLit = resolveRelativePackageTarget(pkgCtx, modLit)
+			if modLit == "" {
+				unresolved = append(unresolved, DynamicImportRef{Kind: kind, Expr: rawArgs, Line: lineNum})
+				continue
+			}
+		}
+		imports = append(imports, Import{
+			Module:     modLit,
+			Line:       lineNum,
+			SourceKind: "importlib",
+		})
+	}
+	return imports, unresolved
+}
+
+func findMatchingParen(s string, openIdx int) int {
+	depth := 0
+	var quote byte
+	for i := openIdx; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// parseSimplePythonStringLiteral returns the unquoted string content only if s
+// is a single plain string literal (not an f-string, format call, or concat).
+func parseSimplePythonStringLiteral(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if len(s) < 2 {
+		return "", false
+	}
+	q := s[0]
+	if q != '\'' && q != '"' {
+		return "", false
+	}
+	if s[len(s)-1] != q {
+		return "", false
+	}
+	for i := 1; i < len(s)-1; i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == q {
+			return "", false
+		}
+	}
+	return s[1 : len(s)-1], true
+}
+
+func resolveRelativePackageTarget(pkgCtx, rel string) string {
+	dots := 0
+	for dots < len(rel) && rel[dots] == '.' {
+		dots++
+	}
+	rest := rel[dots:]
+	parts := strings.Split(pkgCtx, ".")
+	// For module file name (pkg.mod), strip file if pkgCtx is currentModule without __init__?
+	// Keep parent package when dots == 1 from package string, matching importlib.import_module('.x', 'pkg').
+	for i := 1; i < dots && len(parts) > 0; i++ {
+		parts = parts[:len(parts)-1]
+	}
+	if len(parts) == 0 && dots > 1 {
+		return ""
+	}
+	if rest != "" {
+		parts = append(parts, rest)
+	}
+	return strings.Trim(strings.Join(parts, "."), ".")
 }

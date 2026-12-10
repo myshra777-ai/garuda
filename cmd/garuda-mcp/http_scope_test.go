@@ -28,11 +28,34 @@ func TestMCPScope(t *testing.T) {
 	}
 	t.Setenv("GARUDA_MCP_HTTP_TENANT_ID", "")
 	t.Setenv("GARUDA_MCP_HTTP_WORKSPACES", "")
+	t.Setenv("GARUDA_MCP_TENANT_SCOPE", "")
+	t.Setenv("GARUDA_MCP_WORKSPACES", "")
+	t.Setenv("GARUDA_TENANT_ID", "")
+	t.Setenv("GARUDA_WORKSPACE", "")
 	if scopeFromEnv() != nil {
 		t.Fatal("empty env should give no scope")
 	}
 	t.Setenv("GARUDA_MCP_HTTP_WORKSPACES", " a , b ")
 	if sc := scopeFromEnv(); sc == nil || len(sc.workspaces) != 2 || sc.workspaces[1] != "b" {
 		t.Fatalf("env parse: %+v", sc)
+	}
+	// Default enforcement: GARUDA_TENANT_ID and GARUDA_WORKSPACE must pin scope without opt-in flags.
+	t.Setenv("GARUDA_MCP_HTTP_WORKSPACES", "")
+	t.Setenv("GARUDA_TENANT_ID", tid)
+	t.Setenv("GARUDA_WORKSPACE", "acme")
+	sc = scopeFromEnv()
+	if sc == nil || sc.tenantID != tid || len(sc.workspaces) != 1 || sc.workspaces[0] != "acme" {
+		t.Fatalf("default env scope not enforced: %+v", sc)
+	}
+	if err := sc.apply(map[string]interface{}{"workspace": "other"}); err == nil {
+		t.Fatal("cross-workspace override must be rejected when GARUDA_WORKSPACE is set")
+	}
+	if err := sc.apply(map[string]interface{}{"tenant_id": "99999999-2222-3333-4444-555555555555"}); err == nil {
+		t.Fatal("cross-tenant override must be rejected when GARUDA_TENANT_ID is set")
+	}
+	// Admin opt-out: GARUDA_MCP_ALLOW_UNSCOPED_STDIO disables implicit stdio env pinning.
+	t.Setenv("GARUDA_MCP_ALLOW_UNSCOPED_STDIO", "true")
+	if scopeFromEnv() != nil {
+		t.Fatal("expected nil scope when GARUDA_MCP_ALLOW_UNSCOPED_STDIO=true without explicit HTTP/MCP pins")
 	}
 }

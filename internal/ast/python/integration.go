@@ -34,26 +34,32 @@ type RelationRecord struct {
 	FromID           string
 	ToID             string
 	ClaimType        string // IMPORTS | CALLS | INHERITS
+	IsTypeOnly       bool
 	Confidence       float64
 	ResolutionStatus string // RESOLVED | AMBIGUOUS
-	ResolutionMethod string // PYTHON_IMPORT | AST_EXACT | HEURISTIC
+	ResolutionMethod string // PYTHON_IMPORT | PYTHON_IMPORTLIB | PYTHON_TYPE_CHECKING | AST_EXACT | HEURISTIC
 	FilePath         string
 	Line             int
 }
 
 type Result struct {
-	Entities      []EntityRecord
-	Relationships []RelationRecord
-	Fingerprint   string
-	Stats         Stats
+	Entities          []EntityRecord
+	Relationships     []RelationRecord
+	Fingerprint       string
+	Stats             Stats
+	Diagnostics       []string
+	UnresolvedImports []string
 }
 
 type Stats struct {
-	Files     int
-	Classes   int
-	Functions int
-	Methods   int
-	Imports   int
+	Files            int
+	CachedFiles      int
+	ParsedFiles      int
+	InvalidatedFiles []string
+	Classes          int
+	Functions        int
+	Methods          int
+	Imports          int
 }
 
 // AnalyzeDirectory walks a Python workspace and returns the full result.
@@ -86,6 +92,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	sort.Strings(moduleFiles)
 
 	// Maps module name → module-level entity ID, for IMPORTS resolution
 	moduleIDs := make(map[string]string)
@@ -108,9 +115,15 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 			continue
 		}
 		moduleName := deriveModuleName(rootPath, filePath)
-		m, err := Parse(string(src), filePath, moduleName)
+		m, hit, err := ParseCached(rootPath, filePath, moduleName, src)
 		if err != nil {
 			continue
+		}
+		if hit {
+			result.Stats.CachedFiles++
+		} else {
+			result.Stats.ParsedFiles++
+			result.Stats.InvalidatedFiles = append(result.Stats.InvalidatedFiles, filePath)
 		}
 		parsedModules[filePath] = m
 		result.Stats.Files++
@@ -233,7 +246,7 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 				ID:         impID,
 				Name:       imp.Module,
 				Kind:       "import",
-				Package:    moduleName,
+				Package:    imp.Module,
 				FilePath:   filePath,
 				LineStart:  imp.Line,
 				LineEnd:    imp.Line,
@@ -241,6 +254,13 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 				Language:   "python",
 			})
 			result.Stats.Imports++
+		}
+		for _, dyn := range m.UnresolvedDynamic {
+			relFile := repoRelativeFile(rootPath, filePath)
+			result.Diagnostics = append(result.Diagnostics,
+				fmt.Sprintf("UNRESOLVED_DYNAMIC_IMPORT: %s:%d -> %s(%s)", relFile, dyn.Line, dyn.Kind, dyn.Expr))
+			result.UnresolvedImports = append(result.UnresolvedImports,
+				fmt.Sprintf("%s:%d: %s(%s)", relFile, dyn.Line, dyn.Kind, dyn.Expr))
 		}
 	}
 
@@ -319,8 +339,36 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		}
 	}
 
-	// Pass 2: extract relations
-	for filePath, m := range parsedModules {
+	// Pass 2: extract relations in sorted module order for determinism
+	importEdgeIdx := make(map[string]int) // moduleID + "|" + target -> index in result.Relationships
+	appendImportRel := func(fromID, toID, method, filePath string, line int, conf float64, isTypeOnly bool) {
+		key := fromID + "|" + toID
+		if idx, exists := importEdgeIdx[key]; exists {
+			// Runtime import supersedes type-only import between the same module pair.
+			if result.Relationships[idx].IsTypeOnly && !isTypeOnly {
+				result.Relationships[idx].IsTypeOnly = false
+				result.Relationships[idx].ResolutionMethod = method
+				result.Relationships[idx].Line = line
+				result.Relationships[idx].Confidence = conf
+			}
+			return
+		}
+		importEdgeIdx[key] = len(result.Relationships)
+		result.Relationships = append(result.Relationships, RelationRecord{
+			FromID:           fromID,
+			ToID:             toID,
+			ClaimType:        "IMPORTS",
+			IsTypeOnly:       isTypeOnly,
+			Confidence:       conf,
+			ResolutionStatus: "RESOLVED",
+			ResolutionMethod: method,
+			FilePath:         filePath,
+			Line:             line,
+		})
+	}
+
+	for _, filePath := range modulePaths {
+		m := parsedModules[filePath]
 		moduleName := m.Module
 		moduleID := moduleIDs[moduleName]
 
@@ -329,17 +377,18 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 
 		for _, imp := range m.Imports {
 			targetModule := resolveModCached(moduleName, imp.Module)
+			method := "PYTHON_IMPORT"
+			if imp.IsTypeChecking {
+				method = "PYTHON_TYPE_CHECKING"
+			} else if imp.SourceKind == "importlib" {
+				method = "PYTHON_IMPORTLIB"
+			}
 			if targetID, ok := moduleIDs[targetModule]; ok {
-				result.Relationships = append(result.Relationships, RelationRecord{
-					FromID:           moduleID,
-					ToID:             targetID,
-					ClaimType:        "IMPORTS",
-					Confidence:       1.0,
-					ResolutionStatus: "RESOLVED",
-					ResolutionMethod: "PYTHON_IMPORT",
-					FilePath:         filePath,
-					Line:             imp.Line,
-				})
+				appendImportRel(moduleID, targetID, method, filePath, imp.Line, 1.0, imp.IsTypeChecking)
+			} else if targetModule != "" {
+				// Preserve statically named external/stdlib/importlib targets (e.g. "sqlite3", "internal.store")
+				// so policy rules evaluating api -> stdlib/external boundaries observe the dependency.
+				appendImportRel(moduleID, targetModule, method, filePath, imp.Line, 0.90, imp.IsTypeChecking)
 			}
 
 			if len(imp.Names) == 0 {
@@ -351,8 +400,9 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 			} else {
 				for localAlias, origName := range imp.NameAliases {
 					subMod := targetModule + "." + origName
-					if _, isSubMod := moduleIDs[subMod]; isSubMod {
+					if subID, isSubMod := moduleIDs[subMod]; isSubMod {
 						importedModules[localAlias] = subMod
+						appendImportRel(moduleID, subID, method, filePath, imp.Line, 0.95, imp.IsTypeChecking)
 					} else {
 						importedSymbols[localAlias] = targetModule + "." + origName
 					}
@@ -360,8 +410,9 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 				for _, origName := range imp.Names {
 					if _, exists := importedSymbols[origName]; !exists {
 						subMod := targetModule + "." + origName
-						if _, isSubMod := moduleIDs[subMod]; isSubMod {
+						if subID, isSubMod := moduleIDs[subMod]; isSubMod {
 							importedModules[origName] = subMod
+							appendImportRel(moduleID, subID, method, filePath, imp.Line, 0.95, imp.IsTypeChecking)
 						} else {
 							importedSymbols[origName] = targetModule + "." + origName
 						}
@@ -739,9 +790,17 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		if a.ToID != b.ToID {
 			return a.ToID < b.ToID
 		}
-		return a.ClaimType < b.ClaimType
+		if a.ClaimType != b.ClaimType {
+			return a.ClaimType < b.ClaimType
+		}
+		if a.FilePath != b.FilePath {
+			return a.FilePath < b.FilePath
+		}
+		return a.Line < b.Line
 	})
 
+	sort.Strings(result.Diagnostics)
+	sort.Strings(result.UnresolvedImports)
 	result.Fingerprint = computeFingerprint(result)
 	return result, nil
 }

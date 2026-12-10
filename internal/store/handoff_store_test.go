@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -274,5 +275,76 @@ func TestTwoHandoffsInSameTenant(t *testing.T) {
 	}
 	if respA.CheckpointID == respB.CheckpointID {
 		t.Error("handoff A and handoff B share a checkpoint ID")
+	}
+}
+
+func TestResumeAgent_RejectsWrongOwnerAndPreservesCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	st := getTestPostgresStore(t)
+
+	tenantID := uuid.MustParse("00000000-0000-0000-0000-000000000003")
+	sourceAgentID := uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae")
+	targetAgentID := uuid.MustParse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbe")
+	attackerID := uuid.MustParse("dddddddd-dddd-4ddd-8ddd-ddddddddddde")
+	taskID := uuid.MustParse("cccccccc-cccc-4ccc-8ccc-cccccccccccf")
+
+	cleanup := func() {
+		_, _ = st.Pool().Exec(ctx, `DELETE FROM handoffs WHERE tenant_id = $1 AND task_id = $2`, tenantID, taskID)
+		_, _ = st.Pool().Exec(ctx, `DELETE FROM agent_checkpoints WHERE tenant_id = $1 AND task_id = $2`, tenantID, taskID)
+		_, _ = st.Pool().Exec(ctx, `DELETE FROM tasks WHERE tenant_id = $1 AND id = $2`, tenantID, taskID)
+		_, _ = st.Pool().Exec(ctx, `DELETE FROM agents WHERE tenant_id = $1 AND id IN ($2, $3, $4)`, tenantID, sourceAgentID, targetAgentID, attackerID)
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	for i, ag := range []uuid.UUID{sourceAgentID, targetAgentID, attackerID} {
+		if _, err := st.Pool().Exec(ctx, `
+			INSERT INTO agents (id, tenant_id, name, model_type, session_id, status)
+			VALUES ($1, $2, $3, 'test', $4, 'idle')
+		`, ag, tenantID, fmt.Sprintf("auth-agent-%d", i), fmt.Sprintf("auth-sess-%d", i)); err != nil {
+			t.Fatalf("insert agent %d: %v", i, err)
+		}
+	}
+	if _, err := st.Pool().Exec(ctx, `
+		INSERT INTO tasks (id, tenant_id, title, status, owner_agent_id)
+		VALUES ($1, $2, 'ownership-test-task', 'in_progress', $3)
+	`, taskID, tenantID, sourceAgentID); err != nil {
+		t.Fatalf("insert task: %v", err)
+	}
+
+	resp, err := st.ExecuteHandoffTransaction(ctx, &HandoffRequest{
+		TenantID:       tenantID,
+		TaskID:         taskID,
+		SourceAgentID:  sourceAgentID,
+		TargetAgentID:  targetAgentID,
+		Reason:         "ownership verification",
+		CheckpointData: map[string]string{"secret": "authorized-only"},
+	})
+	if err != nil {
+		t.Fatalf("ExecuteHandoffTransaction: %v", err)
+	}
+
+	// Attacker and former source agent must both fail closed without consuming the checkpoint.
+	for _, unauthID := range []uuid.UUID{attackerID, sourceAgentID} {
+		if _, err := st.ResumeAgent(ctx, tenantID, unauthID, resp.CheckpointID); !errors.Is(err, ErrUnauthorizedResume) {
+			t.Fatalf("ResumeAgent(%s) = %v, want ErrUnauthorizedResume", unauthID, err)
+		}
+	}
+
+	var cpStatus string
+	if err := st.Pool().QueryRow(ctx, `SELECT status FROM agent_checkpoints WHERE id = $1`, resp.CheckpointID).Scan(&cpStatus); err != nil {
+		t.Fatalf("query checkpoint status: %v", err)
+	}
+	if cpStatus != "active" {
+		t.Fatalf("checkpoint status after rejected unauthorized resume = %q, want active", cpStatus)
+	}
+
+	// Authorized target must still succeed cleanly, then replay fails.
+	state, err := st.ResumeAgent(ctx, tenantID, targetAgentID, resp.CheckpointID)
+	if err != nil || state == nil {
+		t.Fatalf("authorized target ResumeAgent failed: state=%v err=%v", state, err)
+	}
+	if _, err := st.ResumeAgent(ctx, tenantID, targetAgentID, resp.CheckpointID); err == nil || !strings.Contains(err.Error(), "checkpoint not found") {
+		t.Fatalf("replay ResumeAgent = %v, want checkpoint not found", err)
 	}
 }

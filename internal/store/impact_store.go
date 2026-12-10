@@ -66,6 +66,66 @@ type ImpactIndex struct {
 	builtAt      time.Time
 }
 
+// ImpactIndexSnapshot is a Gob/JSON-serializable projection of ImpactIndex.
+type ImpactIndexSnapshot struct {
+	WorkspaceID  uuid.UUID                   `json:"workspace_id"`
+	Consumers    map[string][]ConsumerEdge   `json:"consumers"`
+	Dependencies map[string][]DependencyEdge `json:"dependencies"`
+	EntityLookup map[string]EntityMetadata   `json:"entity_lookup"`
+	BuiltAt      time.Time                   `json:"built_at"`
+}
+
+// Snapshot returns a deep copy of the index suitable for persistence.
+func (idx *ImpactIndex) Snapshot() ImpactIndexSnapshot {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	snap := ImpactIndexSnapshot{
+		WorkspaceID:  idx.workspaceID,
+		Consumers:    make(map[string][]ConsumerEdge, len(idx.consumers)),
+		Dependencies: make(map[string][]DependencyEdge, len(idx.dependencies)),
+		EntityLookup: make(map[string]EntityMetadata, len(idx.entityLookup)),
+		BuiltAt:      idx.builtAt,
+	}
+	for k, v := range idx.consumers {
+		cp := make([]ConsumerEdge, len(v))
+		copy(cp, v)
+		snap.Consumers[k] = cp
+	}
+	for k, v := range idx.dependencies {
+		cp := make([]DependencyEdge, len(v))
+		copy(cp, v)
+		snap.Dependencies[k] = cp
+	}
+	for k, v := range idx.entityLookup {
+		snap.EntityLookup[k] = v
+	}
+	return snap
+}
+
+// NewImpactIndexFromSnapshot reconstructs a live ImpactIndex from a cached snapshot.
+func NewImpactIndexFromSnapshot(snap ImpactIndexSnapshot) *ImpactIndex {
+	consumers := snap.Consumers
+	if consumers == nil {
+		consumers = make(map[string][]ConsumerEdge)
+	}
+	dependencies := snap.Dependencies
+	if dependencies == nil {
+		dependencies = make(map[string][]DependencyEdge)
+	}
+	entityLookup := snap.EntityLookup
+	if entityLookup == nil {
+		entityLookup = make(map[string]EntityMetadata)
+	}
+	return &ImpactIndex{
+		workspaceID:  snap.WorkspaceID,
+		consumers:    consumers,
+		dependencies: dependencies,
+		entityLookup: entityLookup,
+		builtAt:      snap.BuiltAt,
+	}
+}
+
 // NewImpactIndex initializes an empty in-memory index.
 func NewImpactIndex(workspaceID uuid.UUID) *ImpactIndex {
 	return &ImpactIndex{

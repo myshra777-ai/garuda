@@ -379,12 +379,31 @@ func (s *PostgresStore) DeleteWorkspaceByName(ctx context.Context, tenantIDStr, 
 // GetRepositoryByURL finds a repository by its origin URL
 func (s *PostgresStore) GetRepositoryByURL(ctx context.Context, workspaceID uuid.UUID, repoURL string) (*Repository, error) {
 	var r Repository
-	err := s.pool.QueryRow(ctx, `SELECT id, url, default_branch, language, module_path, enabled, analysis_status FROM repositories WHERE workspace_id = $1 AND url = $2 LIMIT 1`, workspaceID, repoURL).Scan(
-		&r.ID, &r.URL, &r.DefaultBranch, &r.Language, &r.ModulePath, &r.Enabled, &r.AnalysisStatus)
+	err := s.pool.QueryRow(ctx, `SELECT id, url, default_branch, language, module_path, enabled, analysis_status, current_commit, last_analyzed_at FROM repositories WHERE workspace_id = $1 AND url = $2 LIMIT 1`, workspaceID, repoURL).Scan(
+		&r.ID, &r.URL, &r.DefaultBranch, &r.Language, &r.ModulePath, &r.Enabled, &r.AnalysisStatus, &r.CurrentCommit, &r.LastAnalyzedAt)
 	if err != nil {
 		return nil, err
 	}
 	return &r, nil
+}
+
+// GetRepoGraphCounts returns persisted non-external entity and claim counts for a repository.
+func (s *PostgresStore) GetRepoGraphCounts(ctx context.Context, workspaceID, repoID uuid.UUID) (entities int64, claims int64, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM entities
+		WHERE workspace_id = $1 AND repository_id = $2 AND kind <> 'external'
+	`, workspaceID, repoID).Scan(&entities)
+	if err != nil {
+		return 0, 0, err
+	}
+	err = s.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM claims
+		WHERE workspace_id = $1 AND repository_id = $2
+	`, workspaceID, repoID).Scan(&claims)
+	if err != nil {
+		return entities, 0, err
+	}
+	return entities, claims, nil
 }
 
 // RemoveRepositoryByURL deletes a repository from a workspace

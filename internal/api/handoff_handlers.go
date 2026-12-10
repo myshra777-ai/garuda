@@ -108,6 +108,10 @@ func (s *Server) HandleResume(w http.ResponseWriter, r *http.Request) {
 	restoredState, err := rs.ResumeAgent(r.Context(), tenantID, req.AgentID, req.CheckpointID)
 	if err != nil {
 		slog.Error("resume agent failed", "error", err, "request_id", requestID, "agent_id", req.AgentID, "checkpoint_id", req.CheckpointID)
+		if errors.Is(err, store.ErrUnauthorizedResume) {
+			s.RespondWithError(w, http.StatusForbidden, "agent is not authorized to resume this checkpoint", requestID)
+			return
+		}
 		s.RespondWithError(w, http.StatusNotFound, "failed to resume agent execution state", requestID)
 		return
 	}

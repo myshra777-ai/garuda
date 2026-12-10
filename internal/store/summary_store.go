@@ -63,17 +63,24 @@ type SymbolSummaryDetail struct {
 	OutboundCount int
 }
 
+// AnchoredEntityScopeSQL builds a SQL predicate that excludes fixture, testdata,
+// benchmark, and tutorial entities using repository-relative segment matching
+// after stripping the workspace's checkout root_path (GA54-DEF-001).
+// This prevents outer checkout directory names (e.g. /home/user/garuda-benchmark/app
+// or /tmp/.../garuda-bench/synth-app) from hiding real production code.
+func AnchoredEntityScopeSQL(fileCol, pkgCol, wsCol string) string {
+	file := "replace(COALESCE(" + fileCol + ", ''), '\\', '/')"
+	rootSubq := "(SELECT NULLIF(NULLIF(BTRIM(rtrim(replace(COALESCE(w.root_path, ''), '\\', '/'), '/')), ''), '.') FROM workspaces w WHERE w.id = " + wsCol + " LIMIT 1)"
+	rel := "('/' || ltrim(CASE WHEN " + rootSubq + " IS NOT NULL AND starts_with(" + file + ", " + rootSubq + " || '/') THEN substr(" + file + ", length(" + rootSubq + ") + 2) ELSE " + file + " END, '/'))"
+	return fmt.Sprintf(
+		" AND NOT (%s ~* '/(fixtures?|__fixtures__|testdata|active_contradictions|garuda-bench|docs_src)/' OR %s ~* '/[^/]*\\.(fixture|fixtures)\\.[^/]+$' OR %s ~* '/conftest\\.py$') AND COALESCE(%s, '') NOT ILIKE '%%conftest%%'",
+		rel, rel, rel, pkgCol,
+	)
+}
+
 // ProductionEntityScopeSQL is the canonical production-only scope filter shared across
 // store, briefing, entities, find_entity, talon_pre_edit, and hygiene_report (B-07, B-14, D7).
-const ProductionEntityScopeSQL = `
-	AND COALESCE(file_path, '') NOT ILIKE '%fixture%'
-	AND COALESCE(file_path, '') NOT ILIKE '%/testdata/%'
-	AND COALESCE(file_path, '') NOT ILIKE '%active_contradictions%'
-	AND COALESCE(file_path, '') NOT ILIKE '%garuda-bench%'
-	AND COALESCE(file_path, '') NOT ILIKE '%docs_src%'
-	AND COALESCE(file_path, '') NOT ILIKE '%conftest%'
-	AND COALESCE(package, '') NOT ILIKE '%conftest%'
-`
+var ProductionEntityScopeSQL = AnchoredEntityScopeSQL("file_path", "package", "workspace_id")
 
 func (s *PostgresStore) ResolveWorkspaceTarget(ctx context.Context, tenantID uuid.UUID, name string) (uuid.UUID, string, error) {
 	var wsID uuid.UUID
@@ -132,19 +139,9 @@ func (s *PostgresStore) GetTopArchitecturalHubs(ctx context.Context, workspaceID
 		FROM entities e
 		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+FromProductionCodeSQL("c")+`
 		WHERE e.workspace_id = $1
-		  AND e.kind NOT IN ('external', 'package', 'file', 'module')
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%active_contradictions%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-bench%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%docs_src%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%conftest%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/tests/%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%_test.go'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%garuda-validation%'
-		  AND COALESCE(e.package, '') NOT ILIKE '%conftest%'
+		  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+AnchoredProductionSQL("e", "e.workspace_id")+`
+		  AND COALESCE(e.file_path, '') !~* '/garuda-validation/'
 		  AND COALESCE(e.package, '') NOT ILIKE 'sqlmodel%'
-		  AND COALESCE(e.package, '') NOT ILIKE 'tests.%'`+ProductionCodeSQL("e")+`
 		GROUP BY e.id, e.name, e.kind, e.package
 		ORDER BY callers DESC, e.name ASC
 		LIMIT $2;
@@ -567,4 +564,100 @@ func (s *PostgresStore) GetBriefing(ctx context.Context, tenantID, workspaceID u
 	}
 
 	return briefing, nil
+}
+
+// ImpactTargetCandidate describes a resolved entity candidate when a bare symbol
+// matches multiple entities within a workspace (GA52-GAP-02).
+type ImpactTargetCandidate struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Kind     string    `json:"kind"`
+	Package  string    `json:"package"`
+	FilePath string    `json:"file_path"`
+	Line     int       `json:"line"`
+}
+
+// AmbiguousTargetError is returned when a bare symbol name matches multiple
+// non-external entities and requires disambiguation.
+type AmbiguousTargetError struct {
+	Query      string                  `json:"query"`
+	Candidates []ImpactTargetCandidate `json:"candidates"`
+}
+
+func (e *AmbiguousTargetError) Error() string {
+	return fmt.Sprintf("symbol %q matched %d entities; disambiguate using a qualified name or entity UUID", e.Query, len(e.Candidates))
+}
+
+// ResolveImpactTarget resolves either a UUID, a qualified symbol (pkg.Sym /
+// package_path.Sym / Receiver.Sym), or an unambiguous bare symbol name inside
+// workspaceID, preferring production entities before falling back to tests.
+func (s *PostgresStore) ResolveImpactTarget(ctx context.Context, workspaceID uuid.UUID, rawTarget string) (uuid.UUID, error) {
+	target := strings.TrimSpace(rawTarget)
+	if target == "" {
+		return uuid.Nil, fmt.Errorf("target entity ID or symbol name is required")
+	}
+	if id, err := uuid.Parse(target); err == nil {
+		return id, nil
+	}
+
+	queryCandidates := func(extraFilter string) ([]ImpactTargetCandidate, error) {
+		rows, err := s.pool.Query(ctx, `
+			SELECT e.id, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
+			       COALESCE(NULLIF(e.line, 0), e.line_start, 0)
+			FROM entities e
+			WHERE e.workspace_id = $1
+			  AND e.kind != 'external'
+			  AND (
+			      e.name = $2
+			      OR (COALESCE(e.package, '') <> '' AND e.package || '.' || e.name = $2)
+			      OR (COALESCE(e.package_path, '') <> '' AND e.package_path || '.' || e.name = $2)
+			      OR (COALESCE(e.receiver_type, '') <> '' AND e.receiver_type || '.' || e.name = $2)
+			      OR (COALESCE(e.package, '') <> '' AND $2 LIKE '%.' || e.name AND e.package LIKE '%' || substr($2, 1, length($2) - length(e.name) - 1))
+			  )`+extraFilter+`
+			ORDER BY
+			  CASE WHEN COALESCE(e.package, '') || '.' || e.name = $2 OR COALESCE(e.package_path, '') || '.' || e.name = $2 THEN 0 ELSE 1 END,
+			  e.is_exported DESC,
+			  CASE e.kind WHEN 'struct' THEN 0 WHEN 'class' THEN 0 WHEN 'interface' THEN 1 WHEN 'function' THEN 2 WHEN 'method' THEN 3 ELSE 4 END,
+			  e.file_path ASC,
+			  e.id ASC
+			LIMIT 10
+		`, workspaceID, target)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []ImpactTargetCandidate
+		for rows.Next() {
+			var c ImpactTargetCandidate
+			if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Package, &c.FilePath, &c.Line); err == nil {
+				out = append(out, c)
+			}
+		}
+		return out, nil
+	}
+
+	cands, err := queryCandidates(AnchoredProductionSQL("e", "e.workspace_id"))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("resolve target %q: %w", target, err)
+	}
+	if len(cands) == 0 {
+		cands, err = queryCandidates("")
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("resolve target %q: %w", target, err)
+		}
+	}
+	if len(cands) == 0 {
+		return uuid.Nil, fmt.Errorf("entity %q not found in workspace %s", target, workspaceID)
+	}
+	if len(cands) == 1 {
+		return cands[0].ID, nil
+	}
+	// If an exact qualified match uniquely identifies one candidate ahead of suffix/other matches, return it.
+	c0 := cands[0]
+	if strings.Contains(target, ".") && (c0.Package+"."+c0.Name == target || strings.HasSuffix(c0.Package+"."+c0.Name, "."+target)) {
+		if len(cands) < 2 || (cands[1].Package+"."+cands[1].Name != target && !strings.HasSuffix(cands[1].Package+"."+cands[1].Name, "."+target)) {
+			return c0.ID, nil
+		}
+	}
+	return uuid.Nil, &AmbiguousTargetError{Query: target, Candidates: cands}
 }

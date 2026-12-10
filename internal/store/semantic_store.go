@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -206,6 +207,24 @@ func (s *PostgresStore) SaveEntities(
 	return tx.Commit(ctx)
 }
 
+// parseExternalTargetForClaim splits an external symbol/module reference into
+// package path, symbol name, and module path. For IMPORTS claims, dotted Python
+// module names like "internal.store" represent the module itself rather than
+// package.Symbol, so the full module name is preserved.
+func parseExternalTargetForClaim(target, claimType string) (pkgPath, symName, modPath string) {
+	if strings.EqualFold(claimType, string(analyzer.RelImports)) && !strings.Contains(target, "/") {
+		pkgPath = strings.TrimSpace(target)
+		symName = pkgPath
+		if !strings.Contains(pkgPath, ".") {
+			modPath = "std"
+		} else {
+			modPath = pkgPath
+		}
+		return pkgPath, symName, modPath
+	}
+	return parseExternalTarget(target)
+}
+
 // parseExternalTarget splits a symbol reference into package path, symbol name, and module path.
 // Standard library packages are grouped under 'std' to avoid repository noise.
 func parseExternalTarget(target string) (pkgPath, symName, modPath string) {
@@ -317,28 +336,10 @@ func (s *PostgresStore) SaveSemanticGraph(
 			entity.Generated || analyzer.IsGeneratedPath(entity.File),
 		)
 
-		// Register lookups
-		entityIDMap[entity.ID] = entityID
-		if entity.Name != "" {
-			entityIDMap[entity.Name] = entityID
-		}
-		if entity.Package != "" && entity.Name != "" {
-			entityIDMap[entity.Package+"."+entity.Name] = entityID
-			entityIDMap[entity.Package+":"+entity.Name] = entityID
-		}
-		if entity.PackagePath != "" && entity.Name != "" {
-			entityIDMap[entity.PackagePath+"."+entity.Name] = entityID
-			entityIDMap[entity.PackagePath+":"+entity.Name] = entityID
-		}
-		if entity.ReceiverType != "" && entity.Name != "" {
-			entityIDMap[entity.ReceiverType+"."+entity.Name] = entityID
-			if entity.Package != "" {
-				entityIDMap[entity.Package+"."+entity.ReceiverType+"."+entity.Name] = entityID
-			}
-			if entity.PackagePath != "" {
-				entityIDMap[entity.PackagePath+"."+entity.ReceiverType+"."+entity.Name] = entityID
-			}
-		}
+		// Register lookups (external/import placeholder entities must not shadow
+		// package/symbol resolution by bare Name, and methods must not overwrite
+		// top-level package functions/types sharing the same Package + Name).
+		registerEntityLookup(entityIDMap, entity, entityID)
 	}
 
 	if entityBatch.Len() > 0 {
@@ -375,14 +376,14 @@ func (s *PostgresStore) SaveSemanticGraph(
 		INSERT INTO claims (
 			id, tenant_id, workspace_id, repository_id, snapshot_id,
 			from_entity_id, to_entity_id, claim_type, epistemic_class, confidence,
-			resolution_status, resolution_method,
+			resolution_status, resolution_method, is_type_only,
 			file_path, commit_sha, line_start, line_end,
 			created_at
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10,
-			$11, $12,
-			$13, $14, $15, $16,
+			$11, $12, $13,
+			$14, $15, $16, $17,
 			NOW()
 		)
 		ON CONFLICT (workspace_id, from_entity_id, to_entity_id, claim_type) DO UPDATE SET
@@ -391,6 +392,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 			confidence         = EXCLUDED.confidence,
 			resolution_status  = EXCLUDED.resolution_status,
 			resolution_method  = EXCLUDED.resolution_method,
+			is_type_only       = EXCLUDED.is_type_only,
 			file_path          = EXCLUDED.file_path,
 			commit_sha         = EXCLUDED.commit_sha,
 			line_start         = EXCLUDED.line_start,
@@ -402,7 +404,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 		toID, toOk := entityIDMap[rel.To]
 
 		if !fromOk {
-			pkgPath, symName, modPath := parseExternalTarget(rel.From)
+			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.From, rel.Type)
 			extFromID := externalStubID(tenantID, workspaceID, rel.From)
 			relBatch.Queue(insertStubSQL, extFromID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
 			fromID = extFromID
@@ -410,7 +412,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 		}
 
 		if !toOk {
-			pkgPath, symName, modPath := parseExternalTarget(rel.To)
+			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.To, rel.Type)
 			extToID := externalStubID(tenantID, workspaceID, rel.To)
 			relBatch.Queue(insertStubSQL, extToID, tenantID, workspaceID, repoID, analysisID, symName, pkgPath, modPath, commitSHA)
 			toID = extToID
@@ -449,7 +451,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 			upsertClaimSQL,
 			claimID, tenantID, workspaceID, repoID, analysisID,
 			fromID, toID, rel.Type, epistemicClass, confidence,
-			resolutionStatus, resolutionMethod,
+			resolutionStatus, resolutionMethod, rel.IsTypeOnly,
 			filePath, commitSHA, lineStart, lineEnd,
 		)
 	}
@@ -988,4 +990,511 @@ func (s *PostgresStore) PruneStaleGraph(ctx context.Context, workspaceID, repoID
 			return claims, entities, nil
 		}
 	}
+}
+
+func registerEntityLookup(entityIDMap map[string]uuid.UUID, entity *analyzer.Entity, entityID uuid.UUID) {
+	entityIDMap[entity.ID] = entityID
+	if entity.Kind == analyzer.KindExternal {
+		return
+	}
+	if entity.ReceiverType != "" && entity.Name != "" {
+		entityIDMap[entity.ReceiverType+"."+entity.Name] = entityID
+		if entity.Package != "" {
+			entityIDMap[entity.Package+"."+entity.ReceiverType+"."+entity.Name] = entityID
+		}
+		if entity.PackagePath != "" {
+			entityIDMap[entity.PackagePath+"."+entity.ReceiverType+"."+entity.Name] = entityID
+		}
+		return
+	}
+	if entity.Name != "" {
+		if _, exists := entityIDMap[entity.Name]; !exists {
+			entityIDMap[entity.Name] = entityID
+		}
+	}
+	if entity.Package != "" && entity.Name != "" {
+		entityIDMap[entity.Package+"."+entity.Name] = entityID
+		entityIDMap[entity.Package+":"+entity.Name] = entityID
+	}
+	if entity.PackagePath != "" && entity.Name != "" {
+		entityIDMap[entity.PackagePath+"."+entity.Name] = entityID
+		entityIDMap[entity.PackagePath+":"+entity.Name] = entityID
+	}
+}
+
+// IncrementalSaveStats summarizes database mutations performed during incremental graph persistence.
+type IncrementalSaveStats struct {
+	EntitiesUpserted int `json:"entities_upserted"`
+	EntitiesDeleted  int `json:"entities_deleted"`
+	ClaimsUpserted   int `json:"claims_upserted"`
+	ClaimsDeleted    int `json:"claims_deleted"`
+}
+
+func normalizeRepoRelPath(repoRoot, raw string) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return ""
+	}
+	cleaned = filepath.Clean(cleaned)
+	if repoRoot != "" && filepath.IsAbs(cleaned) {
+		absRoot, err := filepath.Abs(repoRoot)
+		if err == nil {
+			if rel, rErr := filepath.Rel(absRoot, cleaned); rErr == nil && !strings.HasPrefix(rel, "..") && rel != "." {
+				cleaned = rel
+			}
+		}
+	}
+	slashed := filepath.ToSlash(cleaned)
+	slashed = strings.TrimPrefix(slashed, "./")
+	if slashed == "." {
+		return ""
+	}
+	return slashed
+}
+
+func buildRepoPathVariants(repoRoot string, files []string) ([]string, map[string]bool) {
+	absRoot := ""
+	if repoRoot != "" {
+		if a, err := filepath.Abs(repoRoot); err == nil {
+			absRoot = a
+		}
+	}
+	variantSet := make(map[string]bool, len(files)*4)
+	normSet := make(map[string]bool, len(files))
+	for _, f := range files {
+		rel := normalizeRepoRelPath(absRoot, f)
+		if rel == "" {
+			continue
+		}
+		normSet[rel] = true
+		variantSet[rel] = true
+		variantSet["./"+rel] = true
+		if absRoot != "" {
+			joined := filepath.Clean(filepath.Join(absRoot, filepath.FromSlash(rel)))
+			variantSet[joined] = true
+			variantSet[filepath.ToSlash(joined)] = true
+		}
+	}
+	variants := make([]string, 0, len(variantSet))
+	for k := range variantSet {
+		variants = append(variants, k)
+	}
+	return variants, normSet
+}
+
+// FindDependentFiles returns normalized repository-relative file paths that import,
+// call, use, or otherwise depend on entities/packages residing in the given files.
+func (s *PostgresStore) FindDependentFiles(
+	ctx context.Context,
+	workspaceID, repoID uuid.UUID,
+	repoRoot string,
+	files []string,
+) ([]string, error) {
+	variants, _ := buildRepoPathVariants(repoRoot, files)
+	if len(variants) == 0 {
+		return nil, nil
+	}
+
+	absRoot := ""
+	if repoRoot != "" {
+		if a, err := filepath.Abs(repoRoot); err == nil {
+			absRoot = a
+		}
+	}
+	importCandidates := make([]string, 0, len(files)*3)
+	seenCand := make(map[string]bool)
+	for _, f := range files {
+		rel := normalizeRepoRelPath(absRoot, f)
+		if rel == "" {
+			continue
+		}
+		noExt := strings.TrimSuffix(rel, filepath.Ext(rel))
+		dotted := strings.ReplaceAll(noExt, "/", ".")
+		dirSlash := filepath.ToSlash(filepath.Dir(rel))
+		for _, c := range []string{rel, noExt, dotted, "./" + filepath.Base(noExt), dirSlash} {
+			if c != "" && c != "." && !seenCand[c] {
+				seenCand[c] = true
+				importCandidates = append(importCandidates, c)
+			}
+		}
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT COALESCE(NULLIF(fe.file_path, ''), c.file_path) AS dep_file
+		  FROM claims c
+		  JOIN entities fe ON c.from_entity_id = fe.id
+		  JOIN entities te ON c.to_entity_id = te.id
+		 WHERE c.workspace_id = $1
+		   AND c.repository_id = $2
+		   AND COALESCE(NULLIF(fe.file_path, ''), c.file_path) <> ''
+		   AND (
+			   te.file_path = ANY($3)
+			   OR (
+				   c.claim_type = 'IMPORTS'
+				   AND (
+					   te.package_path IN (
+						   SELECT DISTINCT package_path FROM entities
+						    WHERE workspace_id = $1
+						      AND repository_id = $2
+						      AND file_path = ANY($3)
+						      AND package_path <> ''
+					   )
+					   OR te.name = ANY($4)
+				   )
+			   )
+		   )
+	`, workspaceID, repoID, variants, importCandidates)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query dependent files: %w", err)
+	}
+	defer rows.Close()
+
+	depSet := make(map[string]bool)
+	var deps []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("failed to scan dependent file: %w", err)
+		}
+		rel := normalizeRepoRelPath(absRoot, raw)
+		if rel != "" && !depSet[rel] {
+			depSet[rel] = true
+			deps = append(deps, rel)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("dependent file rows error: %w", err)
+	}
+	return deps, nil
+}
+
+// SaveIncrementalSemanticGraph atomically updates ONLY entities and claims affected
+// by invalidatedFiles and deletedFiles while preserving unaffected files and incoming
+// callers pointing at retained entities.
+func (s *PostgresStore) SaveIncrementalSemanticGraph(
+	ctx context.Context,
+	tenantID, workspaceID, repoID, analysisID uuid.UUID,
+	repoRoot string,
+	result *analyzer.Result,
+	commitSHA string,
+	invalidatedFiles, deletedFiles []string,
+) (IncrementalSaveStats, error) {
+	var stats IncrementalSaveStats
+	dirtyAll := make([]string, 0, len(invalidatedFiles)+len(deletedFiles))
+	dirtyAll = append(dirtyAll, invalidatedFiles...)
+	dirtyAll = append(dirtyAll, deletedFiles...)
+	dirtyVariants, dirtySet := buildRepoPathVariants(repoRoot, dirtyAll)
+	_, deletedSet := buildRepoPathVariants(repoRoot, deletedFiles)
+	if len(dirtyVariants) == 0 {
+		return stats, nil
+	}
+
+	absRoot := ""
+	if repoRoot != "" {
+		if a, err := filepath.Abs(repoRoot); err == nil {
+			absRoot = a
+		}
+	}
+	isDirtyPath := func(p string) bool {
+		rel := normalizeRepoRelPath(absRoot, p)
+		return rel != "" && dirtySet[rel]
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return stats, fmt.Errorf("failed to begin incremental semantic graph transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	// 1. Snapshot existing entity UUIDs belonging to invalidated/deleted files so
+	// removed symbols can be cleaned up AFTER retained entities are upserted.
+	existingDirtyIDs := make([]uuid.UUID, 0)
+	existingRows, err := tx.Query(ctx, `
+		SELECT id FROM entities
+		 WHERE workspace_id = $1
+		   AND repository_id = $2
+		   AND kind <> 'external'
+		   AND file_path = ANY($3)
+	`, workspaceID, repoID, dirtyVariants)
+	if err != nil {
+		return stats, fmt.Errorf("failed to query existing dirty entities: %w", err)
+	}
+	for existingRows.Next() {
+		var id uuid.UUID
+		if err := existingRows.Scan(&id); err != nil {
+			existingRows.Close()
+			return stats, fmt.Errorf("failed to scan dirty entity ID: %w", err)
+		}
+		existingDirtyIDs = append(existingDirtyIDs, id)
+	}
+	existingRows.Close()
+	if err := existingRows.Err(); err != nil {
+		return stats, fmt.Errorf("dirty entity rows error: %w", err)
+	}
+
+	// 2. Delete outgoing claims originating from invalidated/deleted files or entities.
+	// Incoming claims from unaffected files targeting retained symbols remain intact.
+	delTag, err := tx.Exec(ctx, `
+		DELETE FROM claims
+		 WHERE workspace_id = $1
+		   AND repository_id = $2
+		   AND (file_path = ANY($3) OR from_entity_id = ANY($4))
+	`, workspaceID, repoID, dirtyVariants, existingDirtyIDs)
+	if err != nil {
+		return stats, fmt.Errorf("failed to delete invalidated outgoing claims: %w", err)
+	}
+	stats.ClaimsDeleted = int(delTag.RowsAffected())
+
+	// 3. Build complete canonical entityIDMap from result (zero SQL cost) while
+	// queueing chunked UNNEST upserts ONLY for entities in invalidated (non-deleted) files.
+	entityIDMap := make(map[string]uuid.UUID, len(result.Entities)*4)
+	dirtyEntityKeys := make(map[string]bool)
+	keptDirtyIDs := make(map[uuid.UUID]bool)
+	entityRows := make([]entityUpsertRow, 0, len(dirtySet)*4+8)
+	entityIdxByID := make(map[uuid.UUID]int)
+
+	for i := range result.Entities {
+		entity := &result.Entities[i]
+		entityID := GenerateCanonicalEntityID(tenantID, workspaceID, repoID, entity)
+		registerEntityLookup(entityIDMap, entity, entityID)
+
+		relFile := normalizeRepoRelPath(absRoot, entity.File)
+		if deletedSet[relFile] {
+			continue
+		}
+		dirty := isDirtyPath(entity.File)
+		if !dirty && entity.File != "" {
+			continue
+		}
+
+		if dirty {
+			dirtyEntityKeys[entity.ID] = true
+			if entity.Kind != analyzer.KindExternal {
+				keptDirtyIDs[entityID] = true
+			}
+		}
+
+		fieldsJSON, fErr := json.Marshal(entity.Fields)
+		if fErr != nil || len(fieldsJSON) == 0 {
+			fieldsJSON = []byte("[]")
+		}
+		methodsJSON, mErr := json.Marshal(entity.Methods)
+		if mErr != nil || len(methodsJSON) == 0 {
+			methodsJSON = []byte("[]")
+		}
+		line := entity.Line
+		if line == 0 && entity.LineStart > 0 {
+			line = entity.LineStart
+		}
+		row := entityUpsertRow{
+			id:          entityID,
+			tenantID:    tenantID,
+			workspaceID: workspaceID,
+			repoID:      repoID,
+			analysisID:  analysisID,
+			name:        entity.Name,
+			kind:        string(entity.Kind),
+			pkg:         entity.Package,
+			pkgPath:     entity.PackagePath,
+			modPath:     entity.ModulePath,
+			recvType:    entity.ReceiverType,
+			filePath:    entity.File,
+			commitSHA:   commitSHA,
+			line:        line,
+			lineStart:   entity.LineStart,
+			lineEnd:     entity.LineEnd,
+			signature:   entity.Signature,
+			fieldsJSON:  fieldsJSON,
+			methodsJSON: methodsJSON,
+			isExported:  entity.Exported,
+			language:    entity.Language,
+			isGenerated: entity.Generated || analyzer.IsGeneratedPath(entity.File),
+		}
+		if prevIdx, dup := entityIdxByID[entityID]; dup {
+			entityRows[prevIdx] = row
+		} else {
+			entityIdxByID[entityID] = len(entityRows)
+			entityRows = append(entityRows, row)
+		}
+	}
+	stats.EntitiesUpserted = len(entityRows)
+	if len(entityRows) > 0 {
+		if err := flushEntityChunks(ctx, tx, entityRows); err != nil {
+			return stats, err
+		}
+	}
+
+	// Lazy DB lookup fallback ONLY if an incremental caller passes a partial result.Entities
+	// whose target entity lives in an untouched file not present in result.Entities.
+	dbLookupLoaded := false
+	ensureDBLookups := func() error {
+		if dbLookupLoaded {
+			return nil
+		}
+		dbLookupLoaded = true
+		rows, lErr := tx.Query(ctx, `
+			SELECT id, name, kind, package, package_path, module_path, receiver_type
+			  FROM entities
+			 WHERE workspace_id = $1 AND repository_id = $2 AND kind <> 'external'
+		`, workspaceID, repoID)
+		if lErr != nil {
+			return lErr
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				id                                          uuid.UUID
+				name, kind, pkg, pkgPath, modPath, recvType string
+			)
+			if sErr := rows.Scan(&id, &name, &kind, &pkg, &pkgPath, &modPath, &recvType); sErr != nil {
+				return sErr
+			}
+			tmp := analyzer.Entity{
+				ID:           id.String(),
+				Name:         name,
+				Kind:         analyzer.EntityKind(kind),
+				Package:      pkg,
+				PackagePath:  pkgPath,
+				ModulePath:   modPath,
+				ReceiverType: recvType,
+			}
+			registerEntityLookup(entityIDMap, &tmp, id)
+		}
+		return rows.Err()
+	}
+
+	// 4. Upsert claims originating from invalidated files using chunked UNNEST bulk SQL.
+	var stubRows []extStubRow
+	seenStubs := make(map[uuid.UUID]bool)
+	claimRows := make([]claimUpsertRow, 0, len(dirtySet)*4+8)
+	claimIdxByKey := make(map[string]int)
+
+	for _, rel := range result.Relationships {
+		evRel := normalizeRepoRelPath(absRoot, rel.Evidence.File)
+		if deletedSet[evRel] {
+			continue
+		}
+		if !isDirtyPath(rel.Evidence.File) && !dirtyEntityKeys[rel.From] {
+			continue
+		}
+
+		fromID, fromOk := entityIDMap[rel.From]
+		toID, toOk := entityIDMap[rel.To]
+		if !fromOk || !toOk {
+			if lErr := ensureDBLookups(); lErr != nil {
+				return stats, fmt.Errorf("failed fallback entity lookup: %w", lErr)
+			}
+			fromID, fromOk = entityIDMap[rel.From]
+			toID, toOk = entityIDMap[rel.To]
+		}
+		if !fromOk {
+			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.From, rel.Type)
+			extFromID := externalStubID(tenantID, workspaceID, rel.From)
+			if !seenStubs[extFromID] {
+				seenStubs[extFromID] = true
+				stubRows = append(stubRows, extStubRow{
+					id: extFromID, tenantID: tenantID, workspaceID: workspaceID, repoID: repoID, analysisID: analysisID,
+					name: symName, pkgPath: pkgPath, modPath: modPath, commitSHA: commitSHA,
+				})
+			}
+			fromID = extFromID
+			entityIDMap[rel.From] = extFromID
+		}
+		if !toOk {
+			pkgPath, symName, modPath := parseExternalTargetForClaim(rel.To, rel.Type)
+			extToID := externalStubID(tenantID, workspaceID, rel.To)
+			if !seenStubs[extToID] {
+				seenStubs[extToID] = true
+				stubRows = append(stubRows, extStubRow{
+					id: extToID, tenantID: tenantID, workspaceID: workspaceID, repoID: repoID, analysisID: analysisID,
+					name: symName, pkgPath: pkgPath, modPath: modPath, commitSHA: commitSHA,
+				})
+			}
+			toID = extToID
+			entityIDMap[rel.To] = extToID
+		}
+
+		epistemicClass := rel.EpistemicClass
+		if epistemicClass == "" {
+			epistemicClass = "OBSERVATION"
+		}
+		confidence := rel.Confidence
+		if confidence <= 0 {
+			confidence = 0.50
+		}
+		resolutionStatus := rel.ResolutionStatus
+		if resolutionStatus == "" {
+			resolutionStatus = "AMBIGUOUS"
+		}
+		resolutionMethod := rel.ResolutionMethod
+		if resolutionMethod == "" {
+			resolutionMethod = "HEURISTIC"
+		}
+		filePath := rel.Evidence.File
+		lineStart := rel.Evidence.LineStart
+		if lineStart == 0 {
+			lineStart = rel.Evidence.Line
+		}
+		lineEnd := rel.Evidence.LineEnd
+		if lineEnd == 0 {
+			lineEnd = lineStart
+		}
+
+		cKey := fromID.String() + "|" + toID.String() + "|" + rel.Type
+		cRow := claimUpsertRow{
+			id: uuid.New(), tenantID: tenantID, workspaceID: workspaceID, repoID: repoID, snapshotID: analysisID,
+			fromID: fromID, toID: toID, claimType: rel.Type, epistemicClass: epistemicClass, confidence: confidence,
+			resolutionStatus: resolutionStatus, resolutionMethod: resolutionMethod, isTypeOnly: rel.IsTypeOnly,
+			filePath: filePath, commitSHA: commitSHA, lineStart: lineStart, lineEnd: lineEnd,
+		}
+		if prevIdx, dup := claimIdxByKey[cKey]; dup {
+			cRow.id = claimRows[prevIdx].id
+			claimRows[prevIdx] = cRow
+		} else {
+			claimIdxByKey[cKey] = len(claimRows)
+			claimRows = append(claimRows, cRow)
+		}
+	}
+
+	if len(stubRows) > 0 {
+		if err := flushExtStubChunks(ctx, tx, stubRows); err != nil {
+			return stats, err
+		}
+	}
+	stats.ClaimsUpserted = len(claimRows)
+	if len(claimRows) > 0 {
+		if err := flushClaimChunks(ctx, tx, claimRows); err != nil {
+			return stats, err
+		}
+	}
+
+	// 5. Remove ONLY obsolete/deleted symbols inside invalidated/deleted files.
+	removedIDs := make([]uuid.UUID, 0)
+	for _, oldID := range existingDirtyIDs {
+		if !keptDirtyIDs[oldID] {
+			removedIDs = append(removedIDs, oldID)
+		}
+	}
+	if len(removedIDs) > 0 {
+		rmTag, err := tx.Exec(ctx, `
+			DELETE FROM entities
+			 WHERE workspace_id = $1
+			   AND repository_id = $2
+			   AND kind <> 'external'
+			   AND id = ANY($3)
+		`, workspaceID, repoID, removedIDs)
+		if err != nil {
+			return stats, fmt.Errorf("failed to remove deleted/renamed entities: %w", err)
+		}
+		stats.EntitiesDeleted = int(rmTag.RowsAffected())
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return stats, fmt.Errorf("failed to commit incremental semantic graph: %w", err)
+	}
+
+	if err := s.detectCrossRepoImports(ctx, tenantID, workspaceID, repoID, analysisID, result); err != nil {
+		slog.Warn("Cross-repo detection failed during incremental sync", "error", err)
+	}
+	return stats, nil
 }

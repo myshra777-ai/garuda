@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -342,10 +343,33 @@ func indexOfflineExternalModules(ws *WorkspaceContext) {
 		}
 	}
 
-	for _, desc := range ws.Modules {
-		if desc == nil {
-			continue
+	// Process modules in deterministic root-first order (shallower RootPath and
+	// root module first, then lexicographical module path) so root go.mod
+	// dependency versions always deterministically win over nested example modules.
+	modNames := make([]string, 0, len(ws.Modules))
+	for name, desc := range ws.Modules {
+		if desc != nil {
+			modNames = append(modNames, name)
 		}
+	}
+	sort.Slice(modNames, func(i, j int) bool {
+		di := ws.Modules[modNames[i]]
+		dj := ws.Modules[modNames[j]]
+		ri := filepath.Clean(di.RootPath) == filepath.Clean(ws.RootPath)
+		rj := filepath.Clean(dj.RootPath) == filepath.Clean(ws.RootPath)
+		if ri != rj {
+			return ri
+		}
+		li := strings.Count(filepath.ToSlash(di.RootPath), "/")
+		lj := strings.Count(filepath.ToSlash(dj.RootPath), "/")
+		if li != lj {
+			return li < lj
+		}
+		return modNames[i] < modNames[j]
+	})
+
+	for _, modName := range modNames {
+		desc := ws.Modules[modName]
 		modBytes, err := os.ReadFile(filepath.Join(desc.RootPath, "go.mod"))
 		if err != nil {
 			continue

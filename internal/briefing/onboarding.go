@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/history"
 	"github.com/myshra777-ai/garuda/internal/impact"
+	"github.com/myshra777-ai/garuda/internal/knowledge"
 	"github.com/myshra777-ai/garuda/internal/store"
 )
 
@@ -106,10 +107,15 @@ type OnboardingBrief struct {
 	RiskyCode        []RiskySymbol          `json:"risky_code"`
 	ImpactedServices []ServiceImpactSummary `json:"impacted_services"`
 	ImpactedOwners   []string               `json:"impacted_owners"`
-	ActiveRules      []RuleSummary          `json:"active_rules"`
-	RecentDecisions  []DecisionSummary      `json:"recent_decisions"`
-	AgentChecklist   []string               `json:"agent_checklist"`
-	Markdown         string                 `json:"markdown"`
+	ActiveRules      []RuleSummary                `json:"active_rules"`
+	RecentDecisions  []DecisionSummary            `json:"recent_decisions"`
+	DocKnowledge     []knowledge.DocKnowledgeItem `json:"doc_knowledge,omitempty"`
+	Entrypoints      []string                     `json:"entrypoints,omitempty"`
+	TokenBudget      int                          `json:"token_budget,omitempty"`
+	EstimatedTokens  int                          `json:"estimated_tokens,omitempty"`
+	Truncated        bool                         `json:"truncated,omitempty"`
+	AgentChecklist   []string                     `json:"agent_checklist"`
+	Markdown         string                       `json:"markdown"`
 }
 
 // OnboardingInput holds the workspace slices used to build a deterministic OnboardingBrief.
@@ -125,6 +131,8 @@ type OnboardingInput struct {
 	ImpactedOwners   []string
 	ActiveRules      []RuleSummary
 	RecentDecisions  []DecisionSummary
+	DocKnowledge     []knowledge.DocKnowledgeItem
+	Entrypoints      []string
 }
 
 // LoadWorkspaceOnboardingBrief loads components, high-centrality hubs, 3-hop
@@ -168,26 +176,23 @@ func LoadWorkspaceOnboardingBrief(
 		}
 	}
 
-	// 2. Distinct packages & top components (never falls back to 0 when entities exist)
+	// 2. Distinct production packages & top components (excluding tests, fixtures, generated, .d.ts)
 	var totalPkgs int
 	_ = st.Pool().QueryRow(ctx, `
-		SELECT COUNT(DISTINCT COALESCE(NULLIF(package, ''), '(root)'))::int
-		FROM entities
-		WHERE workspace_id = $1 AND kind NOT IN ('external', 'file')
-	`, workspaceID).Scan(&totalPkgs)
+		SELECT COUNT(DISTINCT COALESCE(NULLIF(e.package, ''), '(root)'))::int
+		FROM entities e
+		WHERE e.workspace_id = $1 AND e.kind NOT IN ('external', 'file', 'module')`+store.AnchoredProductionSQL("e", "e.workspace_id"),
+		workspaceID).Scan(&totalPkgs)
 	in.Scale.Packages = totalPkgs
 
 	if rows, qErr := st.Pool().Query(ctx, `
-		SELECT COALESCE(NULLIF(package, ''), '(root)') AS pkg,
+		SELECT COALESCE(NULLIF(e.package, ''), '(root)') AS pkg,
 		       COUNT(*)::int AS entity_cnt,
-		       COUNT(DISTINCT NULLIF(file_path, ''))::int AS file_cnt,
-		       COALESCE(MIN(NULLIF(file_path, '')), '') AS sample_file
-		FROM entities
-		WHERE workspace_id = $1
-		  AND kind NOT IN ('external', 'file', 'module')
-		  AND COALESCE(file_path, '') NOT ILIKE '%_test.go'
-		  AND COALESCE(file_path, '') NOT ILIKE '%/testdata/%'
-		  AND COALESCE(file_path, '') NOT ILIKE '%fixture%'
+		       COUNT(DISTINCT NULLIF(e.file_path, ''))::int AS file_cnt,
+		       COALESCE(MIN(NULLIF(e.file_path, '')), '') AS sample_file
+		FROM entities e
+		WHERE e.workspace_id = $1
+		  AND e.kind NOT IN ('external', 'file', 'module')`+store.AnchoredProductionSQL("e", "e.workspace_id")+`
 		GROUP BY pkg
 		ORDER BY entity_cnt DESC, pkg ASC
 		LIMIT 10
@@ -224,11 +229,7 @@ func LoadWorkspaceOnboardingBrief(
 		FROM entities e
 		JOIN claims c ON c.to_entity_id = e.id AND c.workspace_id = e.workspace_id`+store.FromProductionCodeSQL("c")+`
 		WHERE e.workspace_id = $1
-		  AND e.kind NOT IN ('external', 'package', 'file', 'module')
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%fixture%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/testdata/%'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%_test.go'
-		  AND COALESCE(e.file_path, '') NOT ILIKE '%/tests/%'`+store.ProductionCodeSQL("e")+`
+		  AND e.kind NOT IN ('external', 'package', 'file', 'module')`+store.AnchoredProductionSQL("e", "e.workspace_id")+`
 		GROUP BY e.id, e.name, e.kind, e.package, e.file_path
 		ORDER BY callers DESC, e.name ASC
 		LIMIT 8
@@ -447,6 +448,28 @@ func LoadWorkspaceOnboardingBrief(
 		}
 	}
 
+	cs := store.NewClaimStore(st.Pool())
+	if kItems, kErr := cs.SearchDocumentKnowledge(ctx, tenantID, workspaceID, "", "", 12); kErr == nil && len(kItems) > 0 {
+		in.DocKnowledge = kItems
+	}
+	if rows, epErr := st.Pool().Query(ctx, `
+		SELECT COALESCE(NULLIF(e.package, ''), '') || CASE WHEN COALESCE(e.package, '') <> '' THEN '.' ELSE '' END || e.name || ' (' || COALESCE(e.file_path, '') || ':' || COALESCE(e.line_start, 0)::text || ')'
+		FROM entities e
+		WHERE e.workspace_id = $1 AND e.is_exported = true AND e.kind IN ('function', 'method', 'class')
+		  AND (e.name = 'main' OR e.name ILIKE 'Handle%' OR e.name ILIKE 'handle%' OR e.name ILIKE '%Router%' OR e.file_path ILIKE 'cmd/%')
+		  `+store.AnchoredProductionSQL("e", "e.workspace_id")+`
+		ORDER BY e.file_path ASC, e.line_start ASC
+		LIMIT 10
+	`, workspaceID); epErr == nil {
+		for rows.Next() {
+			var label string
+			if rows.Scan(&label) == nil && label != "" {
+				in.Entrypoints = append(in.Entrypoints, label)
+			}
+		}
+		rows.Close()
+	}
+
 	return BuildOnboardingBrief(in), nil
 }
 
@@ -547,10 +570,72 @@ func BuildOnboardingBrief(in OnboardingInput) *OnboardingBrief {
 		ImpactedOwners:   in.ImpactedOwners,
 		ActiveRules:      rules,
 		RecentDecisions:  decisions,
+		DocKnowledge:     in.DocKnowledge,
+		Entrypoints:      in.Entrypoints,
 		AgentChecklist:   checklist,
 	}
 	brief.Markdown = RenderOnboardingMarkdown(brief)
+	brief.EstimatedTokens = estimateTokenCount(brief.Markdown)
 	return brief
+}
+
+func estimateTokenCount(s string) int {
+	if len(s) == 0 {
+		return 0
+	}
+	return (len(s) + 3) / 4
+}
+
+// ApplyTokenBudget enforces a strict deterministic character/token ceiling on an
+// OnboardingBrief while preserving provenance and top hubs.
+func ApplyTokenBudget(b *OnboardingBrief, maxTokens int) *OnboardingBrief {
+	if b == nil || maxTokens <= 0 {
+		return b
+	}
+	b.TokenBudget = maxTokens
+	// Trim lowest-priority tails until rendered markdown fits within maxTokens.
+	for estimateTokenCount(b.Markdown) > maxTokens {
+		changed := false
+		switch {
+		case len(b.DocKnowledge) > 2:
+			b.DocKnowledge = b.DocKnowledge[:len(b.DocKnowledge)-1]
+			changed = true
+		case len(b.Components) > 4:
+			b.Components = b.Components[:len(b.Components)-1]
+			changed = true
+		case len(b.RiskyCode) > 3:
+			b.RiskyCode = b.RiskyCode[:len(b.RiskyCode)-1]
+			changed = true
+		case len(b.ImpactedServices) > 3:
+			b.ImpactedServices = b.ImpactedServices[:len(b.ImpactedServices)-1]
+			changed = true
+		case len(b.RecentDecisions) > 2:
+			b.RecentDecisions = b.RecentDecisions[:len(b.RecentDecisions)-1]
+			changed = true
+		case len(b.ActiveRules) > 3:
+			b.ActiveRules = b.ActiveRules[:len(b.ActiveRules)-1]
+			changed = true
+		case len(b.DocKnowledge) > 0:
+			b.DocKnowledge = nil
+			changed = true
+		}
+		if !changed {
+			break
+		}
+		b.Truncated = true
+		b.Markdown = RenderOnboardingMarkdown(b)
+	}
+	const truncSuffix = "\n\n... [truncated to budget]"
+	maxChars := maxTokens * 4
+	if maxChars > len(truncSuffix) && len(b.Markdown) > maxChars {
+		b.Markdown = b.Markdown[:maxChars-len(truncSuffix)] + truncSuffix
+		b.Truncated = true
+	} else if len(b.Markdown) > maxChars && maxChars > 0 {
+		b.Markdown = b.Markdown[:maxChars]
+		b.Truncated = true
+	}
+	b.EstimatedTokens = estimateTokenCount(b.Markdown)
+	return b
 }
 
 // RenderOnboardingMarkdown formats an OnboardingBrief as clean, scannable Markdown
@@ -657,6 +742,22 @@ func RenderOnboardingMarkdown(b *OnboardingBrief) string {
 				ref = fmt.Sprintf(" (`%s`)", d.SourceRef)
 			}
 			fmt.Fprintf(&sb, "- **%s**: %s%s\n", d.ID, d.Title, ref)
+		}
+		sb.WriteString("\n")
+	}
+
+	if len(b.DocKnowledge) > 0 {
+		sb.WriteString("## 5c. Non-Normative Documentation Provenance\n")
+		for _, k := range b.DocKnowledge {
+			fmt.Fprintf(&sb, "- **`%s` L%d-%d** (`%s`): %s\n", k.DocumentPath, k.LineStart, k.LineEnd, k.SectionHeading, k.Summary)
+		}
+		sb.WriteString("\n")
+	}
+
+	if len(b.Entrypoints) > 0 {
+		sb.WriteString("## 5d. Discovered Entrypoints\n")
+		for _, ep := range b.Entrypoints {
+			fmt.Fprintf(&sb, "- `%s`\n", ep)
 		}
 		sb.WriteString("\n")
 	}

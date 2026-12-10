@@ -87,7 +87,9 @@ jobs:
         env:
           DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
           GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
-        run: go test -v -race ./...
+        run: |
+          go test -v -race ./...
+          node --test scripts/format_pr_ci_comment.test.js
 
       - name: Execute V5 Truth-First Benchmark Suite
         run: |
@@ -138,6 +140,37 @@ jobs:
             fi
           fi
 
+      - name: Render Bounded PR Assessment Comment
+        if: github.event_name == 'pull_request' && always()
+        run: |
+          node -e "
+            const { buildFromFiles } = require('./scripts/format_pr_ci_comment.js');
+            const runUrl = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}';
+            const res = buildFromFiles({
+              diffPath: 'diff-report.json',
+              impactPath: 'impact-report.json',
+              artifactPaths: ['garuda-baseline.json', 'garuda-pr.json', 'diff-report.json', 'impact-report.json'],
+              outputCommentPath: 'pr-assessment-comment.md',
+              diffExitCode: '${{ steps.garuda_diff.outputs.exit_code || 0 }}',
+              artifactName: 'garuda-ci-assessment-${{ github.run_id }}',
+              runUrl,
+            });
+            console.log('Rendered PR assessment comment:', res.body.length, 'chars');
+          "
+
+      - name: Upload CI Assessment Artifacts
+        if: github.event_name == 'pull_request' && always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: garuda-ci-assessment-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            garuda-baseline.json
+            garuda-pr.json
+            diff-report.json
+            impact-report.json
+            pr-assessment-comment.md
+
       - name: Post Assessment Comment on PR
         if: github.event_name == 'pull_request' && always()
         uses: actions/github-script@v9
@@ -145,84 +178,20 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const fs = require('fs');
-            const marker = '<!-- garuda-ci-comment-marker -->';
-            
-            let diffReport = {};
-            try {
-              diffReport = JSON.parse(fs.readFileSync('diff-report.json', 'utf8'));
-            } catch (e) {
-              diffReport = { summary: { breaking_changes: 0, warnings: 0, additions: 0, removals: 0, modified: 0 } };
+            const { COMMENT_MARKER, MAX_GITHUB_COMMENT_CHARS } = require('./scripts/format_pr_ci_comment.js');
+            const body = fs.readFileSync('pr-assessment-comment.md', 'utf8');
+            if (body.length > MAX_GITHUB_COMMENT_CHARS) {
+              throw new Error(`PR assessment comment exceeded GitHub API limit: ${body.length} > ${MAX_GITHUB_COMMENT_CHARS}`);
             }
-            
-            let impactReport = {};
-            try {
-              impactReport = JSON.parse(fs.readFileSync('impact-report.json', 'utf8'));
-            } catch (e) {
-              impactReport = {};
-            }
-            
-            const summary = diffReport.summary || {};
-            let body = `## 🧠 Garuda CI Quality & Governance Report\n\n`;
-            body += `**Truth-First Benchmark:** ✅ 100% Precision / Recall (20 Fixtures - GAP-20)\n`;
-            body += `**Diff Status:** ${diffReport.status || 'OK'}\n\n`;
-            body += `| Metric | Count |\n| :--- | :--- |\n`;
-            body += `| 🚫 Breaking Changes | **${summary.breaking_changes || 0}** |\n`;
-            body += `| ⚠️ Warnings | ${summary.warnings || 0} |\n`;
-            body += `| ➕ Additions | ${summary.additions || 0} |\n`;
-            body += `| ➖ Removals | ${summary.removals || 0} |\n`;
-            body += `| 🔄 Modified | ${summary.modified || 0} |\n\n`;
-
-            const entityDiffs = diffReport.entity_diffs || [];
-            if (entityDiffs.length > 0) {
-              const added = entityDiffs.filter(e => e.status === 'added');
-              const removed = entityDiffs.filter(e => e.status === 'removed');
-              const modified = entityDiffs.filter(e => e.status === 'modified');
-              body += `<details><summary>Entity Changes (${added.length} added, ${removed.length} removed, ${modified.length} modified)</summary>\n`;
-              if (added.length > 0) {
-                body += `\n**Added (${added.length}):**\n`;
-                added.forEach(ed => { body += `- \`${ed.kind}\` **${ed.name}**\n`; });
-              }
-              if (removed.length > 0) {
-                body += `\n**Removed (${removed.length}):**\n`;
-                removed.forEach(ed => { body += `- \`${ed.kind}\` **${ed.name}**\n`; });
-              }
-              if (modified.length > 0) {
-                body += `\n**Modified (${modified.length}):**\n`;
-                modified.forEach(ed => { body += `- \`${ed.kind}\` **${ed.name}**\n`; });
-              }
-              body += `\n</details>\n`;
-            }
-
-            const relDiffs = diffReport.relationship_diffs || [];
-            if (relDiffs.length > 0) {
-              body += `\n<details><summary>Relationship Graph Changes (${relDiffs.length} edges)</summary>\n\n`;
-              relDiffs.forEach(rd => {
-                body += `- \`${rd.status}\` **${rd.type}** \`${rd.from}\` → \`${rd.to}\`\n`;
-              });
-              body += `\n</details>\n`;
-            }
-
-            if (impactReport.total_affected !== undefined && impactReport.total_affected > 0) {
-              body += `\n### Downstream Blast Radius\n`;
-              body += `**Total Affected Entities:** ${impactReport.total_affected || 0}\n`;
-              if (impactReport.blast_radius) {
-                const critical = impactReport.blast_radius.filter(e => e.severity === 'CRITICAL');
-                const high = impactReport.blast_radius.filter(e => e.severity === 'HIGH');
-                if (critical.length > 0) body += `🚫 **Critical Severity:** ${critical.length}\n`;
-                if (high.length > 0) body += `🔴 **High Severity:** ${high.length}\n`;
-              }
-            }
-
-            body += `\n<details><summary>Full Diff Payload (JSON)</summary>\n\n\`\`\`json\n${JSON.stringify(diffReport, null, 2)}\n\`\`\`\n</details>\n`;
-            body += `\n${marker}`;
 
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
+              per_page: 100,
             });
-            
-            const botComment = comments.find(c => c.body.includes(marker));
+
+            const botComment = comments.find(c => c.body && c.body.includes(COMMENT_MARKER));
             if (botComment) {
               await github.rest.issues.updateComment({
                 owner: context.repo.owner,

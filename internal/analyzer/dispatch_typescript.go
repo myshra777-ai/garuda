@@ -102,6 +102,11 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 			Imports:          tsResult.Stats.Imports,
 			AnalysisComplete: true,
 		},
+		IncrementalStats: &IncrementalStats{
+			CachedFiles:      tsResult.Stats.CachedFiles,
+			ParsedFiles:      tsResult.Stats.ParsedFiles,
+			InvalidatedFiles: append([]string(nil), tsResult.Stats.InvalidatedFiles...),
+		},
 	}
 
 	for _, e := range tsResult.Entities {
@@ -157,6 +162,7 @@ func AnalyzeTypeScriptWorkspace(ctx context.Context, absPath string) (*Result, e
 			From:             r.FromID,
 			To:               r.ToID,
 			Type:             r.ClaimType,
+			IsTypeOnly:       r.IsTypeOnly,
 			Confidence:       r.Confidence,
 			ResolutionStatus: resStatus,
 			ResolutionMethod: resMethod,
