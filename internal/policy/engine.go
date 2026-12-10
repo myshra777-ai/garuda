@@ -179,7 +179,7 @@ func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, 
 				if _, structured := meta["definition_yaml_v1"]; structured {
 					return nil, nil, nil, fmt.Errorf("structured policy %s has no workspace ownership", pid)
 				}
-				if _, structured := meta["then"]; structured {
+				if _, structured := meta["then"]; structured && pid != "warn-missing-runtime" {
 					return nil, nil, nil, fmt.Errorf("legacy structured policy %s has no workspace ownership", pid)
 				}
 				if strings.HasPrefix(stmt, "POLICY:") && pid != "warn-missing-runtime" {
