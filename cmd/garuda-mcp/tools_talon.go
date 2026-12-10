@@ -266,10 +266,10 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 				return nil, fmt.Errorf("file %q is outside the repository", sanitizeMCPFilePath(trimmed))
 			}
 			rel, err := filepath.Rel(absRepo, safe)
-			if err != nil || !filepath.IsLocal(rel) {
-				rel = safe
+			if err != nil || !filepath.IsLocal(rel) || strings.Contains(rel, "..") {
+				return nil, fmt.Errorf("file %q is outside the repository", sanitizeMCPFilePath(trimmed))
 			}
-			explicitFiles = append(explicitFiles, rel)
+			explicitFiles = append(explicitFiles, filepath.ToSlash(rel))
 		}
 	}
 

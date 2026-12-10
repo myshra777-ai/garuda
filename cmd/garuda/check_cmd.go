@@ -218,7 +218,16 @@ var checkCmd = &cobra.Command{
 		}
 
 		if isDiffMode && dErr == nil {
-			diffRes, _ = diff.ResolveTouchedEntities(ctx, st.Pool(), wsID, absDir, mode, checkDiffFlag, deltas)
+			var rErr error
+			diffRes, rErr = diff.ResolveTouchedEntities(ctx, st.Pool(), wsID, absDir, mode, checkDiffFlag, deltas)
+			if rErr != nil {
+				dErr = rErr
+				diffRes = nil
+				if covIn == nil {
+					covIn = &talon.CoverageInputs{}
+				}
+				covIn.DiffError = rErr
+			}
 		}
 		_ = headSHA
 

@@ -9,6 +9,7 @@ package diff
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -193,6 +194,82 @@ func ParseUnifiedDiff(raw string) []FileDelta {
 	return deltas
 }
 
+// ErrInvalidPath is returned when a diff or explicit file path escapes or
+// cannot be confined within the repository root.
+var ErrInvalidPath = errors.New("invalid repository path")
+
+// validateRepoRelativePath ensures rawPath resolves to a clean, slash-separated
+// path strictly local to repoRoot (rejecting empty values, NUL bytes, leading
+// slashes, backslash traversal, and ".." path elements).
+func validateRepoRelativePath(repoRoot, rawPath string) (string, error) {
+	p := strings.TrimSpace(rawPath)
+	if p == "" {
+		return "", fmt.Errorf("%w: empty path", ErrInvalidPath)
+	}
+	if strings.ContainsRune(p, 0) {
+		return "", fmt.Errorf("%w: NUL byte in %q", ErrInvalidPath, rawPath)
+	}
+	slashed := strings.ReplaceAll(p, "\\", "/")
+	if filepath.IsAbs(p) {
+		if strings.TrimSpace(repoRoot) == "" {
+			return "", fmt.Errorf("%w: absolute path %q without repository root", ErrInvalidPath, rawPath)
+		}
+		absRoot, err := filepath.Abs(repoRoot)
+		if err != nil {
+			return "", fmt.Errorf("%w: resolve repository root: %v", ErrInvalidPath, err)
+		}
+		absRoot = filepath.Clean(absRoot)
+		rel, relErr := filepath.Rel(absRoot, filepath.Clean(p))
+		if relErr != nil || !filepath.IsLocal(rel) || strings.Contains(rel, "..") {
+			if realRoot, rErr := filepath.EvalSymlinks(absRoot); rErr == nil && realRoot != absRoot {
+				relReal, relRealErr := filepath.Rel(realRoot, filepath.Clean(p))
+				if relRealErr == nil && filepath.IsLocal(relReal) && !strings.Contains(relReal, "..") {
+					rel = relReal
+					relErr = nil
+				}
+			}
+			if relErr != nil || !filepath.IsLocal(rel) || strings.Contains(rel, "..") {
+				return "", fmt.Errorf("%w: %q escapes repository root", ErrInvalidPath, rawPath)
+			}
+		}
+		slashed = filepath.ToSlash(rel)
+	}
+	if strings.HasPrefix(slashed, "/") {
+		return "", fmt.Errorf("%w: %q escapes repository root", ErrInvalidPath, rawPath)
+	}
+	for _, seg := range strings.Split(slashed, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("%w: %q contains parent traversal", ErrInvalidPath, rawPath)
+		}
+	}
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(strings.TrimPrefix(slashed, "./"))))
+	if clean == "." || clean == "" {
+		return "", fmt.Errorf("%w: %q does not name a file", ErrInvalidPath, rawPath)
+	}
+	osRel := filepath.FromSlash(clean)
+	if !filepath.IsLocal(osRel) || strings.Contains(clean, "..") {
+		return "", fmt.Errorf("%w: %q is not local to repository root", ErrInvalidPath, rawPath)
+	}
+	return clean, nil
+}
+
+// verifyDeletedFileAbsent checks whether cleanRel (already validated as a
+// repository-local path) is absent within rootFS. Symlink escapes and non-ENOENT
+// filesystem errors return ErrInvalidPath rather than reporting absence.
+func verifyDeletedFileAbsent(rootFS *os.Root, cleanRel string) (bool, error) {
+	osRel := filepath.FromSlash(cleanRel)
+	if !filepath.IsLocal(osRel) || strings.Contains(cleanRel, "..") {
+		return false, fmt.Errorf("%w: %q escapes repository root", ErrInvalidPath, cleanRel)
+	}
+	if _, statErr := rootFS.Stat(osRel); statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return true, nil
+		}
+		return false, fmt.Errorf("%w: verify deleted file %q within repository root: %v", ErrInvalidPath, cleanRel, statErr)
+	}
+	return false, nil
+}
+
 // CollectGitDeltas runs git in repoDir to collect FileDeltas according to options:
 //   - staged=true: `git diff --cached --unified=0`
 //   - rev!="":     `git diff --unified=0 <rev>`
@@ -202,15 +279,15 @@ func CollectGitDeltas(repoDir string, staged bool, rev string, explicitFiles []s
 	if len(explicitFiles) > 0 {
 		deltas := make([]FileDelta, 0, len(explicitFiles))
 		for _, f := range explicitFiles {
-			f = strings.TrimSpace(f)
-			if f == "" {
+			if strings.TrimSpace(f) == "" {
 				continue
 			}
-			if rel, err := filepath.Rel(repoDir, f); err == nil && !strings.HasPrefix(rel, "..") {
-				f = rel
+			clean, err := validateRepoRelativePath(repoDir, f)
+			if err != nil {
+				return "files", nil, err
 			}
 			deltas = append(deltas, FileDelta{
-				FilePath: filepath.ToSlash(f),
+				FilePath: clean,
 				Status:   "M",
 				Hunks:    []LineRange{{Start: 1, End: 1_000_000}},
 			})
@@ -344,11 +421,26 @@ func ResolveTouchedEntities(
 	}
 
 	fileSet := make(map[string]FileDelta, len(deltas))
-	for _, d := range deltas {
-		clean := filepath.ToSlash(strings.TrimPrefix(d.FilePath, "./"))
+	normalizedDeltas := make([]FileDelta, len(deltas))
+	for i, d := range deltas {
+		clean, pErr := validateRepoRelativePath(repoRoot, d.FilePath)
+		if pErr != nil {
+			return nil, pErr
+		}
+		d.FilePath = clean
+		if d.OldFilePath != "" {
+			cleanOld, oldErr := validateRepoRelativePath(repoRoot, d.OldFilePath)
+			if oldErr != nil {
+				return nil, oldErr
+			}
+			d.OldFilePath = cleanOld
+		}
+		normalizedDeltas[i] = d
 		fileSet[clean] = d
 		res.TouchedFiles = append(res.TouchedFiles, clean)
 	}
+	deltas = normalizedDeltas
+	res.Deltas = deltas
 	sort.Strings(res.TouchedFiles)
 
 	rows, err := pool.Query(ctx, `
@@ -477,16 +569,35 @@ func ResolveTouchedEntities(
 	}
 	// A cleanly deleted source file has 0 remaining entities after PruneStaleGraph;
 	// if it is absent on disk and has no stale DB entities left, count it as resolved.
+	// Use os.OpenRoot so filesystem checks remain strictly contained within absRoot
+	// (including rejecting symlinks escaping the repository root).
+	var rootFS *os.Root
+	defer func() {
+		if rootFS != nil {
+			_ = rootFS.Close()
+		}
+	}()
 	for _, d := range deltas {
 		if d.Status != "D" || !isSupportedSourceFile(d.FilePath) {
 			continue
 		}
-		clean := filepath.ToSlash(strings.TrimPrefix(d.FilePath, "./"))
+		clean := d.FilePath
 		if resolvedSet[clean] {
 			continue
 		}
 		if absRoot != "" {
-			if _, statErr := os.Stat(filepath.Join(absRoot, filepath.FromSlash(clean))); os.IsNotExist(statErr) {
+			if rootFS == nil {
+				var rootErr error
+				rootFS, rootErr = os.OpenRoot(absRoot)
+				if rootErr != nil {
+					return nil, fmt.Errorf("open repository root %q: %w", repoRoot, rootErr)
+				}
+			}
+			absent, checkErr := verifyDeletedFileAbsent(rootFS, clean)
+			if checkErr != nil {
+				return nil, checkErr
+			}
+			if absent {
 				resolvedSet[clean] = true
 				res.ResolvedFiles = append(res.ResolvedFiles, clean)
 			}

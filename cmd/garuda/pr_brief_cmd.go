@@ -114,7 +114,12 @@ owners, and renders a concise Markdown or JSON PR Change Brief.`,
 			}
 			diffScope = mode
 			if dErr == nil {
-				diffRes, _ := diff.ResolveTouchedEntities(ctx, st.Pool(), wsID, absDir, mode, prBriefDiffFlag, deltas)
+				diffRes, rErr := diff.ResolveTouchedEntities(ctx, st.Pool(), wsID, absDir, mode, prBriefDiffFlag, deltas)
+				if rErr != nil {
+					covIn.DiffError = rErr
+					covIn.GraphAvailable = false
+					diffRes = nil
+				}
 				if diffRes != nil {
 					diffScope = diffRes.Mode
 					touchedFiles = diffRes.TouchedFiles

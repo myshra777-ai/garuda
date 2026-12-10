@@ -244,9 +244,10 @@ func TraceServiceImpact(
 					epClass = "INFERENCE"
 				}
 
-				chain := make([]string, len(curr.reverseChain), len(curr.reverseChain)+1)
-				copy(chain, curr.reverseChain)
-				chain = append(chain, consumerMeta.Name)
+				chain, ok := growChain(curr.reverseChain, consumerMeta.Name)
+				if !ok {
+					continue
+				}
 
 				sev := classifySeverity(edge, consumerMeta, nextDepth, epClass, cumConf)
 				candidate := reachedNode{

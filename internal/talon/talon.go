@@ -827,8 +827,13 @@ func RunGuard(
 	}
 
 	var diffRes *diff.TargetResolution
-	if pool != nil {
-		diffRes, _ = diff.ResolveTouchedEntities(ctx, pool, workspaceID, absRepo, mode, opts.DiffRev, deltas)
+	if pool != nil && deltaErr == nil {
+		var resolveErr error
+		diffRes, resolveErr = diff.ResolveTouchedEntities(ctx, pool, workspaceID, absRepo, mode, opts.DiffRev, deltas)
+		if resolveErr != nil {
+			deltaErr = resolveErr
+			diffRes = nil
+		}
 	}
 
 	sevMap := map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
@@ -1119,7 +1124,7 @@ func RunGuard(
 		_ = os.WriteFile(filepath.Join(garudaDir, "LAST_DECISION.env"), []byte(envLines), 0644)
 	}
 
-	if guardCacheKey != "" {
+	if guardCacheKey != "" && deltaErr == nil {
 		storeCachedGuardVerdict(guardCacheKey, verdict)
 	}
 	return verdict, nil

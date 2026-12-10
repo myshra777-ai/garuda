@@ -166,9 +166,10 @@ func ComputeBlastRadius(
 				epistemicClass = "INFERENCE"
 			}
 
-			newChain := make([]string, len(curr.chain), len(curr.chain)+1)
-			copy(newChain, curr.chain)
-			newChain = append(newChain, consumerMeta.Name)
+			newChain, ok := growChain(curr.chain, consumerMeta.Name)
+			if !ok {
+				continue
+			}
 
 			severity := classifySeverity(edge, consumerMeta, nextDepth, epistemicClass, cumulativeConf)
 
