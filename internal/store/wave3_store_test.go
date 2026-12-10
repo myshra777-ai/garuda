@@ -17,14 +17,14 @@ import (
 func TestWave3_DocKnowledgeDirectivesAndResolvedInspect(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
-		dbURL = "postgres://test:test@127.0.0.1:5433/garuda_wave3_engine?sslmode=disable"
+		t.Skip("DATABASE_URL not set; integration database required")
 	}
 	ctx := context.Background()
 	st, err := NewPostgresStore(dbURL)
 	if err != nil {
-		t.Skipf("skipping Wave 3 DB integration test (connect failed: %v)", err)
+		t.Fatalf("connect to integration database: %v", err)
 	}
-	defer st.Close()
+	t.Cleanup(st.Close)
 
 	tenantID := uuid.New()
 	wsName := "wave3-store-test-" + uuid.NewString()[:8]
