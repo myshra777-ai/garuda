@@ -42,7 +42,7 @@ func TestNonFixtureWhere_RelativeToRepoRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pgxpool: %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 
 	ctx := context.Background()
 	tenantID := uuid.New()

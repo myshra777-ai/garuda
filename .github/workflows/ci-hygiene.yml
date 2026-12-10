@@ -83,14 +83,17 @@ jobs:
           go-version-file: go.mod
       - run: go build ./...
       - run: go vet ./...
-      - name: Prepare isolated integration test database
-        env:
-          DATABASE_URL: postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable
+      - name: Run race tests with a fresh migrated database per package
         run: |
           set -euo pipefail
-          for migration in migrations/*.sql; do
-            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
+          admin_url="postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable"
+          for package in ./cmd/garuda ./cmd/garuda-api ./internal/api ./internal/policy ./internal/store; do
+            name="$(basename "$package" | tr '-' '_')"
+            db="garuda_ci_$name"
+            psql "$admin_url" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$db\""
+            export DATABASE_URL="postgres://test:test@127.0.0.1:5433/$db?sslmode=disable"
+            for migration in migrations/*.sql; do
+              psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$migration"
+            done
+            go test -race -count=1 "$package"
           done
-      - env:
-          DATABASE_URL: postgres://test:test@127.0.0.1:5433/garuda_test?sslmode=disable
-        run: go test -race -count=1 ./cmd/garuda ./cmd/garuda-api ./internal/api ./internal/policy ./internal/store
