@@ -183,6 +183,10 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 		}
 	}
 
+	// Bind exact manifest and transitive workspace hashes into MultiModuleImporter
+	// so gcexportdata caching invalidates accurately across edits and go.mod/go.work updates.
+	imp.SetLocalCompositeHashes(manifestDigest, packageHashes)
+
 	for _, pkgPath := range packagesToParse {
 		dirPath := ws.PackageRoots[pkgPath]
 		entries, err := os.ReadDir(dirPath)
@@ -435,7 +439,9 @@ func computeWorkspaceManifestHash(ws *WorkspaceContext) []byte {
 	return h.Sum(nil)
 }
 
-func scanLocalGoPackageImports(dirPath string, goBuildCtx interface{ MatchFile(string, string) (bool, error) }, ws *WorkspaceContext) []string {
+func scanLocalGoPackageImports(dirPath string, goBuildCtx interface {
+	MatchFile(string, string) (bool, error)
+}, ws *WorkspaceContext) []string {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil || ws == nil {
 		return nil

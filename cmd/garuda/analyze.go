@@ -741,16 +741,26 @@ func handleAnalyze(path string) {
 					invSet[f] = true
 				}
 			}
-			for _, f := range incrPlan.dbDependents {
-				if !delSet[f] {
-					invSet[f] = true
-				}
-			}
 			if result.IncrementalStats != nil {
 				for _, f := range result.IncrementalStats.InvalidatedFiles {
 					if !delSet[f] {
 						invSet[f] = true
 					}
+				}
+			}
+			var depCandidates []string
+			for _, f := range incrPlan.dbDependents {
+				if !delSet[f] && !invSet[f] {
+					depCandidates = append(depCandidates, f)
+				}
+			}
+			if len(depCandidates) > 0 {
+				filteredDeps, fErr := st.FilterFilesNeedingSync(persistCtx, tenantUUID, workspaceID, repoID, absPath, result, depCandidates)
+				if fErr != nil {
+					filteredDeps = depCandidates
+				}
+				for _, f := range filteredDeps {
+					invSet[f] = true
 				}
 			}
 			invalidatedFiles := make([]string, 0, len(invSet))

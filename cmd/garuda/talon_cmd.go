@@ -22,6 +22,7 @@ var (
 	talonWorkspaceFlag     string
 	talonPoliciesDirFlag   string
 	talonTargetFlag        string
+	talonRepoDirFlag       string
 	talonStagedFlag        bool
 	talonDiffFlag          string
 	talonFilesFlag         string
@@ -191,9 +192,10 @@ var talonContractCmd = &cobra.Command{
 }
 
 var talonBriefCmd = &cobra.Command{
-	Use:   "brief [target_symbol_or_file]",
-	Short: "Emit deterministic pre-flight context, blast radius, and ADR rules before editing",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "brief [target_symbol_or_file]",
+	Aliases: []string{"pre-edit", "pre_edit"},
+	Short:   "Emit deterministic pre-flight context, blast radius, and ADR rules before editing",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		target := talonTargetFlag
 		if len(args) > 0 && target == "" {
@@ -252,11 +254,15 @@ var talonBriefCmd = &cobra.Command{
 }
 
 var talonGuardCmd = &cobra.Command{
-	Use:   "guard [repo_dir]",
-	Short: "Run incremental AST re-indexing + diff-scoped policy & ADR verification + build receipt + self-repair output",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "guard [repo_dir]",
+	Aliases: []string{"verify-edit", "verify_edit"},
+	Short:   "Run incremental AST re-indexing + diff-scoped policy & ADR verification + build receipt + self-repair output",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		repoDir := "."
+		repoDir := strings.TrimSpace(talonRepoDirFlag)
+		if repoDir == "" {
+			repoDir = "."
+		}
 		if len(args) > 0 {
 			repoDir = args[0]
 		}
@@ -501,6 +507,7 @@ func init() {
 	talonBriefCmd.Flags().StringVar(&talonTargetFlag, "target", "", "Target symbol or file path")
 
 	talonGuardCmd.Flags().BoolVar(&talonStagedFlag, "staged", false, "Check staged git index changes")
+	talonGuardCmd.Flags().StringVar(&talonRepoDirFlag, "repo-dir", "", "Target repository directory (MCP parity with verify_edit)")
 	talonGuardCmd.Flags().StringVar(&talonDiffFlag, "diff", "", "Git revision or range to check")
 	talonGuardCmd.Flags().StringVar(&talonFilesFlag, "files", "", "Comma-separated list of modified files")
 	talonGuardCmd.Flags().StringVar(&talonTagsFlag, "tags", "", "Comma-separated build tags / environment markers")

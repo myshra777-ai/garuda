@@ -24,16 +24,18 @@ import (
 // packages), falling back to stdlib/installed packages via default toolchain importer.
 // Any package that cannot be resolved offline is recorded explicitly rather than stubbed.
 type MultiModuleImporter struct {
-	mu             sync.RWMutex
-	fset           *token.FileSet
-	ws             *WorkspaceContext
-	buildCtx       *build.Context
-	packages       map[string]*types.Package
-	inProgress     map[string]bool
-	failed         map[string]error
-	unresolved     map[string]string
-	externalErrors int
-	fallback       types.Importer
+	mu              sync.RWMutex
+	fset            *token.FileSet
+	ws              *WorkspaceContext
+	buildCtx        *build.Context
+	packages        map[string]*types.Package
+	inProgress      map[string]bool
+	failed          map[string]error
+	unresolved      map[string]string
+	externalErrors  int
+	fallback        types.Importer
+	manifestDigest  []byte
+	localCompHashes map[string]string
 }
 
 // NewMultiModuleImporter creates an authoritative cross-module type importer.
@@ -184,6 +186,21 @@ func (imp *MultiModuleImporter) ImportFrom(path, srcDir string, mode types.Impor
 		imp.mu.Unlock()
 	}()
 
+	// 3b. Try content-addressed gcexportdata disk cache (keyed by compiler version,
+	// build constraints, go.mod/go.work manifest, and transitive hashes) before parsing source.
+	cacheKey, cacheOK := imp.computeExportCacheKey(path, dirPath, isExternal)
+	if cacheOK {
+		if cachedPkg, cachedExtErrs, hit := imp.tryLoadExportCache(cacheKey, path, dirPath); hit {
+			imp.mu.Lock()
+			imp.packages[path] = cachedPkg
+			if isExternal && cachedExtErrs > 0 {
+				imp.externalErrors += cachedExtErrs
+			}
+			imp.mu.Unlock()
+			return cachedPkg, nil
+		}
+	}
+
 	// 4. Parse non-test Go source files in the target package directory
 	files, pkgName, err := imp.parseWorkspacePackageFiles(dirPath)
 	if err != nil {
@@ -208,28 +225,29 @@ func (imp *MultiModuleImporter) ImportFrom(path, srcDir string, mode types.Impor
 		return nil, noFilesErr
 	}
 
-	// 5. Type-check package with multi-module importer
+	// 5. Type-check package signatures & exports with multi-module importer.
+	// Imported dependency packages only provide Scope/types/methods for callers;
+	// skipping function bodies and intermediate AST info maps preserves full
+	// exported type accuracy while avoiding redundant transitive body checking.
 	pkg := types.NewPackage(path, pkgName)
 	var extErrCount int
+	var hasTypeErr bool
 	conf := types.Config{
-		Importer: imp,
+		Importer:         imp,
+		IgnoreFuncBodies: true,
 		Error: func(err error) {
+			hasTypeErr = true
 			if isExternal {
 				extErrCount++
 			}
 		},
 	}
 
-	info := &types.Info{
-		Types: make(map[ast.Expr]types.TypeAndValue),
-		Defs:  make(map[*ast.Ident]types.Object),
-		Uses:  make(map[*ast.Ident]types.Object),
-	}
-
-	checker := types.NewChecker(&conf, imp.fset, pkg, info)
+	checker := types.NewChecker(&conf, imp.fset, pkg, nil)
 	if err := checker.Files(files); err != nil {
 		// Non-fatal: type errors during cross-module checking still produce partial types.Package,
 		// while preserving incomplete external dependency error counts for AnalysisComplete.
+		hasTypeErr = true
 	}
 
 	imp.mu.Lock()
@@ -238,6 +256,9 @@ func (imp *MultiModuleImporter) ImportFrom(path, srcDir string, mode types.Impor
 		imp.externalErrors += extErrCount
 	}
 	imp.mu.Unlock()
+	if cacheOK && !hasTypeErr {
+		imp.saveExportCache(cacheKey, path, pkg, extErrCount)
+	}
 
 	return pkg, nil
 }
@@ -274,7 +295,7 @@ func (imp *MultiModuleImporter) parseWorkspacePackageFiles(dirPath string) ([]*a
 			return nil, "", err
 		}
 
-		fileAst, err := parser.ParseFile(imp.fset, filePath, src, parser.ParseComments)
+		fileAst, err := parser.ParseFile(imp.fset, filePath, src, 0)
 		if err != nil {
 			return nil, "", err
 		}
