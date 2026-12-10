@@ -5,9 +5,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,7 +80,18 @@ func (s *MCPServer) recordToolCall(ctx context.Context, toolName string, duratio
 		errMsg = toolErr.Error()
 	}
 
-	argsSummary, _ := json.Marshal(filterArgs(toolName, args))
+	filteredInput := make(map[string]interface{}, len(args)+1)
+	for k, v := range args {
+		filteredInput[k] = v
+	}
+	if (strings.EqualFold(toolName, "garuda.handoff") || strings.EqualFold(toolName, "garuda_handoff")) &&
+		filteredInput["checkpoint_data"] != nil && filteredInput["checkpoint_digest"] == nil {
+		if rawCP, mErr := json.Marshal(filteredInput["checkpoint_data"]); mErr == nil {
+			sum := sha256.Sum256(rawCP)
+			filteredInput["checkpoint_digest"] = "sha256:" + hex.EncodeToString(sum[:])[:16]
+		}
+	}
+	argsSummary, _ := json.Marshal(filterArgs(toolName, filteredInput))
 
 	writeCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()

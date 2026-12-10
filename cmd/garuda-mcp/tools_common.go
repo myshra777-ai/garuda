@@ -455,7 +455,12 @@ func QueryCanonicalEntityEdges(ctx context.Context, pool *pgxpool.Pool, workspac
 	}
 
 	outRows, outErr := pool.Query(ctx, `
-		SELECT COALESCE(e.name, c.to_entity_id::text), c.claim_type,
+		SELECT CASE
+		         WHEN COALESCE(e.package, '') <> '' AND COALESCE(e.name, '') <> '' AND POSITION('.' IN e.name) = 0 AND POSITION('/' IN e.name) = 0
+		           THEN regexp_replace(e.package, '^.*/', '') || '.' || e.name
+		         ELSE COALESCE(e.name, c.to_entity_id::text)
+		       END,
+		       c.claim_type,
 		       COALESCE(e.file_path, ''), COALESCE(e.line_start, 0)
 		FROM claims c
 		LEFT JOIN entities e ON e.id = c.to_entity_id
@@ -463,11 +468,13 @@ func QueryCanonicalEntityEdges(ctx context.Context, pool *pgxpool.Pool, workspac
 		ORDER BY c.claim_type ASC, e.name ASC
 	`, workspaceID, entUUID)
 	if outErr == nil {
+		seenOut := make(map[string]bool)
 		for outRows.Next() {
 			var toName, ctype, fpath string
 			var ln int
 			if outRows.Scan(&toName, &ctype, &fpath, &ln) == nil {
 				cleanF := sanitizeMCPFilePath(fpath)
+				seenOut[ctype+"|"+toName] = true
 				outgoing = append(outgoing, CanonicalRelRow{
 					From:      entityName,
 					To:        toName,
@@ -480,6 +487,44 @@ func QueryCanonicalEntityEdges(ctx context.Context, pool *pgxpool.Pool, workspac
 			}
 		}
 		outRows.Close()
+
+		// Also surface file/module-level IMPORTS belonging to the inspected entity's source file.
+		var rawFile string
+		if pool.QueryRow(ctx, `SELECT COALESCE(file_path, '') FROM entities WHERE workspace_id = $1 AND id = $2`, workspaceID, entUUID).Scan(&rawFile) == nil && rawFile != "" {
+			modRows, mErr := pool.Query(ctx, `
+				SELECT COALESCE(t.name, c.to_entity_id::text), c.claim_type,
+				       COALESCE(t.file_path, ''), COALESCE(t.line_start, 0)
+				FROM claims c
+				JOIN entities mod ON mod.id = c.from_entity_id
+				LEFT JOIN entities t ON t.id = c.to_entity_id
+				WHERE c.workspace_id = $1 AND mod.file_path = $2 AND mod.id <> $3 AND c.claim_type = 'IMPORTS'
+				ORDER BY t.name ASC
+			`, workspaceID, rawFile, entUUID)
+			if mErr == nil {
+				for modRows.Next() {
+					var toName, ctype, fpath string
+					var ln int
+					if modRows.Scan(&toName, &ctype, &fpath, &ln) == nil {
+						key := ctype + "|" + toName
+						if seenOut[key] {
+							continue
+						}
+						seenOut[key] = true
+						cleanF := sanitizeMCPFilePath(fpath)
+						outgoing = append(outgoing, CanonicalRelRow{
+							From:      entityName,
+							To:        toName,
+							Type:      ctype,
+							File:      cleanF,
+							Line:      ln,
+							Snippet:   ExtractSourceSnippet(cleanF, ln),
+							Direction: "outgoing",
+						})
+					}
+				}
+				modRows.Close()
+			}
+		}
 	}
 
 	return incoming, outgoing
