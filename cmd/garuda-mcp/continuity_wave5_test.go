@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 	"github.com/myshra777-ai/garuda/internal/types"
 )
 
@@ -22,6 +23,9 @@ func TestWave5ContinuityPrimitives_InspectNonConsumingAndDriftCannotBypassSecuri
 	}
 	if dbURL == "" {
 		t.Skip("skipping DB-backed Wave 5 MCP continuity test: DATABASE_URL unset")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	st, err := store.NewPostgresStore(dbURL)
 	if err != nil {

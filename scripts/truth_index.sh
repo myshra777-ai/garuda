@@ -7,6 +7,28 @@ set -e
 PROJECT_ROOT=$(pwd)
 REPORT_FILE="garuda_truth_index_$(date +%Y%m%d_%H%M%S).md"
 DATABASE_URL="${DATABASE_URL:-postgres://test:test@localhost:5433/garuda_test?sslmode=disable}"
+export DATABASE_URL
+
+# Every psql call below used to pass "$DATABASE_URL" (with its embedded password)
+# directly as a positional argument — visible to any local user via `ps`/
+# `/proc/<pid>/cmdline` for as long as that psql process runs. PGPASSWORD is exported
+# instead, and DATABASE_URL is rewritten in place to the same connection with its
+# credentials stripped, so every existing `psql "$DATABASE_URL" ...` call site below
+# needed no other change.
+if command -v python3 &>/dev/null; then
+  PGPASSWORD="$(python3 -c "import os,urllib.parse as u; print(u.urlparse(os.environ['DATABASE_URL']).password or '')" 2>/dev/null)"
+  export PGPASSWORD
+  DATABASE_URL="$(python3 -c "
+import os, urllib.parse as u
+p = u.urlparse(os.environ['DATABASE_URL'])
+netloc = p.hostname or ''
+if p.port:
+    netloc += ':' + str(p.port)
+if p.username:
+    netloc = p.username + '@' + netloc
+print(u.urlunparse((p.scheme, netloc, p.path, p.params, p.query, p.fragment)))
+" 2>/dev/null || echo "$DATABASE_URL")"
+fi
 
 echo "📊 Generating Garuda Truth Index..."
 echo "Project root: $PROJECT_ROOT"

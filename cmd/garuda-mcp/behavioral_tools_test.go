@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 	"github.com/myshra777-ai/garuda/internal/version"
 )
 
@@ -142,7 +143,9 @@ func TestAll60RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 
 	srv := &MCPServer{clientName: "behavioral-test-suite"}
 	if dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); dbURL != "" {
-		if pgStore, err := store.NewPostgresStore(dbURL); err == nil {
+		if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+			t.Logf("skipping optional DB-backed setup: %v", err)
+		} else if pgStore, err := store.NewPostgresStore(dbURL); err == nil {
 			srv.store = pgStore
 			defer pgStore.Close()
 		}
@@ -330,7 +333,9 @@ func TestEndToEndAgentContinuityWorkflow_TaskHandoffResumeAndBriefing(t *testing
 
 	srv := &MCPServer{clientName: "continuity-agent-alpha"}
 	if dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); dbURL != "" {
-		if pgStore, err := store.NewPostgresStore(dbURL); err == nil {
+		if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+			t.Logf("skipping optional DB-backed setup: %v", err)
+		} else if pgStore, err := store.NewPostgresStore(dbURL); err == nil {
 			srv.store = pgStore
 			defer pgStore.Close()
 		}

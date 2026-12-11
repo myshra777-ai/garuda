@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 // getTestMCPServer returns an MCPServer backed by a real database, or
@@ -29,6 +30,9 @@ func getTestMCPServer(t *testing.T) *MCPServer {
 	}
 	if dbURL == "" {
 		t.Skip("skipping DB-backed MCP test: neither GARUDA_TEST_DATABASE_URL nor DATABASE_URL is set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 
 	s, err := store.NewPostgresStore(dbURL)

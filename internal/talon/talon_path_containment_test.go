@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func TestRunGuard_PropagatesInvalidPathToCoverageGate(t *testing.T) {
@@ -21,6 +22,9 @@ func TestRunGuard_PropagatesInvalidPathToCoverageGate(t *testing.T) {
 	}
 	if dbURL == "" {
 		t.Skip("skipping DB-backed Talon containment test: neither GARUDA_TEST_DATABASE_URL nor DATABASE_URL is set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 
 	st, err := store.NewPostgresStore(dbURL)

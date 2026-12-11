@@ -12,12 +12,17 @@ import (
 	"testing"
 
 	_ "github.com/lib/pq"
+
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func TestSchema_IndexesAndInvariants(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Skip("DATABASE_URL not set; skipping database schema validation test")
+	}
+	if err := testsafety.RequireDisposableDatabase(dsn); err != nil {
+		t.Fatal(err)
 	}
 
 	db, err := sql.Open("postgres", dsn)

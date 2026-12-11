@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func getTestPostgresStore(t *testing.T) *store.PostgresStore {
@@ -27,6 +28,9 @@ func getTestPostgresStore(t *testing.T) *store.PostgresStore {
 	}
 	if dbURL == "" {
 		t.Skip("skipping PostgreSQL tenant isolation test: GARUDA_TEST_DATABASE_URL not set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 
 	pgStore, err := store.NewPostgresStore(dbURL)

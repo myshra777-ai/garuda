@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 // TestHandleDashboardPRBrief_TargetsLatestDiffAndLoadsCodeowners verifies that
@@ -27,6 +28,9 @@ func TestHandleDashboardPRBrief_TargetsLatestDiffAndLoadsCodeowners(t *testing.T
 	}
 	if dbURL == "" {
 		t.Skip("DATABASE_URL not set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 
 	pgStore, err := store.NewPostgresStore(dbURL)
