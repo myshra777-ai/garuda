@@ -10,3 +10,7 @@ Reproduce from this evidence directory with `bash checkouts.sh ./frozen`, then s
 
 
 Phase Two historical governance parity was 3/12. The original database snapshot is unavailable. Phase Seven's public evidence remains available. [Phase Seven evidence](https://github.com/myshra777-ai/garuda/tree/6dcf456d2f5077cabcf2b22a6b0fd71bb114bfd5/docs/benchmarks/phase-seven-engine)
+
+## Artifact identity clarification (12 December 2026)
+
+The historical README records executable SHA-256 `4de4bedc9308d8c10e28db96deb687d85fdf99a30d84397bf71a17f36e40f268`; [corpus.json](corpus.json) records `6c93ab3651a3cf607003b4d910722e4648b3512bceaaa000ab55d7f0da225b82`. These values differ. Both original records are preserved pending reconciliation against the release archive, extracted binary, published checksums, build configuration and original logs. Do not assume archive and executable hashes are interchangeable or that either value alone establishes exact artifact identity. The historical measured denominators are unchanged.

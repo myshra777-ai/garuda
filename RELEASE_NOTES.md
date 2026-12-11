@@ -1,6 +1,8 @@
-# Garuda Engine — development update (11 December 2026)
+# Garuda Engine — development update (12 December 2026)
 
 The cumulative [Engine source update #195](https://github.com/myshra777-ai/garuda/pull/195) is merged. It improves supported extraction, local document retrieval, incremental analysis, policy and MCP workflows and CI reporting. Four PR workflows passed. This is not an announcement of a stable 2.0.0 artifact. See [current development evidence](docs/benchmarks/DECEMBER_2026_UPDATE.md), [limitations](docs/LIMITATIONS.md), and [published releases](https://github.com/myshra777-ai/garuda/releases). Back up existing workspaces and validate upgrade behavior before adopting a candidate.
+
+On 12 December, [#202](https://github.com/myshra777-ai/garuda/pull/202) and [#203](https://github.com/myshra777-ai/garuda/pull/203) were merged, covering test/database safety and build provenance respectively. Merged source does not establish deployed or stable-artifact acceptance. The published stable release at this audit was 1.9.16; the current source version metadata names 2.0.0. Treat GitHub release status and artifact identity separately from source version metadata. No new stable release is announced here.
 
 # Garuda v1.9.16
 

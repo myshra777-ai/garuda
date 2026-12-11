@@ -1,6 +1,8 @@
 # yaml-language-server: $schema=none
-version: "1.9.9"
-last_updated: "2026-11-01"
+version: "1.9.16"
+last_updated: "2026-12-12"
+# Selective historical Engine capability catalog, not a release manifest.
+# See docs/CAPABILITIES.md for the full matrix and candidate boundaries.
 
 categories:
   - name: "Multi-Language AST, Incremental Sync & Call-Graph Extraction"
@@ -32,7 +34,7 @@ categories:
 
       - name: "Incremental Working-Tree Re-Index (garuda analyze --incremental)"
         status: "production"
-        verification_tier: "Sub-Second Dirty File Sync"
+        verification_tier: "Workload-dependent dirty-file sync; see December engineering update"
         supported_semantics: "Shared in-memory package caching and targeted file re-indexing for uncommitted edits"
         invariant: "Deterministic Graph Parity"
 
@@ -61,13 +63,13 @@ categories:
         status: "production"
         verification_tier: "Recursive SQL CTEs"
         supported_semantics: "transitive_claim_exists, layer_violation, cycle_exists, blast_radius_exceeds"
-        invariant: "Zero Hidden Coupling"
+        invariant: "Supported graph-visible coupling"
 
       - name: "3-State Edge-Level Runtime Drift & Contradiction Engine"
         status: "production"
         verification_tier: "10/10 Controlled Contradiction Suite"
         supported_semantics: "Edge-level caller+callee corroboration (SUPPORTED, UNVERIFIED, CONTRADICTED)"
-        invariant: "Automatic Quarantine"
+        invariant: "Scoped contradiction detection"
 
       - name: "RFC 6962 Cryptographic Merkle Verification"
         status: "production"
@@ -75,14 +77,14 @@ categories:
         supported_semantics: "VerifyDecisionCryptographic, VerifyEvaluation, dual-tier epoch snapshots"
         invariant: "Cryptographic Tamper-Evidence"
 
-  - name: "Garuda Talon Active Agent Harness, Universal Runtime & 54-Tool MCP Surface"
+  - name: "Garuda Talon Active Agent Harness, Universal Runtime & 60-Tool MCP Surface"
     description: "Active pre-edit and post-edit enforcement across Cursor, Claude Code, Codex, Windsurf, and Git hooks with 1-command cross-OS provisioning"
     capabilities:
       - name: "One-Command Installer & Doctor (install.ps1, install.sh, garuda doctor)"
         status: "beta"
         verification_tier: "Linux exercised end to end; Windows parse-checked and contract-tested in CI; macOS, ChromeOS and Termux pending (see INSTALL.md)"
         supported_semantics: "Provisions portable Go and PostgreSQL in user space when they are missing, builds CGO_ENABLED=0 pure-Go binaries, serves the PWA manifest/service-worker, and repairs the local runtime (garuda doctor --fix)"
-        invariant: "No Admin or Pre-Installed Go/PostgreSQL Required"
+        invariant: "Supported installer paths; prerequisites vary"
 
       - name: "Active Contract & Hook Installer (garuda talon init)"
         status: "production"
@@ -100,4 +102,4 @@ categories:
         status: "production"
         verification_tier: "internal/talon + End-to-End Harness Verification"
         supported_semantics: "Incremental AST re-index on dirty files, net-new policy & ADR verification, structured Self-Repair Prompt generation, and supervisor retry loop"
-        invariant: "Zero Unverified Merges"
+        invariant: "Configured gate; hooks are bypassable"

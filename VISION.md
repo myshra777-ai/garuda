@@ -2,7 +2,7 @@
 
 **Your software. Your rules. Any compatible AI agent.**
 
-Garuda's mission is to make engineering knowledge durable, verifiable and usable at the moment software changes. We are building a model-independent software intelligence and change-control plane, not another coding assistant, general-purpose search engine or security scanner.
+Garuda's mission is to make engineering knowledge durable, verifiable and usable at the moment software changes. We are building a model-independent institutional software intelligence, knowledge and governance platform, not another coding assistant, general-purpose search engine or security scanner.
 
 ## The problem
 
@@ -31,6 +31,10 @@ Consider a fictional automated-payments feature requested in 2023, shipped in PR
 4. **Execution:** after human approval, Harness would plan bounded work, recheck the diff with Engine, and preserve the relevant evidence and decision in Teams.
 
 This example describes the target workflow, not a shipped connector or an actual customer result.
+
+## Business logic is institutional knowledge
+
+A passing build does not establish that teams use the same business metric, that an architectural decision is still valid, or that current infrastructure matches its documentation. Garuda connects supported evidence across these boundaries. The released Engine offers supplied-value discrepancy comparison and candidate-symbol review; human domain validation remains required. The longer-term Knowledge Base would connect approved metric definitions and their historical decisions to the implementations and evidence that evolve over time.
 
 ## Principles
 

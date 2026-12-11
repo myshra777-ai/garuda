@@ -11,6 +11,7 @@ Updated 11 December 2026. This matrix describes intended packaging and present a
 | Local PR brief, service/owner mapping | Released | Uses Engine | Uses Engine | Uses Engine |
 | Contract scan, overview, supplied OTel reconciliation | Released | Uses Engine | Uses Engine | Uses Engine |
 | Local change history, briefs, PDF ingest and detailed summary report | Released within Engine scope | Uses Engine | Uses Engine | Uses Engine |
+| Local supplied-value business discrepancy review, candidate-symbol ranking and scoped decision checks | Released within Engine scope | Uses Engine | Uses Engine | Uses Engine |
 | Local Merkle evidence verification | Released | Uses Engine | Uses Engine | Uses Engine |
 | Hosted GitHub App ownership routing and change briefs | — | Candidate | Teams integration | Planned offering |
 | Cross-repo org graph and central policy management | — | Candidate / development | Teams integration | Planned |

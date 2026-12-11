@@ -8,6 +8,8 @@ Each Garuda release records user-visible capability boundaries, changes, verific
 
 [Garuda progress over time](../GARUDA_PROGRESS.md) documents RC1, subsequent research and merged AGY changes. The December 11 cumulative [#195](https://github.com/myshra777-ai/garuda/pull/195) source update is merged, with four successful PR workflows. It includes extraction, local knowledge retrieval, incremental indexing, policy and continuity improvements. This is not a new stable release entry. See [dated engineering evidence](benchmarks/DECEMBER_2026_UPDATE.md) and the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest).
 
+On 12 December, [#202](https://github.com/myshra777-ai/garuda/pull/202) and [#203](https://github.com/myshra777-ai/garuda/pull/203) were merged, covering test/database safety and build provenance respectively. Merged source does not establish deployed or stable-artifact acceptance. The published stable release at this audit was 1.9.16; the current source version metadata names 2.0.0. Treat GitHub release status and artifact identity separately from source version metadata. No new stable release is announced here.
+
 ## v1.9.16 — 2026-12-04 (P5 Contract Intelligence, P7 Runtime OTel Reconciliation, 60 MCP Tools & Truth Sync)
 
 ### 1. What Was Broken (and How It Was Found)

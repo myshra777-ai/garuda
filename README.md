@@ -5,8 +5,8 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Software Intelligence &amp; Change Control</strong><br>
-  <em>Garuda connects code, cloud and engineering knowledge so teams and AI agents understand what changes affect and verify changes against approved rules.</em><br>
+  <strong>Institutional Software Intelligence, Knowledge &amp; Governance</strong><br>
+  <em>Garuda connects software, business logic, infrastructure and engineering knowledge so organizations understand what changes affect and govern humans and AI agents independently of model providers.</em><br>
   <strong>Understand</strong> the full graph &middot; <strong>Anticipate</strong> what changes affect &middot; <strong>Build</strong> with deterministic, zero-token verification and RFC 6962 Merkle receipts.
 </p>
 
@@ -38,7 +38,7 @@
 
 ## Start here
 
-**Garuda helps people and AI agents understand a software system before changing it.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
+**Garuda is an institutional software intelligence, knowledge and governance platform.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
 
 - [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
 - [Release history](https://github.com/myshra777-ai/garuda/releases) — stable and historical prerelease downloads, including the December policy and distribution corrections.
@@ -62,8 +62,10 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 - **Keeps a record you can trust.** Supported checks record tamper-evident evidence; coverage and provenance describe what was checked.
 - **Posts a PR Change Brief with service & owner impact.** Traces modified symbols backwards to HTTP/CLI/service entrypoints via `services.yaml` and `CODEOWNERS`, posts one idempotent PR comment (with optional branded `garuda[bot]` App support), and can fail on BLOCK or REVIEW.
 - **Verifies API contracts & live OTel runtime (`P5` & `P7`).** Runs `garuda contract scan|diff` across OpenAPI, Protobuf, and GraphQL specs to catch contractual holes, undocumented endpoints, and ghost dependencies, and `garuda runtime reconcile` to reconcile indexed symbols against supplied OpenTelemetry trace exports.
+- **Supports business-logic review.** Compare supplied cross-team metric figures, inspect candidate implementation symbols and contextual weights, surface graph-visible criticality and record human reconciliation. [Data & Logic Audit](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md) explains what is and is not automatically inferred.
+- **Preserves decision and execution context.** Local change history, document intelligence and scoped decision contradiction checks underpin the planned self-maintaining Knowledge Base. Teams and Harness commercial controls remain candidates.
 
-## The Garuda Platform: Engine · Teams · Harness
+## The Garuda Platform: Engine · Teams · Harness · Knowledge Base
 
 ![Garuda platform boundaries](assets/garuda-platform-dec11.svg)
 
@@ -72,13 +74,14 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 | **Engine — free, Apache-2.0** | Stable release; historical RC1 evidence available | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
 | **Teams — paid** | Design-partner track; commercial acceptance pending | Organization-level ownership, GitHub App checks, approval and evidence management; AWS Cloud Intelligence in development/early access |
 | **Harness — paid** | Development candidate; commercial acceptance pending | Bounded agent execution, role and budget controls, manifests, recovery and Teams coordination |
+| **Knowledge Base — separate commercial subscription** | Planned; foundations implemented in Engine, Teams and Harness | Permission-aware, event-driven institutional memory linked to current software evidence; approval-based access |
 | **Enterprise — custom, planned** | Not generally available | Scoped organizational access, SSO/SAML, SCIM, RBAC, self-hosted control plane, retention and operational assurance |
 
 Commercial features in a dashboard preview or repository do not imply production readiness. Teams and Harness have recorded laboratory acceptance of selected controls; operational, live-provider and commercial acceptance remain separate. Free Engine features are not moved behind a paid tier.
 
 [Full editions and capabilities](docs/PAID_TIERS_AND_CAPABILITIES.md) · [Contact for design partnerships](https://getgaruda.in/#talk)
 
-## Engineering evidence — 11 December 2026
+## Engineering evidence — December 2026
 
 ![Measured engineering progress](assets/garuda-evidence-dec11.svg)
 
@@ -87,6 +90,7 @@ Commercial features in a dashboard preview or repository do not imply production
 | Evidence | Recorded result |
 |---|---|
 | Historical production corpus | 12 repositories; 13.4M LOC reported; 1,014,304 relationships in Run 4 |
+| Expanded specialist research | 36 repositories selected; 30 evaluated (including Garuda), six reserved for unseen validation; 567 local specialist executions; 90/90 normalized fingerprint matches in the evaluated cohort |
 | Architecture regression | 64/64 known fixtures; F1 83.64% → 100% |
 | Standalone knowledge retrieval | 11/35 → 35/35 known gold facts |
 | Incremental edit sweep | 30/30 completed; 23/30 below 10 seconds |

@@ -372,32 +372,32 @@ If environment drift is detected between the indexed workspace graph and the act
 
 ## 17. Formula Disambiguation, Criticality Tiers, Data Audits & Base Rulebook
 
+Business-logic audit boundaries: compare two explicitly supplied amounts; candidate symbols, team-context weights and fan-in require human validation. Do not infer arbitrary formula semantics, authoritative team ownership, root cause or financial correctness. Sample data is opt-in and not live evidence. See the Data & Logic Audit guide.
+
 ### 17.1 Multi-Team Formula Disambiguation (`0.0–1.0` Weights & Least Architectural Harm)
-When multiple teams implement different undocumented formulas for the same business concept (e.g., `Loss Ratio` across **Ops**, **Marketing**, and **Management**), Garuda never allows AI to silently pick or overwrite a formula:
+Inspect candidate implementations and contextual weights when teams report different business definitions. Confirm the actual expressions, ownership and affected callers before approving changes:
 
 ```bash
 # Inspect competing team formulas with dynamic 0.0-1.0 weights & blast radius
 ./bin/garuda audit logic "Loss Ratio" --team ops
 ./bin/garuda audit logic "Loss Ratio" --team management --json
 
-# Record a human stakeholder decision in PostgreSQL logic_variants_registry
-./bin/garuda audit logic "Loss Ratio" --team ops --decide loss_ratio_ops_v1 --action APPROVED_BY_HUMAN
+# Review the returned candidate IDs and actual source before any authorized mutation.
 ```
 
 ### 17.2 Continuous Financial & Business Data Discrepancy Audit (48 Crore vs. 4.8 Crore)
-Garuda traces AST and SQL unit-scaling lineage across team aggregation pipelines to catch business number discrepancies (such as a 10x Lakhs-to-Crore divisor mismatch) before external financial audits occur:
+Garuda compares explicitly supplied amounts. The example is illustrative; the actual unit-scaling root cause must be checked independently:
 
 ```bash
 # Run cross-team financial discrepancy audit
 ./bin/garuda audit data-logic --metric "Total Claims Paid Amount" --team-a-cr 48.0 --team-b-cr 4.8
 
-# Reconcile and seal a flagged financial audit item
-./bin/garuda audit data-logic --reconcile fin-audit-claims-48cr-vs-4.8cr
+# Reconcile only after confirming the exact stored record scope and human authorization.
 ```
 For a deep dive tailored to Finance Controllers, CFOs, Actuaries, and Statutory Auditors, see **[`docs/FINANCE_AND_AUDIT_GUIDE.md`](docs/FINANCE_AND_AUDIT_GUIDE.md)**.
 
 ### 17.3 3-Tier Surface Criticality Classification (`HIGH_SEVERE` · `MEDIUM` · `LOW`)
-Inspect which architectural surfaces are frozen (`HIGH_SEVERE` — Homepage, Search Redirect, Claims Ledger), open to human trade-offs (`MEDIUM` — Wishlist Loader), or low-impact (`LOW` — UI Box Alignment):
+Inspect graph-visible criticality candidates; actual freezes require reviewed policy and configured enforcement:
 
 ```bash
 ./bin/garuda audit criticality

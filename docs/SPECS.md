@@ -785,6 +785,10 @@ Garuda connects prose documentation to executable AST enforcement across four ex
 
 ## 27. Human-in-the-Loop Weighted Logic, 3-Tier Surface Criticality, Financial Data Audit & Auto-Rulebook Specification
 
+Business-logic audit boundaries: compare two explicitly supplied amounts; candidate symbols, team-context weights and fan-in require human validation. Do not infer arbitrary formula semantics, authoritative team ownership, root cause or financial correctness. Sample data is opt-in and not live evidence. See the Data & Logic Audit guide.
+
+The schema supports recorded evidence and decisions; schema fields do not by themselves prove semantic inference or authorization.
+
 ### 27.1 Relational Schema (`migrations/093_human_in_the_loop_audit_rulebook.sql`)
 Garuda adds four PostgreSQL tables supporting human-in-the-loop business logic and financial governance:
 1. **`surface_criticality_tiers`**: Stores tenant- and workspace-scoped surface classifications (`HIGH_SEVERE`, `MEDIUM`, `LOW`), package/symbol regex patterns, caller counts, and policy actions (`HUMAN_FREEZE_DO_NOT_TOUCH`, `HUMAN_TRADE_OFF_REVIEW`, `ALLOW_WITH_INFO`).
@@ -792,8 +796,8 @@ Garuda adds four PostgreSQL tables supporting human-in-the-loop business logic a
 3. **`financial_audit_reconciliations`**: Records cross-team metric discrepancies (`metric_name`, `team_a_value_raw`, `team_b_value_raw`, `variance_ratio`, `discrepancy_type`, `root_cause_ast_trace`, `audit_status`, `reconciled_by`, `reconciled_at`).
 4. **`synthesized_rulebooks`**: Persists auto-synthesized and human-approved Base Rulebooks (`version_tag`, `status`, `markdown_content`, `rules_json`, `approved_by`, `approved_at`, `merkle_hash`).
 
-### 27.2 Extended 58-Tool MCP Surface (`cmd/garuda-mcp`)
-`bin/garuda-mcp` exposes 58 deterministic tools over stdio JSON-RPC 2.0 (`protocolVersion: "2025-06-18"`), adding 12 tools in `v1.9.9`: `garuda.disambiguate_logic`, `garuda.decide_logic_variant`, `garuda.audit_financial_discrepancy`, `garuda.reconcile_financial_audit`, `garuda.synthesize_rulebook`, `garuda.approve_base_rulebook`, `garuda.criticality_tiers`, `garuda.docs_graph`, `garuda.docs_ingest`, `garuda.doctor_diagnose`, `garuda.build_matrix_check`, and `garuda.hygiene_report`. Every tool is registered in `toolArgWhitelist` and verified by `TestToolArgWhitelistCoversAllTools` and `scripts/mcp_verify.py` (`63/63` checks).
+### 27.2 Extended MCP Surface (60 current tools) (`cmd/garuda-mcp`)
+`bin/garuda-mcp` exposes 60 tools (47 read-only, 13 mutating) over stdio JSON-RPC 2.0 (`protocolVersion: "2025-06-18"`), adding 12 tools in `v1.9.9`: `garuda.disambiguate_logic`, `garuda.decide_logic_variant`, `garuda.audit_financial_discrepancy`, `garuda.reconcile_financial_audit`, `garuda.synthesize_rulebook`, `garuda.approve_base_rulebook`, `garuda.criticality_tiers`, `garuda.docs_graph`, `garuda.docs_ingest`, `garuda.doctor_diagnose`, `garuda.build_matrix_check`, and `garuda.hygiene_report`. Every tool is registered in `toolArgWhitelist` and verified by `TestToolArgWhitelistCoversAllTools` and `scripts/mcp_verify.py` (`63/63` checks).
 
 ## 28. Evidence coverage, impacted entities and embedded migrations (v1.9.12 to v1.9.13)
 

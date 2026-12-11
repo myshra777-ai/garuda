@@ -2,6 +2,12 @@
 
 Status: public research ledger, updated 11 December 2026. This record distinguishes founder-reported historical experiments, published reproducibility data, and pending experiments. It is not an independent certification.
 
+## Expanded specialist research
+
+The expanded historical specialist programme evaluated 30 repositories (including Garuda) out of 36 selected, reserved six for unseen validation, recorded 567 local specialist tool executions and 90/90 matching normalized graph fingerprints. See the December engineering update for scope; the 12-repository timing corpus and 64 known regression fixtures are separate denominators.
+
+Historical runs were performed at frozen source revisions. The repaired candidate has seen the known labels; the fresh matched rematch and sealed corpus are pending.
+
 ## Research protocol
 
 Set Garuda up to encounter failures. Give each competitor its recommended environment and compare equivalent tasks. Preserve first-run and tuned results separately, including configuration effort. Test the competitors in their domains. Do not treat a missing run as a loss, or a build failure as a false negative; disclose both. Keep original failures and subsequent fixes under separate source identifiers. AI agents are research operators, not the product being ranked.

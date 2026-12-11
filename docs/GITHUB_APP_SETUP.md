@@ -1,5 +1,7 @@
 # Branded `garuda[bot]` GitHub App Setup
 
+Garuda Dev / PR review terminology: the open-source GitHub Action and optional branded GitHub App token post a PR Change Brief. The hosted Teams GitHub App is a distinct commercial candidate. The brief includes supported changed-symbol and service impact, coverage, ownership and reverse paths; inspect actual output rather than assuming every line is analyzed.
+
 By default, GitHub Actions workflows post PR comments with `GITHUB_TOKEN`, which GitHub displays as **`github-actions[bot]`**.
 
 To have Garuda post PR Change Briefs under your own branded **`garuda[bot]`** identity and logo, create a lightweight GitHub App (2 minutes) and add two repository secrets. `.github/workflows/garuda-gate.yml` automatically detects those secrets and switches to your GitHub App token, falling back cleanly to `GITHUB_TOKEN` when they are not set.

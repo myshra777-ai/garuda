@@ -1,5 +1,7 @@
 # Garuda editions and availability
 
+Platform scope: software, business logic, infrastructure, knowledge, organizational governance and bounded agent execution. Engine's local business-logic review and Talon are open source; Teams and Harness remain separate commercial candidates. The Knowledge Base is a planned, approval-based separate subscription.
+
 Garuda Engine is free forever under Apache-2.0. Commercial products extend the Engine; they do not replace its open-source capabilities.
 
 [Stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) · [Release history](https://github.com/myshra777-ai/garuda/releases) · [Research record](benchmarks/RESEARCH_RECORD.md) · [Progress timeline](../GARUDA_PROGRESS.md)

@@ -15,6 +15,13 @@ Garuda is built around epistemic honesty: every check separates what was determi
 | **Agent enforcement** | Pre-edit and post-edit Talon hooks for Cursor, Claude Code, Codex, and Git. | Local developer/agent hooks can always be bypassed; required GitHub CI status checks are the actual merge enforcement boundary. |
 | **Cryptographic ledger** | Seals check receipts and revisions in a tamper-evident RFC 6962 Merkle tree. | Proves the integrity and reproducibility of recorded evidence—not the completeness or semantic perfection of the underlying analysis. |
 
+## Business logic and decision boundaries
+
+- Supplied-value comparison does not automatically derive business metrics or root cause. Candidate symbol matching, team weights and fan-in are heuristics, not semantic formula equivalence or proof of ownership.
+- Scoped decision contradictions use specific rule/token checks; arbitrary natural-language contradictions are not established. Quarantine and configured policy gates must be distinguished from universal enforcement.
+- Reconciliation records, receipts and graph evidence do not establish statutory compliance or financial correctness. Human domain review and tests remain required.
+- `scripts/demo_active_contradiction.sh` is illustrative scripted output, not a live test. See [Data & Logic Audit](DATA_AND_LOGIC_AUDIT_GUIDE.md).
+
 ## Practical boundaries — December 2026
 
 These are use cases where additional evidence, specialist tools or human review may be necessary. They are identified through adversarial testing and practical engineering use. Work to improve these boundaries is targeted for the next stable release and subsequent releases, subject to validation; no blanket accuracy guarantee is implied.

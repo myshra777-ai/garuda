@@ -92,7 +92,7 @@ Manages the **Garuda Talon** Active Agent Execution Harness.
 # 4. Run incremental AST sync + diff-scoped policy & ADR check + Self-Repair Prompt output
 ./bin/garuda talon guard . --workspace go-validation-10 --staged --fail-on-block
 
-# 5. Supervisor loop: wrap a CLI coding agent and auto-loop self-repair until ALLOW
+# 5. Supervisor loop: wrap a CLI coding agent and attempt bounded self-repair (may remain BLOCK)
 ./bin/garuda talon run --max-retries 3 -- claude "Refactor CheckoutHandler"
 ```
 
@@ -327,9 +327,11 @@ All `/api/v1/*` routes enforce cryptographic Ed25519 JWT validation (`AuthMiddle
 
 ## 7. Audit & Rulebook CLI Commands, MCP Tool Arguments & HTTP Endpoints
 
+Business-logic audit boundaries: compare two explicitly supplied amounts; candidate symbols, team-context weights and fan-in require human validation. Do not infer arbitrary formula semantics, authoritative team ownership, root cause or financial correctness. Sample data is opt-in and not live evidence. See the Data & Logic Audit guide.
+
 ### 7.1 `garuda audit` & `garuda rulebook` CLI Commands (`cmd/garuda/audit_cmd.go`)
 - `garuda audit logic [concept] --team <ops|marketing|management> [--decide <variant_id> --action APPROVED_BY_HUMAN] [--json]`
-- `garuda audit data-logic --metric <name> --team-a-cr <float> --team-b-cr <float> [--reconcile <audit_id>] [--json]`
+- `garuda audit data-logic --metric <name> --team-a-cr <float> --team-b-cr <float> [--json]`
 - `garuda audit criticality [--tier HIGH_SEVERE|MEDIUM|LOW] [--json]`
 - `garuda rulebook generate [--output .garuda/DRAFT_BASE_RULEBOOK.md]`
 - `garuda rulebook approve [--by "Stakeholder Name"]`
@@ -338,10 +340,10 @@ All `/api/v1/*` routes enforce cryptographic Ed25519 JWT validation (`AuthMiddle
 
 | Tool Name | Whitelisted Arguments | Purpose |
 | :--- | :--- | :--- |
-| `garuda.disambiguate_logic` | `workspace`, `team`, `concept`, `tenant_id` | Returns competing team formulas with `0.0–1.0` weights, criticality tiers, and blast radius. |
-| `garuda.decide_logic_variant` | `workspace`, `team`, `variant_id`, `decision_action`, `custom_weight`, `tenant_id` | Persists human stakeholder formula approval or freeze in PostgreSQL. |
-| `garuda.audit_financial_discrepancy` | `workspace`, `metric`, `team_a_name`, `team_a_crore`, `team_b_name`, `team_b_crore`, `tenant_id` | Audits cross-team Crore/INR discrepancies and traces AST/SQL unit-scaling root causes. |
-| `garuda.reconcile_financial_audit` | `workspace`, `audit_id`, `metric`, `approved_by`, `tenant_id` | Marks a flagged financial discrepancy as reconciled by a human auditor. |
+| `garuda.disambiguate_logic` | `workspace`, `team`, `concept`, `tenant_id` | Returns candidate symbols, contextual weights, heuristic criticality and graph-visible impact for review. |
+| `garuda.decide_logic_variant` | `workspace`, `team`, `variant_id`, `decision_action`, `custom_weight`, `tenant_id` | Records a proposed or authorized human decision, subject to the configured approval controls. |
+| `garuda.audit_financial_discrepancy` | `workspace`, `metric`, `team_a_name`, `team_a_crore`, `team_b_name`, `team_b_crore`, `tenant_id` | Compares supplied Crore/INR figures and returns discrepancy context; root cause requires investigation. |
+| `garuda.reconcile_financial_audit` | `workspace`, `audit_id`, `metric`, `approved_by`, `tenant_id` | Records reconciliation through the configured approval controls; verify the target record and scope. |
 | `garuda.synthesize_rulebook` | `workspace`, `tenant_id` | Generates `.garuda/DRAFT_BASE_RULEBOOK.md` and persists draft to PostgreSQL. |
 | `garuda.approve_base_rulebook` | `workspace`, `approved_by`, `tenant_id` | Seals `.garuda/APPROVED_BASE_RULEBOOK.md` with an RFC 6962 SHA-256 digest. |
 | `garuda.criticality_tiers` | `workspace`, `tier_filter`, `surface_name`, `package_pattern`, `criticality_tier`, `tenant_id` | Lists or registers `HIGH_SEVERE`, `MEDIUM`, and `LOW` architectural surfaces. |

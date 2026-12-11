@@ -6,14 +6,16 @@ This roadmap describes direction and acceptance gates, not contractual delivery 
 
 | Track | Status | Direction |
 |---|---|---|
-| Engine | Available | Strengthen graph fidelity, coverage-aware policy checks, reproducibility, contracts, runtime reconciliation and local integrations |
+| Engine | Available | Strengthen graph fidelity, coverage-aware policy checks, reproducibility, contracts, runtime reconciliation, business-logic candidate review and local integrations |
 | Teams | Early access | Ownership, cross-repository impact, approvals, tenant isolation and evidence governance |
 | Cloud Intelligence | AWS MVP / early access | Validate IaC, IAM, bounded code-to-cloud impact and drift; expand providers only after evidence supports it |
 | Harness | Development | Bounded execution, recovery, role separation, portable manifests and live-provider acceptance |
-| Knowledge Base | Planned | Separately offered, permission-aware institutional memory integrated with Teams and Harness |
+| Knowledge Base | Planned | Separate approval-based subscription: permission-aware, event-driven and self-maintaining institutional memory integrated with Teams and Harness |
 | Enterprise | Planned | Identity federation, granular access, retention, deployment options and operational assurance |
 
 ## Engineering progress and publication gates
+
+The current source includes the merged database-safety and build-provenance work (#202/#203). This does not close full release acceptance. Business-logic semantic verification, evidence-backed source attribution and scoped reconciliation require explicit acceptance before broader claims.
 
 ![Current engineering progress](assets/garuda-evidence-dec11.svg)
 

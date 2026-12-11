@@ -1,96 +1,47 @@
-# Garuda Data & Business Logic Audits Guide
+# Garuda Data & Business Logic Audits
 
-**Resolving Cross-Team Metric Discrepancies, Active Architectural Contradictions, and Undocumented Formula Drift with 0.0–1.0 Team Weights—Engineering Evidence for Human Review**
+**Engineering evidence for reconciling business calculations and contradictory decisions.**
 
----
+Business logic can disagree across teams even when compilation, linting and local unit tests pass. Garuda provides a supported engineering workflow to inspect candidate implementations, compare reported figures, assess graph-visible consequences and record human decisions. It is not a financial adviser, statutory auditor or universal formula-verification engine.
 
-These checks are engineering controls over supported code and recorded evidence. They do not constitute financial advice, statutory auditing or regulatory certification. Use domain validation, business tests and appropriate professional review. [Practical limits](LIMITATIONS.md) · [Current engineering evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+## Current implementation boundaries
 
-## 1. Executive Overview: Why Teams Need Data & Logic Audits
+- `garuda audit logic` discovers candidate symbols using names, signatures and graph fan-in (with a Go filesystem heuristic when applicable); it does not establish that two functions compute the same business concept, extract arbitrary formula semantics, or prove team ownership. Candidate team labels and criticality ranks are heuristics to review, not authoritative ownership or business risk. The CLI can fall back to general workspace hubs; inspect actual symbols and sources.
+- Team-context weights are preferences, not probabilities of correctness or approval authority. The CLI presets sum to 1.00: Ops 0.70/0.20/0.10; Marketing 0.20/0.70/0.10; Management 0.10/0.20/0.70 (Ops/Marketing/Management order).
+- `garuda audit data-logic` compares two user-supplied amounts in crore INR. It does not extract amounts or determine their root cause automatically. Candidate source symbols are leads for human inspection.
+- `garuda audit criticality` and graph fan-in can help prioritize review; caller counts are not a proof of monetary harm, production outage, safety, or enforced freeze. Use reviewed policies and a configured required CI gate for enforcement.
+- Built-in sample data is opt-in with `--include-fixtures` and is not customer evidence. The scripted `scripts/demo_active_contradiction.sh` is an illustrative walkthrough printing predetermined output, not an executing verification harness.
+- Reconciliation and approvals require authorized human review. The existence of a database record or cryptographic hash alone does not establish financial correctness, authenticated approval, statutory audit, or regulatory compliance.
 
-In modern software engineering, **core business logic is split across multiple teams and codebases**. Operations, Marketing, Product Growth, and Management each write code (or direct AI agents) to calculate critical business metrics—such as User Retention, Loss Ratios, Unit Economics, Conversion Funnels, and Settlement Totals.
+## Three kinds of contradictions
 
-Historically, when two teams compute contradictory numbers for the same conceptual metric:
-1. **Tests Pass**: Each team's unit tests pass because their local logic runs without crashing.
-2. **Linters Pass**: The syntax and types are completely valid.
-3. **The System Drifts**: Nobody notices that the marketing formula was copied into the core pricing router until an outage, revenue leak, or audit failure occurs.
+| Kind | Example (illustrative) | Garuda's role |
+| --- | --- | --- |
+| Document vs code | An approved ADR forbids a handler calling a raw database adapter | Evaluate machine-checkable rules against supported graph evidence, report source locations and coverage; configured policy gates may BLOCK |
+| Decision vs decision | PostgreSQL is an active decision for a scoped session store; a proposal chooses Redis without supersession | The scoped contradiction engine uses title/technology-token rules and can quarantine a conflicting proposal; it is not general semantic reasoning or enforcement outside the configured workflow |
+| Cross-team business metric | Operations and Growth use different retention denominators | Inspect candidate symbols and supplied results, compare preferences and fan-in, then have the responsible people validate definitions and approve the canonical rule |
 
-### Why We Call It "Data & Logic Audits" (Not Financial Audits)
+## Context weights and human decisions
 
-> **Important Positioning & Regulatory Protection**:
-> Calling business metric validation "Financial Logic" or "Financial Auditing" causes external stakeholders and government regulators to categorize the product under **Fintech / Financial Services** (subject to strict statutory auditor certification, financial advice liability, and banking compliance approvals like RBI, SEBI, SEC, or FINRA).
->
-> **Garuda is an Engineering Architecture & Logic Governance Platform**. It operates at the AST code-graph and documentation level to verify that software adheres to human-approved business contracts and architectural boundaries. Renaming to **Data and Logic Audits** accurately describes our technical domain and eliminates unnecessary regulatory friction.
+| Active context | Ops | Marketing | Management |
+| --- | ---: | ---: | ---: |
+| Ops | 0.70 | 0.20 | 0.10 |
+| Marketing / Growth | 0.20 | 0.70 | 0.10 |
+| Management / Finance | 0.10 | 0.20 | 0.70 |
 
----
+Weights do not determine which calculation is correct. Review source expressions, data units, time periods, inclusion criteria, ownership and domain tests. LOW, MEDIUM and HIGH_SEVERE are review signals; a large fan-in warrants investigation rather than automatic edits.
 
-## 2. Understanding Active Contradictions
+## Reproduce a real engineering check
 
-Gargi and engineering testers frequently ask:
-> *"What exactly is an active contradiction? What happens when there ARE active contradictions in a repository?"*
+Use a disposable, indexed workspace with the intended Engine revision; review all applicable rules and the actual exit code. Do not point validation at a persistent database.
 
-In Garuda, an **Active Contradiction** occurs when the codebase's real AST relationships violate an explicit, approved architectural constraint or decision. There are three distinct categories:
-
-### Category 1: Documentation vs. Code Contradiction (ADR Drift)
-- **The Rule**: In `docs/adr/0004-no-direct-db-in-handlers.md`, the architecture team states:
-  `- OrderHandler MUST NOT call DirectDB.RawQuery directly`
-- **The Code**: An AI coding agent writes `order/handler.go` and calls `h.db.RawQuery(...)` directly to save time.
-- **The Detection**: Garuda parses the AST graph, detects the forbidden call edge `OrderHandler -> DirectDB.RawQuery`, and marks the claim status as `CONTRADICTED` with:
-  `ARCHITECTURE CONTRADICTION: Forbidden call relationship found in AST`.
-- **The Consequence**: `garuda check` exits with a non-zero exit code (`ADR Contradictions: 1`), and the CI gate immediately **BLOCKS** the pull request.
-
-### Category 2: Decision vs. Decision Contradiction (Pre-Flight Shield Quarantine)
-- **The Existing State**: Decision #101 approved: *"Use PostgreSQL for session store"* in scope `auth/session`.
-- **The Proposed State**: Decision #204 proposed: *"Use Redis for session store"* in scope `auth/session` without explicitly deprecating or superseding Decision #101.
-- **The Detection**: Garuda's Contradiction Engine detects conflicting technology tokens in the same domain/system scope.
-- **The Consequence**: Decision #204 is placed in **Merkle Quarantine** (`status: QUARANTINED`) and cannot be executed by AI agents.
-
-### Category 3: Cross-Team Formula Discrepancy (Unit Scaling & Metric Variance)
-- **The Problem**: Ops calculates `Retention = active_30d / registered`, while Marketing calculates `Retention = active_30d / (registered - churned_trials)`.
-- **The Detection**: Garuda discovers both formulas in the AST graph, flags the calculation variance, and assigns 0.0–1.0 weights based on the active team context.
-- **The Consequence**: Garuda does **NOT** let AI guess which formula to use. It displays the blast radius, severity tier, and requires a human engineer to approve the canonical version.
-
----
-
-## 3. Human-in-the-Loop 0.0–1.0 Formula Weighting & Blast Radius
-
-When competing formulas exist for the same concept, Garuda assigns normalized weights (0.0 to 1.0) and computes the **Blast Radius**:
-
-| Team Role | Default Weight | Severity Tier | Downstream Inbound Callers | Human Impact & Policy Action |
-| :--- | :--- | :--- | :--- | :--- |
-| **Ops Team** | `0.70` | `LOW` | `4 callers` | **Least Architectural Harm**: Isolated to internal monitoring dashboards. Safe to standardize. |
-| **Marketing Team** | `0.10` | `MEDIUM` | `19 callers` | **Non-Blocking Trade-off**: Connected to acquisition loaders. Requires human trade-off review. |
-| **Management / Core** | `0.10` | `HIGH_SEVERE` | `142 callers` | **Severe Blast Radius**: Connected to Core Homepage & Search Results Redirect Router. **FROZEN — DO NOT TOUCH!** |
-
-### The Golden Rule: AI Informs, Humans Decide
-Garuda **never** lets an LLM or autonomous agent silently decide which formula is correct. It provides:
-1. Exact file paths and line numbers.
-2. Inbound caller counts (fan-in).
-3. The severity level (LOW, MEDIUM, HIGH_SEVERE).
-4. Recommended least-harm action.
-A human engineer or architect reviews the diff and approves the canonical rulebook with 1 click.
-
----
-
-## 4. CLI & MCP Commands
-
-### Inspecting Competing Formulas
 ```bash
-./bin/garuda audit logic "Retention Rate" --team ops
+garuda audit logic "Retention Rate" --team ops --json
+garuda audit data-logic --metric "Claims paid" --team-a-cr 48.0 --team-b-cr 4.8 --json
+garuda audit criticality
+garuda rulebook generate
 ```
 
-### Auditing Cross-Team Metric Scaling Variances
-```bash
-./bin/garuda audit data-logic --metric "Active User Retention" --team-a-val 48.0 --team-b-val 4.8
-```
+The supplied amounts are an illustrative 10x discrepancy. The command compares them; inspect both pipelines before deciding why they differ. For architecture enforcement, index the real fixture, ingest its ADR, run `garuda docs verify` and `garuda check` with the relevant workspace and configured gate, and record actual coverage and output. A scripted printout is not verification.
 
-### Ingesting ADR Rules and Verifying Against Code AST
-```bash
-./bin/garuda docs ingest test/fixtures/active_contradictions/docs/adr/0004-no-direct-db-in-handlers.md
-./bin/garuda docs verify
-```
-
-### Live Demo Harness
-```bash
-bash scripts/demo_active_contradiction.sh
-```
+See [CLI reference](API.md), [decision guide](CLI_DECISION_GUIDE.md), [limitations](LIMITATIONS.md), [finance/RevOps workflow](FINANCE_AND_AUDIT_GUIDE.md), and [verification record](benchmarks/DECEMBER_2026_UPDATE.md).

@@ -4,7 +4,7 @@ This file explains how the Garuda documentation suite is organized and how publi
 
 ## Product contract
 
-Garuda connects a semantic model of supported code, graph-visible change impact, explicit architecture policies, available document/runtime evidence, agent workflow integrations, configured CI gates, and verifiable records of selected governance decisions.
+Garuda is an institutional software intelligence, knowledge and governance platform connecting supported code, business-logic review, infrastructure, architectural decisions, knowledge, governed execution and evidence. The Engine is the free foundation; Teams and Harness are commercial candidates; the complete Knowledge Base is planned.
 
 Garuda Talon is the active agent-workflow layer. It compiles a workspace contract, provides pre-edit context, checks changed code through configured hooks/CLI, returns repair guidance, and can supervise a compatible CLI coding-agent command for a bounded number of attempts. Its hooks and instructions are not a universal sandbox or an unbypassable barrier.
 
@@ -25,7 +25,7 @@ Garuda Talon is the active agent-workflow layer. It compiles a workspace contrac
 
 ## Current evidence and what it means
 
-The current evidence reference is [EVIDENCE.md](../EVIDENCE.md):
+Historical evidence is preserved in [EVIDENCE.md](../EVIDENCE.md); the [December update](benchmarks/DECEMBER_2026_UPDATE.md) is the current scoped candidate summary:
 
 - **24/24** strict compiler/AST benchmark cases passed.
 - **25/25** self-hosted dynamic and **63/63** multi-repository reference MCP/Talon verifier checks passed.
@@ -55,7 +55,7 @@ The GAP-20 token result belongs to a separate task-specific grounding benchmark.
 
 ## Mechanical checks
 
-`capabilities.json` is the single source of truth for the version and the tool, migration, skill and dashboard-surface counts. These scripts keep the documents honest, and CI runs them (`ci-hygiene.yml`, `release.yml`):
+`capabilities.json` is the synchronization source for version metadata and headline counts, not independent proof of published release availability or current runtime acceptance. These scripts keep the documents honest, and CI runs them (`ci-hygiene.yml`, `release.yml`):
 
 | Check | What it catches |
 | :--- | :--- |
@@ -81,3 +81,30 @@ Layout rules: the canonical OpenAPI file is `internal/api/openapi.yaml` (do not 
 4. Do not describe the dashboard workbench or policy catalog as a live simulator unless a server-side implementation and current route exist.
 5. Generated documentation and AI-written README drafts are artifacts for review; they must not silently overwrite canonical docs or push directly to `main`.
 6. When a feature changes, update the code, test/evidence, relevant canonical docs and structured metadata together. Keep historical reports labelled as historical rather than rewriting their original results.
+
+
+## 12 December documentation reconciliation
+
+Audit baseline: [e3a761f](https://github.com/myshra777-ai/garuda/commit/e3a761f6bb994d4a5161d06164adba53634df121). The latest published stable artifact and the current source version metadata are not the same. The core product narrative is institutional software intelligence, knowledge and governance, with an open-source Engine and separate commercial Teams/Harness candidates; the self-maintaining institutional Knowledge Base is planned.
+
+| Area | Audit disposition |
+| --- | --- |
+| README, vision, roadmap, editions, architecture | Platform boundaries, availability, institutional memory and business-logic scope updated |
+| Capability, business audit, finance, CLI/API and persona guides | Corrected supplied-value comparison vs inferred formulas, weight presets, approval and evidence boundaries; preserved generated MCP table |
+| Dashboard and operational guides | Reconciled wording with candidate-symbol and supplied-value workflows |
+| Language, release and benchmark references | Distinguished historical, candidate, merged and stable evidence; recorded expanded cohort and checksum discrepancy |
+| Source YAML and metadata | Selective capability catalog and roadmap comments updated; release synchronization is a separate engineering decision |
+| ADRs, approved rulebooks, generated agent contracts, test fixtures and archived evidence | Preserved as versioned or operational artifacts; not rewritten as current product claims |
+
+Implementation sources reviewed include `cmd/garuda/audit_cmd.go`, `cmd/garuda-mcp/tools_audit.go`, `internal/api/dashboard_audit_rulebook.go`, `internal/engine/contradiction.go`, `action.yml`, capability and release metadata, and the current commercial repository and recorded research boundaries. Static inspection is not an execution or certification claim.
+
+### Findings requiring separate engineering follow-up
+
+- Business logic CLI heuristics may fall back to general workspace hubs and assign candidate team roles/ranks; do not call these proven formula semantics or ownership. The supplied-value CLI requires both amount flags, and reconciliation scope needs explicit verification before use. Review equivalent MCP behavior and ensure missing inputs cannot be mistaken for real values.
+- The illustrative active-contradiction demo prints sample output rather than running live checks.
+- The Phase Eight README and corpus metadata specify different SHA-256 values. Preserve both; reconcile exact archive/executable identities before treating either as authoritative.
+- The current source release metadata labels 2.0.0 stable, but GitHub latest published stable is 1.9.16. Fix this through the release pipeline and acceptance process, not by silently bumping or downgrading runtime metadata in a documentation PR.
+- PR #202's CI safety behavior and actual database identity/permission guarantees require separate engineering review. Do not interpret CI green as proof of database isolation.
+- Generated API tool descriptions and selective YAML-derived reports may lag implementation; reconcile through canonical generators and tests, rather than hand-editing generated tables. Commercial acceptance, unseen-corpus validation and matched comparator rematch remain open.
+
+No live service, database, release, policy, historical benchmark data or approved rulebook was modified by this documentation reconciliation.

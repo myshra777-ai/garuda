@@ -4,7 +4,9 @@ roadmap:
   current_phase: "P11"
   next_phase: "P12"
   current_phase_status: "active"
-  updated: "2026-12-04"
+  updated: "2026-12-12"
+  # Historical phase model; current product acceptance and commercial boundaries are in ROADMAP.md.
+  # Complete means the named scope was implemented, not full stable/production acceptance.
 
   strategic_sequence:
     - "Understand one repository"
@@ -13,7 +15,8 @@ roadmap:
     - "Ground AI in evidence"
     - "Reconcile code with runtime"
     - "Govern decisions and policies"
-    - "Expand into trusted business state"
+    - "Expand into human-reviewed business logic and institutional knowledge"
+    - "Preserve authorized context across model providers"
 
   phases:
 

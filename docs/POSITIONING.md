@@ -1,4 +1,4 @@
-> **Category:** Deterministic Software Governance · **Tagline:** *Understand · Anticipate · Build.* — *Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.*
+**Category:** Institutional Software Intelligence, Knowledge & Governance · **Tagline:** Your software. Your rules. Any compatible AI agent.
 
 # Garuda Positioning
 
@@ -8,15 +8,19 @@
 
 ## The one-sentence pitch
 
-Garuda connects code, cloud, and docs so teams and AI agents understand what changes affect, what might break, and what they can safely build.
+Garuda connects software, business logic, infrastructure and engineering knowledge so organizations can understand, retain and govern their intelligence independently of AI providers.
 
 - **Understand:** Map the relationships across code, cloud infrastructure, and written docs into one deterministic graph.
 - **Anticipate:** Inspect graph-visible blast radius, applicable rules and supported infrastructure relationships before editing.
 - **Build:** Give humans and AI agents verified confidence to make safe changes—not just telling developers what not to break, but helping them understand what they can safely build next.
 
+## Product layers
+
+Engine is the free deterministic foundation; Talon and local GitHub PR Change Briefs are part of that foundation. Teams and Harness are separate commercial candidate tracks. The self-maintaining Knowledge Base is a planned separate approval-based subscription. Business-logic review compares supplied values and candidate symbols; human domain validation remains necessary.
+
 ## The shorter pitch
 
-Garuda maps code, cloud and documents so teams and AI agents can understand what changes affect.
+Garuda makes institutional engineering intelligence persistent, verifiable and model-independent.
 
 ## The problem
 
