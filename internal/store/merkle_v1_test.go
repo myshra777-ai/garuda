@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/merkle"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 	"github.com/myshra777-ai/garuda/internal/types"
 )
 
@@ -21,6 +22,9 @@ func testDB(t *testing.T) (*PostgresStore, func()) {
 	dbURL := os.Getenv("GARUDA_TEST_DATABASE_URL")
 	if dbURL == "" {
 		t.Skip("GARUDA_TEST_DATABASE_URL not set; skipping v1 storage integration test")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	s, err := NewPostgresStore(dbURL)
 	if err != nil {

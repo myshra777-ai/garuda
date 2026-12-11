@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/tenant"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func testDBURLOrSkip(t *testing.T) string {
@@ -20,6 +21,9 @@ func testDBURLOrSkip(t *testing.T) string {
 	}
 	if dbURL == "" {
 		t.Skip("DATABASE_URL not set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	return dbURL
 }

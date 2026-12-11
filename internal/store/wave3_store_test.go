@@ -12,12 +12,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/knowledge"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func TestWave3_DocKnowledgeDirectivesAndResolvedInspect(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		t.Skip("DATABASE_URL not set; integration database required")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	ctx := context.Background()
 	st, err := NewPostgresStore(dbURL)

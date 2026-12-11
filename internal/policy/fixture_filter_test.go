@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func TestCommonDirPrefix(t *testing.T) {
@@ -34,6 +35,9 @@ func TestNonFixtureWhere_RelativeToRepoRoot(t *testing.T) {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		t.Skip("DATABASE_URL not set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	if err := store.Migrate(dbURL, "../../migrations"); err != nil {
 		t.Fatalf("migrate: %v", err)

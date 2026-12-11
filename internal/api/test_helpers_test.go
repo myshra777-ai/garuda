@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 // getTestPostgresStore returns a *store.PostgresStore connected to the
@@ -29,6 +30,9 @@ func getTestPostgresStore(t *testing.T) *store.PostgresStore {
 	}
 	if dbURL == "" {
 		t.Skip("skipping DB-backed api test: neither GARUDA_TEST_DATABASE_URL nor DATABASE_URL is set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 
 	pgStore, err := store.NewPostgresStore(dbURL)

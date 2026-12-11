@@ -19,6 +19,7 @@ import (
 
 	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func openTestPool(t *testing.T) *pgxpool.Pool {
@@ -29,6 +30,9 @@ func openTestPool(t *testing.T) *pgxpool.Pool {
 	}
 	if dbURL == "" {
 		t.Skip("TEST_DATABASE_URL or DATABASE_URL must be set to run policy engine tests")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(context.Background(), dbURL)
 	if err != nil {
@@ -318,6 +322,9 @@ func TestWorkspacePolicyRegistryPreservesDefinition(t *testing.T) {
 	dbURL := os.Getenv("TEST_DATABASE_URL")
 	if dbURL == "" {
 		dbURL = os.Getenv("DATABASE_URL")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	registry, err := store.NewPostgresStore(dbURL)
 	if err != nil {

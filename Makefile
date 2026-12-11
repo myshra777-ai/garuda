@@ -11,8 +11,12 @@ release-matrix:
 	chmod +x scripts/build_release_matrix.sh
 	./scripts/build_release_matrix.sh dist
 
+# Runs against an isolated, disposable database instead of whatever DATABASE_URL the
+# caller's shell happens to have exported (see scripts/run_tests_isolated.sh — several
+# integration tests write directly to DATABASE_URL with no isolation of their own).
 test:
-	go test -v -race ./internal/... ./cmd/...
+	chmod +x scripts/run_tests_isolated.sh
+	./scripts/run_tests_isolated.sh -v -race ./internal/... ./cmd/...
 
 talon-init: build
 	./bin/garuda talon init .

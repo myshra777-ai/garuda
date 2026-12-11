@@ -130,6 +130,25 @@ DUR_DET=$((T1_E - T1_S))
 echo "[2/7] Running Entity/Relationship Reconciliation & Merkle Ledger Check..."
 T2_S="$(now_ms)"
 DB_URL="${DATABASE_URL:-${GARUDA_DATABASE_URL:-}}"
+export DB_URL
+# psql "$DB_URL" below used to pass the connection string, including its embedded
+# password, as a positional argument — visible via `ps`/`/proc/<pid>/cmdline` for as
+# long as that psql process runs. Export PGPASSWORD and strip credentials from DB_URL
+# instead; the psql call site needs no other change.
+if [ -n "$DB_URL" ] && command -v python3 >/dev/null 2>&1; then
+  PGPASSWORD="$(python3 -c "import os,urllib.parse as u; print(u.urlparse(os.environ.get('DB_URL','')).password or '')" 2>/dev/null)"
+  export PGPASSWORD
+  DB_URL="$(python3 -c "
+import os, urllib.parse as u
+p = u.urlparse(os.environ.get('DB_URL',''))
+netloc = p.hostname or ''
+if p.port:
+    netloc += ':' + str(p.port)
+if p.username:
+    netloc = p.username + '@' + netloc
+print(u.urlunparse((p.scheme, netloc, p.path, p.params, p.query, p.fragment)))
+" 2>/dev/null)"
+fi
 if [ -n "$DB_URL" ] && command -v psql >/dev/null 2>&1; then
   psql "$DB_URL" -v ON_ERROR_STOP=0 -c "
     SELECT '=== ENTITIES BY KIND (saved vs AST vs external) ===' AS section;

@@ -17,6 +17,20 @@ NC='\033[0m'
 mkdir -p test-results
 RESULTS_FILE="test-results/validation-$(date +%Y%m%d_%H%M%S).log"
 
+# shellcheck source=lib/db_safety.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/db_safety.sh"
+VALIDATION_DB="$(garuda_db_safety_new_scratch_name validation)"
+echo "Validation database for this run: $VALIDATION_DB (dropped on exit; never a shared/persistent database)"
+
+# Without this, every psql/createdb/dropdb call below blocks on an interactive
+# password prompt that never gets input in a non-interactive script — a hang, not a
+# clean failure (found while verifying this script; affected the pre-existing version
+# too). Configurable rather than a bare literal so the credential isn't hardcoded into
+# a committed file.
+export PGPASSWORD="${GARUDA_VALIDATION_PGPASSWORD:-test}"
+
+trap 'garuda_db_safety_safe_dropdb -U test -h localhost -p 5433 -- "$VALIDATION_DB" 2>/dev/null || true' EXIT
+
 # Function to run a phase
 run_phase() {
     local name="$1"
@@ -42,9 +56,10 @@ echo ""
 run_phase "Phase 1: Environment & Database Setup" "
     go mod tidy
     go build -o bin/garuda cmd/garuda/*.go
-    dropdb -U test -h localhost -p 5433 garuda_test 2>/dev/null || true
-    createdb -U test -h localhost -p 5433 garuda_test
-    export DATABASE_URL=\"postgres://test:test@localhost:5433/garuda_test?sslmode=disable\"
+    garuda_db_safety_safe_dropdb -U test -h localhost -p 5433 -- \"$VALIDATION_DB\"
+    createdb -U test -h localhost -p 5433 \"$VALIDATION_DB\"
+    garuda_db_safety_mark_owned -U test -h localhost -p 5433 -- \"$VALIDATION_DB\"
+    export DATABASE_URL=\"postgres://test:$PGPASSWORD@localhost:5433/$VALIDATION_DB?sslmode=disable\"
     go run cmd/migrate/main.go
     export GARUDA_TENANT_ID=\"00000000-0000-0000-0000-000000000001\"
     export GARUDA_WORKSPACE=\"default\"
@@ -53,7 +68,7 @@ run_phase "Phase 1: Environment & Database Setup" "
 # Phase 2: Workspace Setup
 run_phase "Phase 2: Workspace & Repository Setup" "
     ./bin/garuda workspace create default
-    WORKSPACE_ID=\$(psql -U test -h localhost -p 5433 -d garuda_test -t -c \"SELECT id FROM workspaces WHERE name = 'default' LIMIT 1;\" | tr -d ' ')
+    WORKSPACE_ID=\$(psql -U test -h localhost -p 5433 -d $VALIDATION_DB -t -c \"SELECT id FROM workspaces WHERE name = 'default' LIMIT 1;\" | tr -d ' ')
     ./bin/garuda repo add default file://\$(pwd) --module-path github.com/myshra777-ai/garuda
     export WORKSPACE_ID
 "
@@ -61,20 +76,20 @@ run_phase "Phase 2: Workspace & Repository Setup" "
 # Phase 3: AST Extraction
 run_phase "Phase 3: AST/TYPE Extraction & Persistence" "
     ./bin/garuda workspace sync default
-    ENTITY_COUNT=\$(psql -U test -h localhost -p 5433 -d garuda_test -t -c \"SELECT COUNT(*) FROM entities WHERE workspace_id = '\$WORKSPACE_ID';\" | tr -d ' ')
+    ENTITY_COUNT=\$(psql -U test -h localhost -p 5433 -d $VALIDATION_DB -t -c \"SELECT COUNT(*) FROM entities WHERE workspace_id = '\$WORKSPACE_ID';\" | tr -d ' ')
     echo \"Entities created: \$ENTITY_COUNT\"
     ./bin/garuda analyze . -o v1.json
 "
 
 # Phase 4: Entity Identity
 run_phase "Phase 4: Entity Identity Verification" "
-    ENTITY_ID=\$(psql -U test -h localhost -p 5433 -d garuda_test -t -c \"SELECT e.id FROM entities e JOIN claims c ON c.to_entity_id = e.id WHERE e.workspace_id = '\$WORKSPACE_ID' LIMIT 1;\" | tr -d ' ')
+    ENTITY_ID=\$(psql -U test -h localhost -p 5433 -d $VALIDATION_DB -t -c \"SELECT e.id FROM entities e JOIN claims c ON c.to_entity_id = e.id WHERE e.workspace_id = '\$WORKSPACE_ID' LIMIT 1;\" | tr -d ' ')
     if [ -z \"\$ENTITY_ID\" ]; then
-        ENTITY_ID=\$(psql -U test -h localhost -p 5433 -d garuda_test -t -c \"SELECT id FROM entities WHERE workspace_id = '\$WORKSPACE_ID' LIMIT 1;\" | tr -d ' ')
+        ENTITY_ID=\$(psql -U test -h localhost -p 5433 -d $VALIDATION_DB -t -c \"SELECT id FROM entities WHERE workspace_id = '\$WORKSPACE_ID' LIMIT 1;\" | tr -d ' ')
     fi
     export ENTITY_ID
     echo \"Target Entity ID: \$ENTITY_ID\"
-    UUID_FORMAT=\$(psql -U test -h localhost -p 5433 -d garuda_test -t -c \"SELECT id::text FROM entities WHERE id = '\$ENTITY_ID'::uuid;\" | tr -d ' ')
+    UUID_FORMAT=\$(psql -U test -h localhost -p 5433 -d $VALIDATION_DB -t -c \"SELECT id::text FROM entities WHERE id = '\$ENTITY_ID'::uuid;\" | tr -d ' ')
     if [[ \"\$UUID_FORMAT\" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$ ]]; then
         echo \"✅ UUIDv5 format verified\"
     else

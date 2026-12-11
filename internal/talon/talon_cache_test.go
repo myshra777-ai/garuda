@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func TestTalonCache_DiskPersistenceAndStampInvalidation(t *testing.T) {
@@ -21,6 +22,9 @@ func TestTalonCache_DiskPersistenceAndStampInvalidation(t *testing.T) {
 	}
 	if dbURL == "" {
 		t.Skip("skipping DB-backed Talon cache test: neither GARUDA_TEST_DATABASE_URL nor DATABASE_URL is set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 
 	st, err := store.NewPostgresStore(dbURL)
@@ -134,6 +138,9 @@ func TestRunGuardCache_SecurityIsolationCorruptionAndInvalidation(t *testing.T) 
 	}
 	if dbURL == "" {
 		t.Skip("skipping DB-backed Guard cache test: neither GARUDA_TEST_DATABASE_URL nor DATABASE_URL is set")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	st, err := store.NewPostgresStore(dbURL)
 	if err != nil {

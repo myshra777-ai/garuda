@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func TestValidateRepoRelativePath_AndCollectGitDeltasContainment(t *testing.T) {
@@ -130,6 +131,9 @@ func TestResolveTouchedEntities_DBContainment(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Skip("DATABASE_URL not set; skipping PostgreSQL deleted-file containment check")
+	}
+	if err := testsafety.RequireDisposableDatabase(dsn); err != nil {
+		t.Fatal(err)
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, dsn)

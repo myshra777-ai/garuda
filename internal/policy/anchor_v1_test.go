@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/testsafety"
 )
 
 func anchorTestPool(t *testing.T) *pgxpool.Pool {
@@ -18,6 +19,9 @@ func anchorTestPool(t *testing.T) *pgxpool.Pool {
 	dbURL := os.Getenv("GARUDA_TEST_DATABASE_URL")
 	if dbURL == "" {
 		t.Skip("GARUDA_TEST_DATABASE_URL not set; skipping anchor v1 integration test")
+	}
+	if err := testsafety.RequireDisposableDatabase(dbURL); err != nil {
+		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(context.Background(), dbURL)
 	if err != nil {
