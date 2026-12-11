@@ -2,6 +2,27 @@
 
 Updated 11 December 2026. Scope: software intelligence, architecture governance, code review and complementary specialist tools. This register records historical comparisons and planned tests; it does not rank products universally.
 
+## Expanded programme: eight evaluated external tools
+
+The expanded December research programme evaluated **30 repositories and eight external tools**, with six additional repositories reserved for unseen validation. The AGY-5.1 specialist phase recorded 567 local trials and 90/90 matching normalized graph fingerprints; its per-repository scorecard totals 781,355 entities and 1,309,223 relationships. These are recorded frozen-baseline graph counts, not estimates of accuracy or full analysis coverage. The later repaired candidate achieved 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts; a fresh matched rematch remains pending.
+
+| Tool | Applicable architecture scoring | Historical F1 |
+|---|---|---:|
+| Semgrep CE 1.188.0 | Configured YAML, 64 cases | 98.18% |
+| CodeQL 2.27.6 | Configured QL, 64 cases | 94.34% |
+| dependency-cruiser 18.9.1 | JS/TS, 32 cases | 100% |
+| Import Linter 2.17 | Python, 16 cases | 92.31% |
+| Graphify (normalized v2 scoring) | Graph-edge scoring, 64 cases | 92.59% |
+| Wingbox | Graph-edge/capability scoring, 64 cases | 94.34% |
+| ArchRadar | Supported TS, 16 cases | 72.73% |
+| Graph-It-Live | Native architecture, 64 cases | 84.00% |
+| Garuda frozen baseline | Native policy, 64 cases | 83.64% |
+| Garuda repaired candidate | Known-fixture regression, 64 cases | 100% |
+
+Graph-It-Live also reached 100% on its 58 supported local-dependency cases; ArchRadar scored 47.06% on the broader 32 JS/TS cases. Different task types, configuration and applicability prevent a universal ranking.
+
+[Expanded evidence register](EXPANDED_RESEARCH_SCOPE.md).
+
 ## Measured historical results (Run 4 final report)
 
 | Experiment | Garuda | Comparator | Difference | Interpretation |

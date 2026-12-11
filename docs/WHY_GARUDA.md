@@ -5,7 +5,7 @@ Garuda is an institutional software intelligence, knowledge and governance platf
 AI-assisted engineering makes software changes faster; organizations still need to understand consequences and enforce their own rules. Garuda checks supported changes against approved machine-checkable policies, reports coverage gaps and supplies evidence for review.
 You can see it work on your laptop with one command: `./bin/garuda demo`.
 
-**Engineering evidence:** the historical 12-repository corpus reported 13.4M LOC, 1,014,304 relationships and 36/36 repeatable graph executions per measured batch. A later development candidate reached 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts. These are scoped results, not universal correctness or customer ROI. [Current benchmark evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+**Engineering evidence:** The expanded December research programme evaluated **30 repositories and eight external tools**, with six additional repositories reserved for unseen validation. The AGY-5.1 specialist phase recorded 567 local trials and 90/90 matching normalized graph fingerprints; its per-repository scorecard totals 781,355 entities and 1,309,223 relationships. These are recorded frozen-baseline graph counts, not estimates of accuracy or full analysis coverage. The later repaired candidate achieved 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts; a fresh matched rematch remains pending. [Current benchmark evidence](benchmarks/DECEMBER_2026_UPDATE.md).
 
 ![Garuda engineering evidence](../assets/garuda-evidence-dec11.svg)
 

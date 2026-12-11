@@ -18,6 +18,12 @@ Garuda connects software, business logic, infrastructure and engineering knowled
 
 Engine is the free deterministic foundation; Talon and local GitHub PR Change Briefs are part of that foundation. Teams and Harness are separate commercial candidate tracks. The self-maintaining Knowledge Base is a planned separate approval-based subscription. Business-logic review compares supplied values and candidate symbols; human domain validation remains necessary.
 
+## Research scope
+
+The expanded December research programme evaluated **30 repositories and eight external tools**, with six additional repositories reserved for unseen validation. The AGY-5.1 specialist phase recorded 567 local trials and 90/90 matching normalized graph fingerprints; its per-repository scorecard totals 781,355 entities and 1,309,223 relationships. These are recorded frozen-baseline graph counts, not estimates of accuracy or full analysis coverage. The later repaired candidate achieved 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts; a fresh matched rematch remains pending.
+
+[Current engineering evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+
 ## The shorter pitch
 
 Garuda makes institutional engineering intelligence persistent, verifiable and model-independent.

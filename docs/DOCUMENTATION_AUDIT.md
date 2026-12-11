@@ -108,3 +108,7 @@ Implementation sources reviewed include `cmd/garuda/audit_cmd.go`, `cmd/garuda-m
 - Generated API tool descriptions and selective YAML-derived reports may lag implementation; reconcile through canonical generators and tests, rather than hand-editing generated tables. Commercial acceptance, unseen-corpus validation and matched comparator rematch remain open.
 
 No live service, database, release, policy, historical benchmark data or approved rulebook was modified by this documentation reconciliation.
+
+## Evidence-source precedence for future documentation changes
+
+Lead current summaries with the latest reconciled research scope, not the original 12-repository subset. Cross-check the engineering research repository's frozen corpus manifests, per-repository scorecard, consolidated competitive scorecard, remediation reports and current CI artifacts/logs before editing public numbers. Use the [expanded evidence register](benchmarks/EXPANDED_RESEARCH_SCOPE.md) for the current reconciled denominators. Keep private raw outputs and security details private; publish only reviewed aggregate evidence. Record artifact identity, incomplete/skipped runs and the measured revision separately from current source. New source or artifacts supersede older claims only when equivalent scope and provenance are established.

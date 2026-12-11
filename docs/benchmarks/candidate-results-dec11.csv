@@ -22,3 +22,11 @@ date,series,source,metric,value,denominator,unit,scope
 2026-12-11,candidate,a129a45,incremental_equivalence,6,6,count,clean Go scenarios
 2026-12-11,candidate,a129a45,mcp_tools,60,60,count,each naming profile
 2026-12-11,merged_pr,a3399c9,workflow_success,4,4,count,PR head workflows
+2026-12-09,frozen,5806cda,evaluated_repositories,30,36,count,12 historical plus 18 additional; six reserved
+2026-12-09,frozen,5806cda,entities,781355,30,count,sum of per-repository scorecard rows
+2026-12-09,frozen,5806cda,relationships,1309223,30,count,sum of per-repository scorecard rows
+2026-12-09,frozen,5806cda,normalized_fingerprint_matches,90,90,count,three graph runs per evaluated repository
+2026-12-09,frozen,5806cda,complete_analysis_flags,20,30,count,per-repository scorecard
+2026-12-09,frozen,5806cda,local_specialist_trials,567,,count,AGY-5.1 only
+2026-12-09,discovery,AGY-0..5.8,external_tools_evaluated,8,,count,across applicable research tasks
+2026-12-12,merged_source,18d60e6,workflow_success,4,4,count,push workflows; strict gate includes skipped fixture

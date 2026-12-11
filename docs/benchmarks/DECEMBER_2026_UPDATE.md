@@ -11,25 +11,24 @@
 - Laboratory measurements on earlier candidates do not automatically apply to the merged tree or a released binary. Use the [published stable download](https://github.com/myshra777-ai/garuda/releases/latest); the next stable build remains subject to candidate acceptance.
 - Engine remains free under Apache-2.0. Teams and Harness are separate commercial development tracks; the Knowledge Base is planned and separately offered, not a released connector product.
 
-## Historical production corpus — recalculated
+## Expanded research programme — headline scope
 
-12 frozen production repositories; 13.4 million lines reported in the historical programme. Every row below has three graph executions per repository (36 trials), matching the recorded normalized fingerprints within each repository and batch. These are distinct batches, not independent evaluations of an unseen corpus.
+The expanded December research programme evaluated **30 repositories and eight external tools**, with six additional repositories reserved for unseen validation. The AGY-5.1 specialist phase recorded 567 local trials and 90/90 matching normalized graph fingerprints; its per-repository scorecard totals 781,355 entities and 1,309,223 relationships. These are recorded frozen-baseline graph counts, not estimates of accuracy or full analysis coverage. The later repaired candidate achieved 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts; a fresh matched rematch remains pending.
 
-| Engine source | Entities | Relationships | Sum of per-repository mean graph times | Median of repository means |
-|---|---:|---:|---:|---:|
-| e5e9c00 | 624,939 | 980,810 | 238.101 s | 16.154 s |
-| fe90f2f | 624,939 | 980,828 | 114.543 s | 7.496 s |
-| b63a2b6 | 624,939 | 980,828 | 221.245 s | 14.449 s |
-| b44e828 | 634,962 | 1,014,304 | 250.221 s | 16.070 s |
-| 9d3a74f | 634,962 | 1,014,304 | 227.672 s | 14.644 s |
+| Metric | Recorded result |
+|---|---:|
+| Selected repositories | 36 |
+| Evaluated repositories | 30 (29 external + Garuda) |
+| External tools evaluated | 8 |
+| Reserved unseen repositories | 6 |
+| AGY-5.1 local deterministic tool trials | 567 |
+| Normalized graph fingerprint matches | 90/90 |
+| Entities (sum of 30 frozen scorecard rows) | 781,355 |
+| Relationships (sum of 30 frozen scorecard rows) | 1,309,223 |
+| Complete analysis flags | 20/30 |
+| Exact entity and relationship count matches across repeat runs | 29/30 |
 
-![Historical graph measurements by revision](../../assets/garuda-corpus-dec11.svg)
-
-Timing is the sum of per-repository averages, not elapsed time for the complete benchmark workflow or all 36 executions. Machine state and build settings matter. The additional 33,494 relationships between Run 2 and Run 4 are graph counts, not an accuracy percentage. All five batches reported 3 BLOCK / 9 ALLOW under their recorded local configurations. Raw JSON hashes can differ while normalized semantic fingerprints match. A separate historical selected-rule comparison reached 130/130; its denominator is not the same as the architecture suite.
-
-## Expanded research cohort (historical frozen baseline)
-
-The specialist programme selected 36 repositories: 12 historical, 18 additional evaluated repositories and six sealed for unseen validation. The 30 evaluated repositories include Garuda itself. The recorded specialist baseline executed 567 local tool trials and recorded 90/90 matching normalized fingerprints (three graph runs per evaluated repository). Entity/relationship counts matched exactly in 29/30 repositories; the Hatchet count discrepancy was subsequently addressed in targeted candidate regression. This cohort is not the same as the original 12-repository timing corpus. No matched post-remediation competitor rematch or sealed-corpus result is asserted. The aggregate is maintainer-led and the complete underlying research artifacts are not all public.
+AGY-5.1 used the frozen Engine baseline `5806cda`. The 567 trials incurred $0 paid external API expenditure; host-model tokens and broader research costs are not included. The scorecard has no comparable aggregate LOC field for all 30 repositories, so the historical 13.4M LOC is not extrapolated. Hatchet's count discrepancy was later corrected in targeted regression. See [expanded evidence register](EXPANDED_RESEARCH_SCOPE.md) for derivation and [comparative register](COMPETITOR_REGISTER.md) for task scopes.
 
 ## Known-fixture correctness and retrieval
 
@@ -60,6 +59,25 @@ These are the recorded timing-table values (10 warm trials per operation), not n
 
 ## Comparative research
 
+Eight external tools were evaluated across applicable research tasks, not eight full scans on every repository.
+
+| Tool | Applicable architecture scoring | Historical F1 |
+|---|---|---:|
+| Semgrep CE 1.188.0 | Configured YAML, 64 cases | 98.18% |
+| CodeQL 2.27.6 | Configured QL, 64 cases | 94.34% |
+| dependency-cruiser 18.9.1 | JS/TS, 32 cases | 100% |
+| Import Linter 2.17 | Python, 16 cases | 92.31% |
+| Graphify (normalized v2 scoring) | Graph-edge scoring, 64 cases | 92.59% |
+| Wingbox | Graph-edge/capability scoring, 64 cases | 94.34% |
+| ArchRadar | Supported TS, 16 cases | 72.73% |
+| Graph-It-Live | Native architecture, 64 cases | 84.00% |
+| Garuda frozen baseline | Native policy, 64 cases | 83.64% |
+| Garuda repaired candidate | Known-fixture regression, 64 cases | 100% |
+
+Graph-It-Live also reached 100% on its 58 supported local-dependency cases; ArchRadar scored 47.06% on the broader 32 JS/TS cases. Different task types, configuration and applicability prevent a universal ranking.
+
+### Standalone retrieval and selected historical controls
+
 | Task | Historical comparator | Result | Interpretation |
 |---|---|---:|---|
 | 64 architecture fixtures | Semgrep CE 1.188.0, configured YAML | 98.18% F1 | Strong historical reference |
@@ -76,6 +94,10 @@ These scores are not an overall ranking. Earlier comparator runs used different 
 
 Recorded candidate results: 39 Engine Go packages, 16 Teams Go packages and 124 Harness tests passed in the reported suites. A 16-step integrated workflow passed using real local components and a deterministic provider simulation; 17 continuity negative controls passed. This does not establish live cross-provider execution, distributed exactly-once behavior, enterprise deployment acceptance or customer ROI. Cold/repeated migration tests and local Linux amd64 runtime checks were reported; cross-compilation does not prove native runtime behavior on other targets.
 
+## Current merged-source CI evidence
+
+At source revision [18d60e6](https://github.com/myshra777-ai/garuda/commit/18d60e674966e75b97ca4fb897071dcbc7b73a9a), all four push workflows completed successfully. The [semantic benchmark workflow](https://github.com/myshra777-ai/garuda/actions/runs/48894830892) passed its recorded strict gate and uploaded [benchmark-results](https://github.com/myshra777-ai/garuda/actions/runs/48894830892/artifacts/16580250662). The job log includes a skipped multi-repository fixture, so this CI result is not an all-fixture or 30-repository rerun. It does not establish stable-artifact acceptance.
+
 ## Next stable acceptance
 
 1. Freeze an exact candidate with artifact and build identities.
@@ -89,3 +111,21 @@ Known capability boundaries were identified during adversarial testing and pract
 ## Evidence and interpretation
 
 [Machine-readable selected metrics](candidate-results-dec11.csv) · [Historical public corpus](phase-eight-engine/README.md) · [Research protocol](RESEARCH_RECORD.md) · [Public PR and checks](https://github.com/myshra777-ai/garuda/pull/195). The aggregate results above were reconciled from maintainer-held research records; not every raw artifact is publicly available. Security-sensitive investigation details and commercial internals are handled through appropriate private review and responsible disclosure. Neither missing raw public evidence nor a clean CI run implies certification.
+
+## Historical subset: original 12-repository timing and LOC record
+
+12 frozen production repositories; 13.4 million lines reported in the historical programme. Every row below has three graph executions per repository (36 trials), matching the recorded normalized fingerprints within each repository and batch. These are distinct batches, not independent evaluations of an unseen corpus.
+
+| Engine source | Entities | Relationships | Sum of per-repository mean graph times | Median of repository means |
+|---|---:|---:|---:|---:|
+| e5e9c00 | 624,939 | 980,810 | 238.101 s | 16.154 s |
+| fe90f2f | 624,939 | 980,828 | 114.543 s | 7.496 s |
+| b63a2b6 | 624,939 | 980,828 | 221.245 s | 14.449 s |
+| b44e828 | 634,962 | 1,014,304 | 250.221 s | 16.070 s |
+| 9d3a74f | 634,962 | 1,014,304 | 227.672 s | 14.644 s |
+
+![Historical graph measurements by revision](../../assets/garuda-corpus-dec11.svg)
+
+Timing is the sum of per-repository averages, not elapsed time for the complete benchmark workflow or all 36 executions. Machine state and build settings matter. The additional 33,494 relationships between Run 2 and Run 4 are graph counts, not an accuracy percentage. All five batches reported 3 BLOCK / 9 ALLOW under their recorded local configurations. Raw JSON hashes can differ while normalized semantic fingerprints match. A separate historical selected-rule comparison reached 130/130; its denominator is not the same as the architecture suite.
+
+
