@@ -53,7 +53,7 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 ## What Garuda does for you
 
-- **Maps supported code relationships.** Supported functions, types, classes and statically resolved calls and type uses across packages and services. In the reported December Run 4, 13.4 million lines across 12 production codebases were studied; the sum of per-repository mean graph times was 250.221 s (36/36 repeated graph fingerprints and zero LLM tokens for deterministic indexing; Run 2 separately reported 12/12 normalized cross-machine matches).
+- **Maps supported code relationships.** Across the expanded 30-repository specialist baseline, Garuda recorded 781,355 entities and 1,309,223 relationships, with 90/90 matching normalized graph fingerprints. It reports incomplete analysis where coverage is limited. See the [December engineering update](docs/benchmarks/DECEMBER_2026_UPDATE.md).
 - **Shows what a change may affect.** For any symbol: who calls it, everything within three steps, and how risky it is to touch. The riskiest code in the repository is ranked for you.
 - **Turns your team's docs into checks.** Garuda reads AGENTS.md, CLAUDE.md, Cursor rules, ADRs and agent skills, pulls out the rules that can be checked against code, and lists detected violations, with file and line.
 - **Briefs your AI agent before it edits.** Claude Code, Codex, Cursor and any MCP client get the dependents, blast radius and applicable rules for the code they are about to change, with a targeted brief; historical source-size estimates are not measured live token savings.
@@ -85,23 +85,27 @@ Commercial features in a dashboard preview or repository do not imply production
 
 ![Measured engineering progress](assets/garuda-evidence-dec11.svg)
 
-**Development update:** the cumulative Engine improvements are merged in [#195](https://github.com/myshra777-ai/garuda/pull/195), with four successful PR workflows. The measured development candidate and the published stable artifact remain distinct.
+**30 repositories. Eight competing tools. Four comparative languages.** The expanded programme includes 29 external repositories and Garuda itself. The repaired development candidate and published stable artifact remain distinct.
 
 | Evidence | Recorded result |
 |---|---|
-| Historical production corpus | 12 repositories; 13.4M LOC reported; 1,014,304 relationships in Run 4 |
-| Expanded specialist research | 36 repositories selected; 30 evaluated (including Garuda), six reserved for unseen validation; 567 local specialist executions; 90/90 normalized fingerprint matches in the evaluated cohort |
+| Research scope | 30 evaluated repositories; eight external tools; 36 selected including six reserved |
+| Frozen graph scale | 781,355 entities; 1,309,223 relationships across 30 repository scorecard rows |
+| Specialist execution and repeatability | 567 local AGY-5.1 trials; 90/90 matching normalized graph fingerprints |
 | Architecture regression | 64/64 known fixtures; F1 83.64% → 100% |
 | Standalone knowledge retrieval | 11/35 → 35/35 known gold facts |
 | Incremental edit sweep | 30/30 completed; 23/30 below 10 seconds |
 | Warm responsiveness | Cached check p95 142.62 ms; Talon pre-edit p95 41.12 ms |
 | Cross-client tools | 60/60 MCP tools in each naming profile |
 
-These are scoped maintainer-led research results, not universal accuracy or a release guarantee. Historical competitors are not freshly rerun against the repaired candidate. Final matched rematch, unseen corpus and stable artifact acceptance remain planned.
+The earlier 12-repository timing and LOC measurements remain in the detailed historical record, not the current headline. The expanded graph totals are sums of one frozen-baseline scorecard row per repository, with 20/30 complete analysis flags. These are scoped maintainer-led results, not universal accuracy or a release guarantee. Historical competitors are not freshly rerun against the repaired candidate. Final matched rematch, unseen corpus and stable artifact acceptance remain planned.
 
 [Full December update and charts](docs/benchmarks/DECEMBER_2026_UPDATE.md) · [Engineering growth](GARUDA_PROGRESS.md) · [Comparative register](docs/benchmarks/COMPETITOR_REGISTER.md) · [Reproduction corpus](docs/benchmarks/phase-eight-engine/README.md) · [Current limitations](docs/LIMITATIONS.md)
 
-## Historical proof: 11 open-source codebases, one laptop
+<details>
+<summary>Earlier 11-repository audit and historical measurements</summary>
+
+### Historical proof: 11 open-source codebases, one laptop
 
 We pointed Garuda at 11 production open-source codebases in Go, Python and TypeScript, with no configuration and no help from the maintainers, on one Intel i3 laptop with 8 GB of RAM.
 
@@ -116,6 +120,8 @@ We pointed Garuda at 11 production open-source codebases in Go, Python and TypeS
 | Accuracy | 42 figures re-counted with independent tools: 36 exact, the rest within 1% or explained |
 
 A historical manual-effort estimate was approximately 6,500 engineer-hours; this was not a measured labor comparison. Read the [case study](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md), or get the same report on your code: [contact@getgaruda.in](mailto:contact@getgaruda.in).
+
+</details>
 
 ## Quick start
 

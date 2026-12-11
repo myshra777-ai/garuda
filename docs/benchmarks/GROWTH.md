@@ -1,5 +1,9 @@
 # Garuda engineering growth ledger
 
+The expanded December research programme evaluated **30 repositories and eight external tools**, with six additional repositories reserved for unseen validation. The AGY-5.1 specialist phase recorded 567 local trials and 90/90 matching normalized graph fingerprints; its per-repository scorecard totals 781,355 entities and 1,309,223 relationships. These are recorded frozen-baseline graph counts, not estimates of accuracy or full analysis coverage. The later repaired candidate achieved 100% F1 on 64 known architecture fixtures and 35/35 known retrieval facts; a fresh matched rematch remains pending.
+
+[Expanded evidence register](EXPANDED_RESEARCH_SCOPE.md).
+
 Updated 2026-12-11. Append new results rather than replacing prior failures. The subject is Garuda and comparable tools, not the speed of AI agents.
 
 ![Graph verification and architecture growth](../../assets/garuda-growth-dec2026.svg)
