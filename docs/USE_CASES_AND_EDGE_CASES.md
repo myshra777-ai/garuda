@@ -5,7 +5,7 @@
 
 Garuda connects graph-visible code dependencies, API contracts (`P5`), and supplied runtime evidence (`P7`) to build a broader change-impact assessment—while explicitly reporting what it cannot verify. See [`docs/LIMITATIONS.md`](LIMITATIONS.md) for a complete list of what Garuda can and cannot guarantee.
 
-## 1. Eight Practical Use Cases
+## 1. Practical Use Cases
 
 | What you want to do | How Garuda helps | Availability |
 | :--- | :--- | :--- |
@@ -14,8 +14,10 @@ Garuda connects graph-visible code dependencies, API contracts (`P5`), and suppl
 | **Update an API** | Detects recognizable OpenAPI/Protobuf/GraphQL mismatches and breaking changes (`garuda contract`). | Available Today (Engine) |
 | **Deploy a feature safely** | Evaluates changes against written team rules, ADRs, and evidence coverage (`ALLOW / WARN / REVIEW / BLOCK`). | Available Today (Engine) |
 | **Protect customer data** | Flags configured destructive-operation and persistence-boundary risks before rollout. | Available Today (Engine) |
-| **Check business calculations** | Compares team formula conventions, rules, and scaling/unit inconsistencies. | Available Today (Engine) |
+| **Check business calculations** | Compares supplied metric values and surfaces candidate implementation symbols and contextual review weights; actual formula semantics and root cause need human validation. | Available Today (Engine) |
 | **Review production behavior** | Reconciles supplied OpenTelemetry OTLP/JSON traces against indexed static symbols (`garuda runtime reconcile`). | Available Today (Engine) |
+| **Reconcile contradictory decisions** | Scoped decision-title/technology-token checks and quarantine of conflicting proposals; verify actual governance configuration. | Engine within supported scope |
+| **Maintain institutional knowledge** | Local document intelligence and history foundations today; external connectors and self-maintenance remain planned. | Engine foundations · KB planned |
 | **Work with multiple AI agents** | Briefings, pre/post-edit Talon hooks, and handoffs in the open-source Engine; governed multi-agent orchestration, budgets, and Change Passports in private **Garuda Harness**. | Engine (Today) · Harness (In Dev) |
 
 ## Practical acceptance scenarios
@@ -74,7 +76,7 @@ To keep provenance transparent, we separate our **anonymized founder-observed sc
 
 #### Case 2: The 10× Financial Scaling Mismatch (48 Crore vs. 4.8 Crore)
 - **What happened:** A pricing or reporting calculation applied a different unit multiplier than a downstream settlement service (for example, reporting **48 Crore vs. 4.8 Crore**—a 10× discrepancy—or double-applying a 100× sub-unit conversion), passing compilation because both sides used standard numeric types.
-- **How Garuda helps:** Garuda's Data & Logic Audit compares team formula conventions and surfaces scaling discrepancies alongside downstream consumers of shared pricing helpers.
+- **How Garuda helps:** Garuda's Data & Logic Audit compares supplied figures and offers candidate symbol leads; investigate actual pricing helpers, units and downstream effects before attributing root cause.
 
 #### Case 3: The Ghost API Dependency After a Backend Cleanup (`P5`)
 - **What happened:** A backend PR renamed an internal route and removed a response field while backend tests stayed green—breaking a frontend screen that still called the old path with silent 404/500 errors.

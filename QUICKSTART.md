@@ -8,6 +8,8 @@ Garuda governs autonomous coding agents (Claude Code, Cursor, OpenAI Codex, Wind
 
 ## Before you begin
 
+For business-logic review, explicitly supply both figures and validate the underlying definitions with human domain review. See [Data & Logic Audit](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md).
+
 Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) for a release-backed setup. The December development changes are documented [separately](docs/benchmarks/DECEMBER_2026_UPDATE.md). Confirm your version with `garuda --version`, review applicable rules, and do not interpret partial evidence as approval. For an existing workspace, back up and rehearse upgrades before enforcing changes.
 
 ![Garuda workflow and product boundaries](assets/garuda-platform-dec11.svg)
@@ -54,7 +56,7 @@ What just happened:
 Start the Garuda Gateway (or run `./setup.sh` which starts it automatically) and open **`http://localhost:8080/dashboard`**:
 
 1. Navigate to **Surface `04 — Docs & Rules Graph`** → click tab **`02 · Base Rulebook Studio`**.
-2. Inspect the reverse-engineered layer boundaries, **Surface Criticality Tiers (`SEVERE / HIGH / MEDIUM / LOW`)**, and **Multi-Team Formula Weights (`0.0–1.0`)**.
+2. Inspect the reverse-engineered layer boundaries, **Surface Criticality Tiers (`SEVERE / HIGH / MEDIUM / LOW`)**, and **Multi-Team Formula Weights (`0.0–1.0`)** where available; verify candidate symbols and actual business definitions before adopting generated rules.
 3. Edit the Markdown directly in the studio if needed.
 
 ### Step 3: Approve & Seal Your Base Rulebook — *2 mins*

@@ -1,4 +1,6 @@
-# Garuda Role-by-Role Persona Onboarding & Readability Guide (`v1.9.9`)
+# Garuda Role-by-Role Persona Onboarding & Readability Guide
+
+Business-logic audit boundaries: compare two explicitly supplied amounts; candidate symbols, team-context weights and fan-in require human validation. Do not infer arbitrary formula semantics, authoritative team ownership, root cause or financial correctness. Sample data is opt-in and not live evidence. See the Data & Logic Audit guide.
 
 **Start Here Based on Your Role: Software Engineer · Staff Architect · Finance/Audit Controller · Founder/PM · DevOps/SRE · AI Coding Agent · Investor/Technical Evaluator**
 
@@ -12,7 +14,7 @@ Garuda `v1.9.9` serves both technical and non-technical stakeholders across the 
 | :--- | :--- | :--- | :--- |
 | **1. Software Engineer / Full-Stack Developer** | Know what breaks before editing code; verify only your own `git diff` without getting blocked by old legacy debt. | `06 — Change Review` + `garuda talon brief/guard` | [Section 1](#1-software-engineer--full-stack-developer) |
 | **2. Staff / Principal Architect** | Turn undocumented repo architecture into an approved Base Rulebook; enforce layer boundaries and ADRs across all IDEs & CI. | `04 — Docs & Base Rulebook` + `03 — Architecture Map` | [Section 2](#2-staff--principal-architect) |
-| **3. Finance Controller, CFO, Actuary & Statutory Auditor** | Catch cross-team financial number drift (e.g., 48 Cr vs 4.8 Cr Claims Paid) pre-audit; govern competing business formulas (`0.0–1.0` weights). | `09 — Financial & Logic Audit` + `07 — Evidence & Ledger` | [Section 3](#3-finance-controller-cfo-actuary--statutory-auditor) |
+| **3. Finance Controller, CFO, Actuary & Statutory Auditor** | Compare supplied business figures, inspect candidate implementations and validate definitions with domain experts. | `09 — Data & Logic Audit` + `07 — Evidence & Ledger` | [Section 3](#3-finance-controller-cfo-actuary--statutory-auditor) |
 | **4. Non-Technical Founder, Product Manager & Engineering Lead** | Install in 1 command with zero setup friction; view a visual health scorecard of architecture, blast-radius tiers, and AI agent activity. | `01 — Overview` + `05 — Talon, Criticality & Risk Hub` | [Section 4](#4-non-technical-founder-product-manager--engineering-lead) |
 | **5. DevOps, Platform Engineer & SRE** | Prevent "works on Mac, fails in Linux CI" build-tag drift; correlate live OpenTelemetry runtime spans against static AST claims. | `05 — Talon & Risk Hub` (`--matrix`) + `POST /api/v1/telemetry/spans` | [Section 5](#5-devops-platform-engineer--sre) |
 | **6. AI Coding Agent (`Cursor`, `Claude Code`, `Codex`, `Windsurf`)** | Receive active architectural contracts automatically; query 60 MCP tools; self-repair violations in <20 ms before committing. | `bin/garuda-mcp` (60 Tools) + `.garuda/TALON_CONTRACT.md` | [Section 6](#6-ai-coding-agents-cursor-claude-code-codex-windsurf) |
@@ -71,9 +73,9 @@ Garuda `v1.9.9` serves both technical and non-technical stakeholders across the 
 ## 3. Finance Controller, CFO, Actuary & Statutory Auditor
 
 ### Why You'll Love Garuda
-- **Catches 10x number discrepancies before external audits**: Traces AST and SQL aggregation formulas across teams to flag unit-scaling mismatches—such as Claims Ops reporting **48.00 Crore INR** (`SUM(settled_claims_inr) / 1e7`) while Finance's executive export reports **4.80 Crore INR** (`SUM(settled_claims_lakhs) / 1000.0` instead of `/ 100.0`).
-- **Prevents unauthorized AI formula changes**: Assigns `0.0–1.0` team weights to competing formulas and locks statutory/core surfaces as `HIGH_SEVERE`.
-- **Tamper-evident RFC 6962 Merkle proofs**: Every approved formula, rulebook, and reconciliation is sealed with a SHA-256 Merkle inclusion proof.
+- **Compare supplied business figures:** identify numeric variance (e.g. 48 vs 4.8 crore), then investigate actual source formulas, units and periods. The example is illustrative.
+- **Review business-logic changes:** contextual weights and fan-in provide review leads; apply authorized policies and domain tests before changes.
+- **Review evidence:** verify receipts for recorded operations where supported; a hash does not prove financial truth or human authorization.
 
 ### Your Dashboard & CLI Workflow
 1. Open **`http://localhost:8080/dashboard`** and click **`09 — Financial & Logic Audit`**.

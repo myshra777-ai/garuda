@@ -18,8 +18,8 @@ Use this table whenever you need to pick the exact right Garuda command or MCP t
 | **6. Test Code Across Linux, macOS, Windows & CGO** | When your code uses `//go:build` tags, OS suffixes (`_linux.go`, `_windows.go`), or `cgo` and you want to prevent "works on Mac, fails in Linux CI" drift. | `./bin/garuda talon guard --matrix`<br>or `./bin/garuda check --matrix` | `garuda.build_matrix_check` | No (or seals with `check --save`) |
 | **7. Full or Incremental Repository AST Scan** | After pulling major upstream changes, switching branches, or onboarding a Go, Python, or TypeScript repo. | `./bin/garuda analyze . --workspace default --save` | *(Triggered automatically by `garuda.talon_verify_edit`)* | Yes (Updates AST Graph + Merkle Revision) |
 | **8. Compare Competing Team Formulas (0.0–1.0 Weights)** | When multiple teams (Ops, Marketing, Management) have different undocumented formulas for the same metric (e.g., `Loss Ratio`) and a human must choose safely. | `./bin/garuda audit logic "Loss Ratio" --team ops` | `garuda.disambiguate_logic`<br>`garuda.decide_logic_variant` | Read-only (or saves with `--decide`) |
-| **9. Audit Cross-Team Financial Numbers (48 Cr vs 4.8 Cr)** | Before board meetings, quarterly closes, or statutory audits to catch 10x unit-scaling bugs (Lakhs vs Crore) across team pipelines. | `./bin/garuda audit data-logic --metric "Claims Paid" --team-a-cr 48.0 --team-b-cr 4.8` | `garuda.audit_financial_discrepancy`<br>`garuda.reconcile_financial_audit` | Yes (Logs & reconciles audit record) |
-| **10. Inspect 3-Tier Surface Criticality (`HIGH_SEVERE` / `MEDIUM` / `LOW`)** | To see which surfaces are frozen (`Homepage`, `Search Redirect`, `Claims Ledger`) vs open to trade-offs (`Wishlist`) vs low-impact (`UI Box`). | `./bin/garuda audit criticality` | `garuda.criticality_tiers` | Read-only (or registers custom tier) |
+| **9. Audit Cross-Team Financial Numbers (48 Cr vs 4.8 Cr)** | Compare explicitly supplied figures for the same metric and investigate the source with domain reviewers. | `./bin/garuda audit data-logic --metric "Claims Paid" --team-a-cr 48.0 --team-b-cr 4.8` | `garuda.audit_financial_discrepancy`<br>`garuda.reconcile_financial_audit` | Yes (Logs & reconciles audit record) |
+| **10. Inspect 3-Tier Surface Criticality (`HIGH_SEVERE` / `MEDIUM` / `LOW`)** | Inspect candidate surface criticality; use configured policies and human review to enforce any freeze. | `./bin/garuda audit criticality` | `garuda.criticality_tiers` | Read-only (or registers custom tier) |
 | **11. Auto-Generate & Approve a Base Rulebook** | When a repository has **no formal documentation** and you want Garuda to synthesize a structured rulebook for 1-click human approval. | `./bin/garuda rulebook generate`<br>`./bin/garuda rulebook approve --by "Lead Architect"` | `garuda.synthesize_rulebook`<br>`garuda.approve_base_rulebook` | Yes (Writes `.garuda/*_RULEBOOK.md` + DB) |
 | **12. Ingest Markdown ADRs & View 4-Tier Docs-to-Code Graph** | When adding or updating `docs/adr/*.md` or specs and verifying which AST symbols implement or violate them. | `./bin/garuda docs ingest ./docs/adr`<br>`./bin/garuda docs verify`<br>`./bin/garuda docs graph` | `garuda.docs_ingest`<br>`garuda.docs_graph`<br>`garuda.check_drift` | `ingest`/`verify` mutate DB; `graph` is read-only |
 | **13. Author, Validate & Evaluate YAML Policies** | When writing or testing declarative architectural rules (`layer_violation`, `cycle_exists`, `blast_radius_exceeds`) in `./policies/*.yaml`. | `./bin/garuda policy validate ./policies`<br>`./bin/garuda policy evaluate ./policies --save` | `garuda.policy.list`<br>`garuda.policy.evaluate`<br>`garuda.verify_policy_evaluation` | Preview by default; `--save` anchors to Merkle |
@@ -70,7 +70,7 @@ Many users ask how these three verification commands differ. Here is the exact d
 # 1. Full multi-language AST analysis (Go 1.0, Python 0.95, TypeScript 0.95)
 ./bin/garuda analyze <path> --workspace <name> --save [--tags cgo,enterprise] [--target linux/amd64] [--cgo=false]
 
-# 2. Sub-second incremental working-tree sync of modified files
+# 2. Workload-dependent incremental working-tree sync of modified files
 ./bin/garuda analyze . --workspace <name> --incremental --files internal/api/handler.go --save
 
 # 3. Compare two JSON snapshots for breaking signature/contract changes
@@ -98,7 +98,7 @@ Many users ask how these three verification commands differ. Here is the exact d
 # 4. Post-edit active gate: diff-scoped check + BuildContext receipt + 4-OS matrix + Self-Repair Prompt
 ./bin/garuda talon guard . --workspace <name> [--staged | --diff HEAD | --files a.go,b.go] [--matrix] [--fail-on-block] [--hook] [--json]
 
-# 5. Autonomous supervisor loop: run an AI coding agent and auto-loop self-repair until ALLOW
+# 5. Autonomous supervisor loop: run an AI coding agent and attempt bounded self-repair (may remain BLOCK)
 ./bin/garuda talon run --max-retries 3 -- <agent-command> [args...]
 ```
 
@@ -129,13 +129,15 @@ In diff mode (`--diff`, `--staged`, `--files`), `garuda check --json` and `garud
 
 `garuda check --json` also lists `impacted_entities`: what the change can affect, most severe first, with `name`, `package`, `kind`, `file` (relative to the repository root), `severity`, `depth` and `confidence`. The list is capped at 200 entries; `impacted_entities_truncated` is `true` when it was cut. `affected_entities` is still the full count.
 
-### 3.5 Human-in-the-Loop Logic Audit, Criticality Tiers, Financial Audit & Base Rulebook (`v1.9.9`)
+### 3.5 Business logic review, criticality and base rulebook
+
+Business-logic audit boundaries: compare two explicitly supplied amounts; candidate symbols, team-context weights and fan-in require human validation. Do not infer arbitrary formula semantics, authoritative team ownership, root cause or financial correctness. Sample data is opt-in and not live evidence. See the Data & Logic Audit guide.
 ```bash
 # 1. Multi-team formula disambiguation (0.0-1.0 weights + Least Architectural Harm)
 ./bin/garuda audit logic [concept] --team <ops|marketing|management> [--decide <variant_id> --action APPROVED_BY_HUMAN] [--json]
 
 # 2. Cross-team financial discrepancy audit (e.g., 48 Crore vs 4.8 Crore Claims Paid)
-./bin/garuda audit data-logic --metric "Total Claims Paid" --team-a-cr 48.0 --team-b-cr 4.8 [--reconcile <audit_id>] [--json]
+./bin/garuda audit data-logic --metric "Total Claims Paid" --team-a-cr 48.0 --team-b-cr 4.8 [--json]
 
 # 3. 3-Tier Surface Criticality classification report
 ./bin/garuda audit criticality [--tier HIGH_SEVERE|MEDIUM|LOW] [--json]
@@ -168,13 +170,13 @@ Every tool below is exposed over stdio JSON-RPC 2.0 (`protocolVersion: "2025-06-
 | :--- | :--- | :--- |
 | **1. Active Talon Harness** | `garuda.talon_pre_edit` | **Mandatory before any edit**: Retrieves target blast radius, callers, ADR rules, and active policies. |
 | **1. Active Talon Harness** | `garuda.talon_verify_edit` | **Mandatory after any edit**: Incrementally re-indexes dirty files, runs diff-scoped gate, seals Merkle block, and returns Self-Repair Prompt if `BLOCK`. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.disambiguate_logic` | When encountering multiple formulas for the same business concept; returns `0.0–1.0` team weights and blast-radius severity for human decision. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.decide_logic_variant` | After the human user chooses a formula variant (`APPROVE_VARIANT` or `FREEZE_SEVERE`), persists the decision in PostgreSQL. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.audit_financial_discrepancy` | When auditing financial/business metrics across teams (e.g., 48 Cr vs 4.8 Cr Claims Paid) to trace unit-scaling bugs in AST/SQL lineage. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.reconcile_financial_audit` | Records human auditor sign-off on a flagged financial discrepancy. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.synthesize_rulebook` | Synthesizes a structured draft Base Rulebook (`.garuda/DRAFT_BASE_RULEBOOK.md`) from an unorganized repository. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.approve_base_rulebook` | Locks and seals the human-reviewed Base Rulebook into `.garuda/APPROVED_BASE_RULEBOOK.md` with an RFC 6962 SHA-256 hash. |
-| **2. Logic, Finance & Rulebook (`v1.9.9`)** | `garuda.criticality_tiers` | Queries or registers `HIGH_SEVERE` (frozen), `MEDIUM` (trade-off), and `LOW` (UI box) architectural surfaces. |
+| **2. Data & Logic / Rulebook** | `garuda.disambiguate_logic` | When encountering multiple formulas for the same business concept; returns `0.0–1.0` team weights and blast-radius severity for human decision. |
+| **2. Data & Logic / Rulebook** | `garuda.decide_logic_variant` | After the human user chooses a formula variant (`APPROVE_VARIANT` or `FREEZE_SEVERE`), persists the decision in PostgreSQL. |
+| **2. Data & Logic / Rulebook** | `garuda.audit_financial_discrepancy` | When auditing financial/business metrics across teams (e.g., 48 Cr vs 4.8 Cr Claims Paid) to compare supplied figures; source and root cause require review. |
+| **2. Data & Logic / Rulebook** | `garuda.reconcile_financial_audit` | Records human auditor sign-off on a flagged financial discrepancy. |
+| **2. Data & Logic / Rulebook** | `garuda.synthesize_rulebook` | Synthesizes a structured draft Base Rulebook (`.garuda/DRAFT_BASE_RULEBOOK.md`) from an unorganized repository. |
+| **2. Data & Logic / Rulebook** | `garuda.approve_base_rulebook` | Locks and seals the human-reviewed Base Rulebook into `.garuda/APPROVED_BASE_RULEBOOK.md` with an RFC 6962 SHA-256 hash. |
+| **2. Data & Logic / Rulebook** | `garuda.criticality_tiers` | Queries or registers `HIGH_SEVERE` (frozen), `MEDIUM` (trade-off), and `LOW` (UI box) architectural surfaces. |
 | **3. Docs Lineage & Build Matrix (`v1.9.9`)** | `garuda.docs_graph` | Retrieves the 4-tier Document → Normative Rule → Policy Guardrail → AST Symbol lineage matrix. |
 | **3. Docs Lineage & Build Matrix (`v1.9.9`)** | `garuda.docs_ingest` | Ingests Markdown ADRs or specs from `docs/adr` and correlates them against workspace AST entities. |
 | **3. Docs Lineage & Build Matrix (`v1.9.9`)** | `garuda.build_matrix_check` | Evaluates the 4-target cross-OS/CGO build matrix and returns the deterministic `BuildContext` receipt and 1-line reproduce command. |

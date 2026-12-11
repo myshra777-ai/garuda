@@ -1,5 +1,7 @@
 # Why Garuda: the two-minute version for engineering leaders
 
+Garuda is an institutional software intelligence, knowledge and governance platform, entering through engineering teams adopting AI agents. Business metric discrepancies, architectural decisions and infrastructure evidence are part of the same problem: organizational knowledge can drift even while code compiles. The Engine supports candidate-symbol review and supplied-value comparison; the self-maintaining institutional Knowledge Base is planned.
+
 AI-assisted engineering makes software changes faster; organizations still need to understand consequences and enforce their own rules. Garuda checks supported changes against approved machine-checkable policies, reports coverage gaps and supplies evidence for review.
 You can see it work on your laptop with one command: `./bin/garuda demo`.
 

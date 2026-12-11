@@ -110,7 +110,7 @@ Example terminal output:
 
 ## 4. VS Code & Cursor IDE Extension (`vscode-extension/`)
 
-Alongside the 58-tool MCP server and `.cursor/rules/garuda-talon.mdc` harness, Garuda ships a VS Code / Cursor extension (`vscode-extension/`) that shows inline neighborhood graphs and live contradiction diagnostics next to your code. Its TypeScript source is in `vscode-extension/src/`.
+Alongside the 60-tool MCP server and `.cursor/rules/garuda-talon.mdc` harness, Garuda ships a VS Code / Cursor extension (`vscode-extension/`) that shows inline neighborhood graphs and live contradiction diagnostics next to your code. Its TypeScript source is in `vscode-extension/src/`.
 
 
 ### Surface 09 — Data & Logic Audit Workbench (`/dashboard?tab=audit`)
@@ -120,8 +120,8 @@ Alongside the 58-tool MCP server and `.cursor/rules/garuda-talon.mdc` harness, G
 </p>
 
 Surface `09 — Data & Logic Audit` brings together:
-1. **Multi-Team Formula Disambiguation & 0.0–1.0 Weight Allocation**: Switch between **Ops Team (0.70 Weight)**, **Marketing Team (0.70 Weight)**, and **Management Team (0.70 Weight)** to compare competing `Loss Ratio` formulas, inspect caller counts and surface criticality tiers (`LOW`, `MEDIUM`, `HIGH_SEVERE`), and record human decisions (`✓ Take Human Call: Approve` or `🔒 Keep Frozen`).
-2. **Continuous Financial & Business Data Discrepancy Detector (48 Crore vs. 4.8 Crore)**: Displays side-by-side team figures (`48.00 Crore INR` vs `4.80 Crore INR` — `10.00x Mismatch`), the AST & SQL data-lineage root cause trace, and 1-click **`✓ Approve Canonical Crore Fix`**.
+1. **Candidate formula review:** compare candidate symbols, contextual weights and fan-in. Verify actual expressions and ownership before recording an authorized human decision.
+2. **Business data discrepancy:** compare supplied figures (48 vs 4.8 crore is an illustrative 10x mismatch). The actual source and root cause require independent inspection.
 
 ### Workspace PDF Reports & Upgrade Pages (`Garuda Teams` / `Garuda Harness`)
 - Click **Download report** in the dashboard (or `GET /api/v1/dashboard/report.pdf`) to export a self-contained PDF workspace audit report covering size, languages, top risk hubs, extracted document rules, and unread documents.

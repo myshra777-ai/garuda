@@ -1,5 +1,7 @@
 # Why Linting Isn't Enough for AI Coding Agents: Deterministic AST + RFC 6962 Merkle Governance in Regulated Software
 
+Engineering examples in this article are illustrative, not statutory audit or universal verification guarantees. Current scope: [Data & Logic Audit](DATA_AND_LOGIC_AUDIT_GUIDE.md), [limitations](LIMITATIONS.md).
+
 *Ready-to-publish technical deep-dive for LinkedIn, Dev.to, Hashnode, and Hacker News.*
 
 ---
@@ -22,8 +24,8 @@ Unlike LLM-based code reviewers that guess whether a diff looks safe, Garuda ope
 
 1. **Compiler-Grade AST & Call Graph (`internal/analyzer`)**: Extracts every symbol, package boundary, `IMPORTS` edge, and `CALLS` edge, bound to a deterministic `BuildContext` (`GOOS/GOARCH`, `CGO_ENABLED`, build tags, and exact Git tree SHA).
 2. **Auto-Synthesized Base Rulebook (`garuda rulebook generate`)**: Most teams don't have time to hand-author 50 YAML rules from scratch. Garuda reverse-engineers your codebase's implicit layer boundaries, criticality tiers (`SEVERE`, `HIGH`, `MEDIUM`, `LOW`), and team formulas into `.garuda/DRAFT_BASE_RULEBOOK.md` for human review and 1-click approval.
-3. **Human-in-the-Loop Weighted Logic Disambiguation (`0.0–1.0`)**: When competing formulas exist across teams (e.g., Ops vs Marketing vs Management), Garuda computes `0.0–1.0` role weights and blast-radius harm scores—refusing to let an AI agent silently overwrite a formula without an attested human CLI co-sign (`GARUDA_MCP_APPROVER`).
-4. **Data & Logic Audit Ledger (`garuda audit data-logic`)**: Traces AST and SQL constant divisors across pipelines to catch unit-scale mismatches (like `1e6` vs `1e7`) before numbers ever reach an executive dashboard.
+3. **Human-in-the-loop business-logic review (`0.0–1.0`)**: discover candidate symbols, contextual weights and graph-visible fan-in; validate actual formulas and team ownership before approving a change.
+4. **Data & Logic Audit (`garuda audit data-logic`)**: compare explicitly supplied figures to flag discrepancies. Investigate unit conversion and formula causes using actual source and domain tests.
 5. **Dual-Root RFC 6962 SHA-256 Merkle Ledger (`internal/store/merkle_v1.go`)**: Every policy evaluation, rulebook approval, and agent verification is cryptographically anchored with an inclusion proof.
 
 ---

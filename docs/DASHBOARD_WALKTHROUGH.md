@@ -165,13 +165,13 @@ A card at the end of this section mentions Garuda Harness, for running AI coding
 
 Everything on this page comes from your indexed code or from what a person entered. There are no built-in examples.
 
-- **Competing formulas** lists the versions of a calculation once someone has asked Garuda to look for one, with `garuda audit logic "<calculation>"` or the `garuda.disambiguate_logic` MCP tool. Until then the tab says no formulas have been checked.
+- **Competing formulas** lists candidate implementations once someone has asked Garuda to look for them, with `garuda audit logic "<calculation>"` or the `garuda.disambiguate_logic` MCP tool. Until then the tab says no formulas have been checked.
 - **Team** (Ops, Marketing, Management) sets whose point of view the weights are calculated from.
-- **Number checks**: **Compare two numbers** takes a metric and two teams' figures and shows how far apart they are. The result says these are the numbers you entered and that Garuda has not traced which code produced them; use `garuda audit data-logic` for that. Manual checks are not saved.
+- **Number checks**: **Compare two numbers** takes a metric and two teams' figures and shows how far apart they are. The result says these are the numbers you entered and that Garuda has not traced which code produced them; the CLI also compares supplied figures, not automatically extracted outputs. Manual dashboard checks are not saved.
 - **Criticality tiers** list the workspace's most depended-on code, classified by direct callers: 25 or more is HIGH_SEVERE (have a person approve automated edits), 5 or more is MEDIUM (review callers first), fewer is LOW.
 - **Base rulebook** (on the Docs & Rules page) is drafted from the HIGH_SEVERE and MEDIUM tiers. Each rule names the code and caller count it is based on. Nothing is approved until a person approves it; the approval records the signed-in user unless you type another approver, and the page shows a rulebook as approved only after the server saves it.
 
-Use this surface when reconciling competing business formulas or reviewing high-impact logic changes. It is not a substitute for source-system reconciliation or a formal financial audit.
+Use this surface when reviewing competing definitions or high-impact logic changes. Verify actual formulas, team ownership and source evidence independently. It is not a substitute for source-system reconciliation or a formal financial audit.
 
 ### Decision Lineage
 
