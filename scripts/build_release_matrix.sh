@@ -28,6 +28,7 @@ python3 scripts/sync_docs_from_manifest.py --validate-tag "$VERSION"
 [[ "$VERSION" == "$DEFAULT_VER" ]] || { echo "Release build version must match version.txt" >&2; exit 1; }
 python3 scripts/sync_docs_from_manifest.py --check
 SOURCE_COMMIT=$(git rev-parse --verify HEAD)
+SOURCE_COMMIT_TIME=$(git show -s --format=%cI HEAD)
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Release source has tracked edits" >&2; exit 1; }
 VERSION_NO_V="${VERSION#v}"
 OUT_DIR="${1:-dist/releases}"
@@ -38,7 +39,7 @@ if [[ -x "$HOME/.garuda/toolchain/go/bin/go" ]]; then
     export PATH="$HOME/.garuda/toolchain/go/bin:$PATH"
 fi
 
-LDFLAGS="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${SOURCE_COMMIT}"
+LDFLAGS="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${SOURCE_COMMIT} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommitTime=${SOURCE_COMMIT_TIME} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceModified=false"
 
 TARGETS=(
     "windows/amd64/garuda-${VERSION}-windows-amd64"
