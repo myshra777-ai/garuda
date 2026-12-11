@@ -69,23 +69,36 @@ jobs:
           mkdir -p bin && cp garuda bin/
           chmod +x garuda bin/garuda
 
+      - name: Create job-scoped database for this run
+        run: |
+          # Named explicitly for this one job (embeds GITHUB_RUN_ID) rather than
+          # reusing the postgres service's own bootstrap "garuda_test" database —
+          # internal/testsafety.RequireDisposableDatabase treats "garuda_test" as an
+          # always-protected name, in CI or anywhere else, and cross-checks any
+          # garuda_ci_* name's embedded run id against this job's actual
+          # GITHUB_RUN_ID before trusting it. Admin-connects to the service
+          # container's own bootstrap db only to issue CREATE DATABASE.
+          echo "GARUDA_CI_DB=garuda_ci_${GITHUB_RUN_ID}_main" >> "$GITHUB_ENV"
+          psql "postgres://test:test@localhost:5433/garuda_test?sslmode=disable" \
+            -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"garuda_ci_${GITHUB_RUN_ID}_main\";"
+
       - name: Cold-Boot Database Migrations (all files in migrations/)
         env:
-          DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
         run: |
           echo "🚀 Executing cold-boot migrations from clean state..."
           go run cmd/migrate/main.go
 
       - name: Verify Cold-Boot Schema Invariants & Indexes
         env:
-          DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
         run: |
           echo "🔍 Auditing table constraints, canonical columns, and edge indexes..."
           go test -v -run TestSchema_IndexesAndInvariants ./test
 
       - name: Run Unit & Integration Tests (Race Enabled)
         env:
-          DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
           GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
         run: |
           go test -v -race ./...
@@ -99,7 +112,7 @@ jobs:
       - name: Generate Baseline Analysis (origin/main)
         if: github.event_name == 'pull_request'
         env:
-          DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
           GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
         run: |
           WORKSPACE_ROOT=$(pwd)
@@ -112,7 +125,7 @@ jobs:
       - name: Run Analysis on PR Branch
         if: github.event_name == 'pull_request'
         env:
-          DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
           GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
         run: |
           ./garuda analyze . --save -o garuda-pr.json
@@ -128,13 +141,13 @@ jobs:
       - name: Generate Blast Radius Impact Report
         if: github.event_name == 'pull_request' && always()
         env:
-          DATABASE_URL: "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
           PGPASSWORD: "test"
           GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
         run: |
-          WORKSPACE_ID=$(psql -U test -h localhost -p 5433 -d garuda_test -t -c "SELECT id FROM workspaces WHERE tenant_id = '00000000-0000-0000-0000-000000000001' AND name = 'default' LIMIT 1;" 2>/dev/null | tr -d ' ' || true)
+          WORKSPACE_ID=$(psql -U test -h localhost -p 5433 -d "$GARUDA_CI_DB" -t -c "SELECT id FROM workspaces WHERE tenant_id = '00000000-0000-0000-0000-000000000001' AND name = 'default' LIMIT 1;" 2>/dev/null | tr -d ' ' || true)
           if [ -n "$WORKSPACE_ID" ]; then
-            ENTITY_ID=$(psql -U test -h localhost -p 5433 -d garuda_test -t -c "SELECT id FROM entities WHERE workspace_id = '$WORKSPACE_ID' LIMIT 1;" 2>/dev/null | tr -d ' ' || true)
+            ENTITY_ID=$(psql -U test -h localhost -p 5433 -d "$GARUDA_CI_DB" -t -c "SELECT id FROM entities WHERE workspace_id = '$WORKSPACE_ID' LIMIT 1;" 2>/dev/null | tr -d ' ' || true)
             if [ -n "$ENTITY_ID" ]; then
               ./garuda impact --workspace "$WORKSPACE_ID" --target "$ENTITY_ID" --json -o impact-report.json || true
             fi
