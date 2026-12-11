@@ -1,5 +1,7 @@
 # Garuda documentation
 
+Garuda is an institutional software intelligence, knowledge and governance platform. Start with the [platform vision](../VISION.md), [current editions](EDITIONS.md) and [implementation boundaries](LIMITATIONS.md). For business metric review, use the [Data & Logic Audit guide](DATA_AND_LOGIC_AUDIT_GUIDE.md) and [Finance/RevOps workflow](FINANCE_AND_AUDIT_GUIDE.md). For research, see the [December engineering update](benchmarks/DECEMBER_2026_UPDATE.md).
+
 **Understand the system. Anticipate change. Build with evidence.**
 
 ![Platform architecture](../assets/garuda-platform-dec11.svg)

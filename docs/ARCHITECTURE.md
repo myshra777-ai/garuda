@@ -1,5 +1,7 @@
 # Garuda architecture and product boundaries
 
+Garuda is an institutional software intelligence, knowledge and governance platform. Its released Engine supplies deterministic graph and rule evidence, including business-logic review of supplied values and candidate symbols. Teams and Harness extend organizational context and execution in separate commercial candidate tracks; the complete self-maintaining Knowledge Base is planned.
+
 ![Garuda platform architecture](../assets/garuda-platform-dec11.svg)
 
 Garuda is a model-independent software intelligence and change-control plane. Its purpose is to ground proposed engineering actions in supported relationships, approved policy and recorded evidence.

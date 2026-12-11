@@ -4,6 +4,12 @@
 
 ![Platform boundaries](../assets/garuda-platform-dec11.svg)
 
+## Implemented foundations versus planned product
+
+The Engine has structured repository-document extraction, persistent document knowledge and supported rule/graph verification. Teams has candidate versioned organizational directives and scoped history. Harness has candidate portable execution records, leases, checkpoints and local recovery controls. These are foundations for a future event-driven, self-maintaining knowledge layer, not evidence that permission-aware enterprise connectors, end-to-end revocation or distributed/live-provider workflows have shipped.
+
+On authorized source changes, the intended Knowledge Base invalidates affected links, rechecks supported claims against current evidence and preserves the historical decision with its provenance and uncertainty. Model-assisted retrieval/extraction may incur model costs; deterministic supported verification does not need an LLM.
+
 ## Architecture
 
 Authorized source events → normalized evidence records → permission-filtered semantic retrieval → requirement/decision graph → Engine code and policy verification → Harness feasibility brief → human decision → versioned Teams evidence.

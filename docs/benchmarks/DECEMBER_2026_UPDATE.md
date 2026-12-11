@@ -27,6 +27,10 @@
 
 Timing is the sum of per-repository averages, not elapsed time for the complete benchmark workflow or all 36 executions. Machine state and build settings matter. The additional 33,494 relationships between Run 2 and Run 4 are graph counts, not an accuracy percentage. All five batches reported 3 BLOCK / 9 ALLOW under their recorded local configurations. Raw JSON hashes can differ while normalized semantic fingerprints match. A separate historical selected-rule comparison reached 130/130; its denominator is not the same as the architecture suite.
 
+## Expanded research cohort (historical frozen baseline)
+
+The specialist programme selected 36 repositories: 12 historical, 18 additional evaluated repositories and six sealed for unseen validation. The 30 evaluated repositories include Garuda itself. The recorded specialist baseline executed 567 local tool trials and recorded 90/90 matching normalized fingerprints (three graph runs per evaluated repository). Entity/relationship counts matched exactly in 29/30 repositories; the Hatchet count discrepancy was subsequently addressed in targeted candidate regression. This cohort is not the same as the original 12-repository timing corpus. No matched post-remediation competitor rematch or sealed-corpus result is asserted. The aggregate is maintainer-led and the complete underlying research artifacts are not all public.
+
 ## Known-fixture correctness and retrieval
 
 | Control | Frozen reference | Repaired candidate |
