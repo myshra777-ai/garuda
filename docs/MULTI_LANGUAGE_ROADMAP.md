@@ -77,6 +77,7 @@ type RepositorySnapshot struct {
     Relationships []Relationship
     Stats         SnapshotStats
 }
+```
 
 Language-specific logic lives entirely inside the analyzer. The semantic core (identity, claims, evidence, verification, Merkle) is language-agnostic.
 
@@ -92,8 +93,9 @@ Entity kinds follow a shared vocabulary. KindClass is class in every language th
 
 Detectors must be conservative. requirements.txt alone does not make a repo Python. package.json alone does not make it TypeScript. Require primary evidence (pyproject.toml for Python, tsconfig.json for TS, go.mod for Go).
 
-The Multi-Language Pipeline
-text
+## The multi-language pipeline (historical design)
+
+```text
                         ┌─────────────────┐
                         │  Workspace root  │
                         └────────┬────────┘
@@ -123,8 +125,10 @@ text
         │ Identity│  │ Claims  │  │ Evidence │
         │         │  │ Storage │  │ Storage  │
         └────────┘  └──────────┘  └──────────┘
-Path B — The Real Resolver Initiative
-Path A (import resolution) is committed. It takes Python and TypeScript to Tier 2. The next milestone is Tier 4 for both.
+```
+
+## Path B — The Real Resolver Initiative
+Historical plan: Path A established import resolution. The following proposed resolver work is not a claim that the named external tooling was shipped.
 
 Python resolver — 2 weeks
 Tooling: jedi (pure Python, embedded as subprocess).
