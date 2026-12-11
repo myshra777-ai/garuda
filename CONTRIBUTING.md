@@ -27,6 +27,8 @@ Use `#` instead of `//` in Python, shell and YAML files. Some older files carry 
 
 ## Development setup
 
+Database-backed tests must use a dedicated disposable fixture and explicit scoped credentials. Review the current test runner and CI provisioning; a database name or environment marker alone is not proof of isolation. Never run migrations or destructive test cleanup against persistent data. Review actual evidence and preserve normal Talon/required CI enforcement.
+
 You need Go 1.26 or later. `make build` and the release binaries use `CGO_ENABLED=0`, so no C compiler is needed; TypeScript is then parsed by a pure-Go structural parser. To use the tree-sitter TypeScript parser, build with `CGO_ENABLED=1` and a C compiler on your `PATH` (see `internal/ast/treesitter`).
 
 ```bash

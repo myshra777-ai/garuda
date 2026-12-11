@@ -1,8 +1,10 @@
 # Garuda Multi-Language Roadmap
 
 **Status:** Active roadmap
-**Last updated:** 2026-11-06
-**Current coverage:** Go (Stable, Tier 5 `go/types`), Python (Beta, Tier 3.5 AST + type-annotation), TypeScript (Beta, Tier 3.5 AST + `tsconfig.json` paths), Java (Beta, Tier 3.5 AST + Spring/Jakarta DI)
+**Historical design ladder:** 2026-11-06; development evidence updated 2026-12-12
+**Current merged development evidence:** Go, Python, JavaScript and TypeScript are represented in the 64 known labeled architecture fixtures; Java remains beta. Supported syntax and resolution differ by language. The stable artifact is a separate baseline.
+
+The historical tier ladder below is a design framework, not a measured score for every project. The December candidate achieved 64/64 known architecture fixture classifications across four languages; unseen and matched rematch tests remain pending. JavaScript was added to the development analyzer after the earlier JS-only limitation; do not transfer these results to an older stable executable. See [current evidence](benchmarks/DECEMBER_2026_UPDATE.md).
 
 ## The Core Problem
 
@@ -22,7 +24,7 @@ Every language Garuda supports progresses through five tiers of resolution. Each
 | 4 | Type | Compiler or LSP resolution | Target declaration exists, matches call signature |
 | 5 | Cross-repo | Workspace-wide type resolution | Target declaration is in another repo, resolved through build system |
 
-**Current state:**
+**Historical tier model (November design snapshot):**
 
 | Language | Tier | Method constant | Notes |
 |---|---|---|---|
@@ -222,9 +224,9 @@ Tier	Dashboard shows	Policy engine can	Compliance evidence
 3	Local reference graph	Run scope-based policies	Symbol-level
 4	Full call graph	Run architecture policies	Call-level
 5	Cross-repo call graph	Run cross-service policies	Full service graph
-Current: Go is at Tier 5. Python and TypeScript at Tier 2 after Path A.
+Historical Path A checkpoint: Go at Tier 5, Python and TypeScript at Tier 2. This is not the December development coverage assessment.
 
-Timeline
+Historical estimated timeline (not delivery commitments)
 Quarter	Milestone
 Q4 2026	Path A commit (import resolution) for Python + TypeScript
 Q4 2026	Python Tier 4 (jedi integration)

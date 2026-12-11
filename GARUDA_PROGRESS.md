@@ -1,5 +1,9 @@
 # Garuda progress over time
 
+The expanded historical specialist programme evaluated 30 repositories (including Garuda) out of 36 selected, reserved six for unseen validation, recorded 567 local specialist tool executions and 90/90 matching normalized graph fingerprints. See the December engineering update for scope; the 12-repository timing corpus and 64 known regression fixtures are separate denominators.
+
+Current source also contains the database-safety and build-provenance merges (#202/#203). Operational and stable release acceptance remain separate.
+
 **Evidence cutoff: 11 December 2026.** This is a living engineering ledger, not a certification. The cumulative Engine [#195](https://github.com/myshra777-ai/garuda/pull/195) is merged; stable artifact acceptance is separate. [Latest stable download](https://github.com/myshra777-ai/garuda/releases/latest).
 
 ![Garuda's engineering progress: historical corpus, rule detection, cross-client verification and release gates](assets/garuda-progress-timeline.svg)

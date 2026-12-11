@@ -1,5 +1,7 @@
 # Garuda — Architecture, Agent Continuity, Distribution & Three-Tier Benchmark Report
 
+Current reference: [December engineering update](docs/benchmarks/DECEMBER_2026_UPDATE.md). The expanded historical specialist programme evaluated 30 repositories (including Garuda) out of 36 selected, reserved six for unseen validation, recorded 567 local specialist tool executions and 90/90 matching normalized graph fingerprints. See the December engineering update for scope; the 12-repository timing corpus and 64 known regression fixtures are separate denominators. Treat these figures as recorded maintainer-led research, not held-out generalization or production SLA.
+
 > Current December research: [detailed research record](docs/benchmarks/RESEARCH_RECORD.md) · [growth charts](docs/benchmarks/GROWTH.md) · [competitor results and planned tests](docs/benchmarks/COMPETITOR_REGISTER.md) · [RC1 corpus evidence](docs/benchmarks/phase-eight-engine/README.md). The following older report is retained as historical evidence; its scores are not current release acceptance.
 
 > Benchmark figures and the release-blocker matrix below were recorded on the `v1.9.9` line. Later releases changed installers, documentation, packaging, CI and the shape of `check --json` output, not the analyzers (see [`CHANGELOG.md`](CHANGELOG.md)).
