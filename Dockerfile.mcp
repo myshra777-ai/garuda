@@ -9,7 +9,7 @@ ARG VERSION=v2.0.0
 ARG COMMIT
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X github.com/myshra777-ai/garuda/internal/buildinfo.sourceCommit=${COMMIT}" -o /out/garuda-mcp ./cmd/garuda-mcp
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates git && adduser -D -u 65532 garuda
 # Ownership proof required by the Official MCP Registry (must equal server.json "name").
 LABEL io.modelcontextprotocol.server.name="io.github.myshra777-ai/garuda"
