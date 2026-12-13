@@ -152,6 +152,11 @@ func resolveMCPPolicyDirForWorkspace(ctx context.Context, pool *pgxpool.Pool, wo
 }
 
 func (s *MCPServer) resolveTenantAndWorkspace(args map[string]interface{}) (uuid.UUID, uuid.UUID, error) {
+	return s.resolveTenantAndWorkspaceWithProvisioning(args, true)
+}
+
+// Talon checks require an existing workspace and must not provision one on a read.
+func (s *MCPServer) resolveTenantAndWorkspaceWithProvisioning(args map[string]interface{}, provision bool) (uuid.UUID, uuid.UUID, error) {
 	tenantID := defaultTenantID
 	explicitTenant := false
 
@@ -205,7 +210,7 @@ func (s *MCPServer) resolveTenantAndWorkspace(args map[string]interface{}) (uuid
 		}
 	}
 	workspaceID, err := store.ResolveWorkspaceID(context.Background(), s.safePool(), tenantID, workspaceName)
-	if err != nil && (workspaceName == "" || strings.EqualFold(workspaceName, "default") || strings.EqualFold(workspaceName, "audit-sandbox")) {
+	if err != nil && provision && (workspaceName == "" || strings.EqualFold(workspaceName, "default") || strings.EqualFold(workspaceName, "audit-sandbox")) {
 		targetWs := strings.ToLower(strings.TrimSpace(workspaceName))
 		if targetWs == "" {
 			targetWs = "default"

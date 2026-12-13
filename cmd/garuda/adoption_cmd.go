@@ -269,7 +269,7 @@ version: v1
 title: "AI Agent Harness: Autonomous agents must not modify cryptographic ledger or auth signing keys"
 description: |
   Freezes mission-critical cryptographic, Merkle sealing, and JWT verification
-  surfaces against autonomous agent modification without explicit human CLI co-sign.
+  surfaces against autonomous agent modification without human review.
 priority: 300
 language: any
 authority: "staff-security@company.com"
@@ -286,7 +286,7 @@ then:
   decision: BLOCK
   reason: |
     Autonomous agent attempted to modify a frozen SEVERE criticality security/Merkle surface.
-    Human architect CLI co-sign (GARUDA_MCP_APPROVER) is required.
+    Requires human review before merge.
 `,
 	},
 	{

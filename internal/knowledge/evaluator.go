@@ -5,6 +5,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -13,11 +14,82 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type evaluationQueries interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// checkedClaimQueries reports mandatory reads even where a legacy matcher
+// interprets missing rows as an unverified claim.
+type checkedClaimQueries struct {
+	evaluationQueries
+	err      error
+	failures int
+}
+
+func (q *checkedClaimQueries) record(err error) {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		q.failures++
+		if q.err == nil {
+			q.err = err
+		}
+	}
+}
+
+func (q *checkedClaimQueries) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return checkedClaimRow{Row: q.evaluationQueries.QueryRow(ctx, sql, args...), owner: q}
+}
+
+func (q *checkedClaimQueries) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	rows, err := q.evaluationQueries.Query(ctx, sql, args...)
+	q.record(err)
+	if err != nil {
+		return nil, err
+	}
+	return checkedClaimRows{Rows: rows, owner: q}, nil
+}
+
+func (q *checkedClaimQueries) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tag, err := q.evaluationQueries.Exec(ctx, sql, args...)
+	q.record(err)
+	return tag, err
+}
+
+type checkedClaimRow struct {
+	pgx.Row
+	owner *checkedClaimQueries
+}
+
+func (r checkedClaimRow) Scan(dest ...any) error {
+	err := r.Row.Scan(dest...)
+	r.owner.record(err)
+	return err
+}
+
+type checkedClaimRows struct {
+	pgx.Rows
+	owner *checkedClaimQueries
+}
+
+func (r checkedClaimRows) Scan(dest ...any) error {
+	err := r.Rows.Scan(dest...)
+	r.owner.record(err)
+	return err
+}
+
+func (r checkedClaimRows) Close() {
+	r.Rows.Close()
+	r.owner.record(r.Rows.Err())
+}
+
 type Evaluator struct {
-	pool *pgxpool.Pool
+	pool                 evaluationQueries
+	verificationRevision uuid.UUID
 	// diff, when set, narrows which contradicted rules a diff check counts as
 	// net-new: only rules the change itself breaks (see DiffScope).
 	diff *DiffScope
@@ -168,7 +240,15 @@ func (e *Evaluator) touchedSet() map[uuid.UUID]bool {
 }
 
 func NewEvaluator(pool *pgxpool.Pool) *Evaluator {
+	if pool == nil {
+		return &Evaluator{}
+	}
 	return &Evaluator{pool: pool}
+}
+
+// NewTransactionalEvaluator keeps claim updates and reads in the supplied transaction.
+func NewTransactionalEvaluator(tx pgx.Tx) *Evaluator {
+	return &Evaluator{pool: tx}
 }
 
 type HealthStats struct {
@@ -236,22 +316,15 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		return &HealthStats{}, []CodeDriftFinding{}, nil
 	}
 
-	root := e.workspaceRoot(ctx, tenantID, workspaceID)
+	original := e.pool
+	checked := &checkedClaimQueries{evaluationQueries: original}
+	e.pool = checked
+	defer func() { e.pool = original }()
 
-	// Deduplicate any stale duplicate (subject, modality, predicate, object) rows from earlier runs
-	// where absolute and relative document_path strings were both inserted.
-	_, _ = e.pool.Exec(ctx, `
-		DELETE FROM document_claims dc1
-		USING document_claims dc2
-		WHERE dc1.tenant_id = $1 AND dc1.workspace_id = $2
-		  AND dc2.tenant_id = $1 AND dc2.workspace_id = $2
-		  AND dc1.subject = dc2.subject
-		  AND dc1.modality = dc2.modality
-		  AND dc1.predicate = dc2.predicate
-		  AND dc1.object = dc2.object
-		  AND `+SameDocumentSQL("dc1.document_path", "dc2.document_path")+`
-		  AND dc1.ctid < dc2.ctid
-	`, tenantID, workspaceID)
+	root := e.workspaceRoot(ctx, tenantID, workspaceID)
+	if checked.err != nil {
+		return nil, nil, fmt.Errorf("resolve ADR scope: %w", checked.err)
+	}
 
 	rows, err := e.pool.Query(ctx, `
 		SELECT id, subject, modality, predicate, object, COALESCE(document_path, ''), COALESCE(raw_statement, '')
@@ -287,6 +360,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	}
 
 	for _, c := range claims {
+		failuresBeforeClaim := checked.failures
 		e.claimTouched = false
 		current = c.ID
 		if c.Predicate == PredicateModifies {
@@ -297,6 +371,9 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		}
 		if c.Subject == SubjectAnyCode {
 			status, reason, offender := e.evaluateAnyCodeRule(ctx, tenantID, workspaceID, c)
+			if checked.failures != failuresBeforeClaim {
+				continue
+			}
 			switch status {
 			case StatusSupported:
 				stats.Supported++
@@ -327,10 +404,16 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 			LIMIT 1
 		`, tenantID, workspaceID, c.Subject, root).Scan(&subjectID, &subjectPkg, &subjectFile)
 
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			predUp := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
 			if predUp == "IMPORTS" || predUp == "CALLS" || predUp == "DEPENDS_ON" || predUp == "USES" {
 				if lStatus, lReason, lOffender, handled := e.evaluateLayerRule(ctx, tenantID, workspaceID, c); handled {
+					if checked.failures != failuresBeforeClaim {
+						continue
+					}
 					switch lStatus {
 					case StatusSupported:
 						stats.Supported++
@@ -363,6 +446,9 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 			LIMIT 1
 		`, tenantID, workspaceID, c.Object, root).Scan(&objectID)
 
+		if objErr != nil && !errors.Is(objErr, pgx.ErrNoRows) {
+			continue
+		}
 		predUpper := strings.ToUpper(strings.TrimSpace(string(c.Predicate)))
 
 		// B-09: Static structural predicates (CALLS, IMPORTS, USES, IS_A, ENFORCES, SCOPES) verify 100% statically against the AST!
@@ -390,7 +476,7 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 
 			// Check direct edges AND struct-method / same-file edges (e.g. RefundHandler.ProcessRefund -> IdempotencyStore.Record)
 			var exists bool
-			_ = e.pool.QueryRow(ctx, `
+			err := e.pool.QueryRow(ctx, `
 				SELECT EXISTS(
 					SELECT 1
 					FROM claims cl
@@ -409,6 +495,9 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 					  )
 				)
 			`, workspaceID, subjectID, objectID, c.Subject, c.Object, subjectFile).Scan(&exists)
+			if err != nil {
+				continue
+			}
 
 			if c.Modality == ModalityMust || c.Modality == ModalityShould {
 				if exists {
@@ -436,13 +525,16 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		} else if c.Predicate == PredicateIdempotent || predUpper == "IDEMPOTENT" {
 			// Runtime behavioral predicate: check if runtime telemetry exists in claim_verifications
 			var rtSupported bool
-			_ = e.pool.QueryRow(ctx, `
+			err := e.pool.QueryRow(ctx, `
 				SELECT EXISTS(
 					SELECT 1 FROM claim_verifications
 					WHERE workspace_id = $1 AND status = 'SUPPORTED'
 					  AND (source_entity_id = $2 OR COALESCE(reason, '') ILIKE '%' || $3 || '%')
 				)
 			`, workspaceID, subjectID, c.Subject).Scan(&rtSupported)
+			if err != nil {
+				continue
+			}
 			if rtSupported {
 				status = StatusSupported
 				reason = "VERIFIED_BY_RUNTIME_EVIDENCE: Idempotency confirmed by runtime execution trace"
@@ -463,6 +555,11 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 		}
 
 		e.updateClaim(ctx, c.ID, &subjectID, status, reason)
+	}
+
+	e.pool = original
+	if checked.err != nil {
+		return stats, nil, fmt.Errorf("retrieve mandatory ADR evidence: %w", checked.err)
 	}
 
 	// Count total undocumented exported production symbols and return top 10 sample
@@ -519,12 +616,20 @@ func (e *Evaluator) EvaluateWorkspace(ctx context.Context, tenantID, workspaceID
 	return stats, undocumented, nil
 }
 
+// WithDocumentVerificationRevision associates recorded outcomes with the
+// graph that the caller independently proved applicable.
+func (e *Evaluator) WithDocumentVerificationRevision(revision uuid.UUID) *Evaluator {
+	e.verificationRevision = revision
+	return e
+}
+
 func (e *Evaluator) updateClaim(ctx context.Context, id uuid.UUID, entityID *uuid.UUID, status VerificationStatus, reason string) {
 	_, _ = e.pool.Exec(ctx, `
 		UPDATE document_claims 
-		SET status = $1, contradiction_reason = $2, matched_entity_id = $3, updated_at = NOW() 
+		SET status = $1, contradiction_reason = $2, matched_entity_id = $3, updated_at = NOW(),
+		    verification_graph_revision = CASE WHEN document_version_id IS NOT NULL THEN NULLIF($5, '00000000-0000-0000-0000-000000000000'::uuid) END
 		WHERE id = $4
-	`, string(status), reason, entityID, id)
+	`, string(status), reason, entityID, id, e.verificationRevision)
 }
 
 // testPathFilter excludes test code: rules such as "never use panic in

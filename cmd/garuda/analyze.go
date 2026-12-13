@@ -20,6 +20,7 @@ import (
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/diff"
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/talon"
 )
 
 var (
@@ -328,10 +329,14 @@ func handleAnalyze(path string) {
 		os.Exit(1)
 	}
 
+	if canonical, err := filepath.EvalSymlinks(absPath); err == nil {
+		absPath = canonical
+	}
+
 	var incrPlan *incrementalSyncPlan
 	if incrementalFlag {
 		incrPlan = planIncrementalSync(path, absPath)
-		if incrPlan.noOp {
+		if incrPlan.noOp && workspaceFlag == "" {
 			fmt.Printf("⚡ Incremental sync: 0 modified source code files in %s (up-to-date, skipping AST re-parse)\n", absPath)
 			return
 		}
@@ -369,6 +374,8 @@ func handleAnalyze(path string) {
 	// ─────────────────────────────────────────────────────────────
 	var result *analyzer.Result
 	var language string
+	var checkout store.TalonCheckout
+	var sourceDigest string
 
 	goModPresent := false
 	if _, err := os.Stat(filepath.Join(absPath, "go.mod")); err == nil {
@@ -377,6 +384,16 @@ func handleAnalyze(path string) {
 
 	switch {
 	case goModPresent:
+		if saveFlag || workspaceFlag != "" || repoFlag != "" {
+			checkout, _ = talon.ResolveCheckout(ctx, absPath)
+			if checkout.Root != "" {
+				sourceDigest, err = talon.CheckoutSourceDigest(ctx, checkout.Root)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Cannot bind analysis inputs: %v\n", err)
+					os.Exit(1)
+				}
+			}
+		}
 		fmt.Printf("🔍 Analyzing Go workspace %s...\n", absPath)
 		wsMeta, err := analyzer.DiscoverWorkspace(absPath)
 		if err != nil {
@@ -529,6 +546,10 @@ func handleAnalyze(path string) {
 	// JSON output
 	// ─────────────────────────────────────────────────────────────
 	isJSONRequested := jsonFlag || jsonOutputFlag
+	persisting := saveFlag || workspaceFlag != "" || repoFlag != ""
+	// When persisting, the report is written when this function returns, after
+	// the graph is published: a report written inside the checkout would
+	// otherwise change the source digest being verified and fail the save.
 	if outputFlag != "" || isJSONRequested {
 		analyzer.CanonicalOrder(result)
 		data, err := json.MarshalIndent(result, "", "  ")
@@ -536,10 +557,10 @@ func handleAnalyze(path string) {
 			fmt.Fprintf(os.Stderr, "⚠️ Failed to marshal JSON snapshot: %v\n", err)
 		} else {
 			if outputFlag != "" {
-				if err := os.WriteFile(outputFlag, data, 0644); err != nil {
-					fmt.Fprintf(os.Stderr, "⚠️ Failed to write JSON: %v\n", err)
+				if persisting {
+					defer writeAnalyzeReport(outputFlag, data, result.Fingerprint)
 				} else {
-					fmt.Printf("📄 JSON report saved to %s (Fingerprint: %s)\n", outputFlag, result.Fingerprint)
+					writeAnalyzeReport(outputFlag, data, result.Fingerprint)
 				}
 			}
 			if isJSONRequested && outputFlag == "" {
@@ -579,28 +600,6 @@ func handleAnalyze(path string) {
 		}
 		tenantUUID = store.ResolveTenantForWorkspace(persistCtx, st.Pool(), tenantUUID, strings.TrimSpace(os.Getenv("GARUDA_TENANT_ID")) != "", wsHint)
 		tenantIDStr = tenantUUID.String()
-
-		decisionID, revisionID, rev, err := st.SaveAnalysisDecision(persistCtx, tenantIDStr, result)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "❌ Failed to log decision to ledger: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Printf("\n🔒 Cryptographic Ledger Update:\n")
-		fmt.Printf("   Decision ID: %s\n", decisionID)
-		fmt.Printf("   Revision ID: %s\n", revisionID)
-		fmt.Printf("   Revision:    #%d\n", rev)
-		if result.BuildContext != nil {
-			fmt.Printf("   Receipt SHA: %s\n", result.BuildContext.ReceiptHash[:min(16, len(result.BuildContext.ReceiptHash))])
-			// Always show the workspace this run actually used (--workspace wins over
-			// GARUDA_WORKSPACE); the stored command may carry an ambient env value.
-			reproWs := workspaceFlag
-			if reproWs == "" {
-				reproWs = getWorkspaceName()
-			}
-			fmt.Printf("   Reproduce:   %s\n", result.BuildContext.FormatReproduceCommand(reproWs))
-		}
-		fmt.Printf("   Status:      COMMITTED ✓\n")
-		fmt.Printf("   🔗 Run `./garuda explain %s` to inspect.\n", decisionID)
 
 		wsName := workspaceFlag
 		if wsName == "" {
@@ -679,6 +678,41 @@ func handleAnalyze(path string) {
 		} else {
 			workspaceID = wsRecord.ID
 		}
+		release, err := st.LockTalonGraph(persistCtx, tenantUUID, workspaceID, true)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		defer release()
+		enrolled, err := st.ReadTalonGraph(persistCtx, tenantUUID, workspaceID)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Cannot read the workspace graph enrollment: %v\n", err)
+			os.Exit(1)
+		}
+		if enrolled.Checkout.Root != "" && enrolled.Checkout != checkout {
+			fmt.Fprintf(os.Stderr, "Workspace %q is enrolled for checkout %s; each workspace holds one checkout's graph.\nAnalyze this checkout into a different workspace with --workspace <name>.\n", wsName, enrolled.Checkout.Root)
+			os.Exit(1)
+		}
+		singleRepository := true
+		if enrolled.RepositoryID == uuid.Nil {
+			repos, err := st.ListRepositories(persistCtx, workspaceID)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Cannot determine workspace repository scope: %v\n", err)
+				os.Exit(1)
+			}
+			singleRepository = len(repos) == 0
+		}
+		var workspaceRoot string
+		if err := st.Pool().QueryRow(persistCtx, `
+			SELECT COALESCE(root_path,'') FROM workspaces WHERE tenant_id=$1 AND id=$2
+		`, tenantUUID, workspaceID).Scan(&workspaceRoot); err != nil {
+			fmt.Fprintf(os.Stderr, "Cannot verify workspace ownership: %v\n", err)
+			os.Exit(1)
+		}
+		if enrolled.Checkout.Root == "" && workspaceRoot != "" && workspaceRoot != "." && workspaceRoot != checkout.Root {
+			singleRepository = false
+		}
+
 		if workspaceID != uuid.Nil && absPath != "" {
 			_, _ = st.Pool().Exec(persistCtx, `
 				UPDATE workspaces
@@ -690,7 +724,10 @@ func handleAnalyze(path string) {
 
 		var repoID uuid.UUID
 		repoRecord, err := st.GetRepositoryByURL(persistCtx, workspaceID, repoURL)
-		if err != nil {
+		if enrolled.RepositoryID != uuid.Nil && checkout.Root != "" {
+			// Enrollment, not a mutable remote name, identifies an existing repository.
+			repoID = enrolled.RepositoryID
+		} else if err != nil {
 			provider := "local"
 			if strings.Contains(repoURL, "github.com") {
 				provider = "github"
@@ -729,8 +766,43 @@ func handleAnalyze(path string) {
 			}
 		}
 
+		// Indexing can record a diagnostic receipt even when a graph cannot be
+		// published. Authorization references only a completed scoped publication.
+		decisionID, revisionID, rev, err := st.SaveAnalysisDecision(persistCtx, tenantIDStr, result)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Failed to log decision to ledger: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("\n🔒 Cryptographic Ledger Update:\n")
+		fmt.Printf("   Decision ID: %s\n", decisionID)
+		fmt.Printf("   Revision ID: %s\n", revisionID)
+		fmt.Printf("   Revision:    #%d\n", rev)
+		if result.BuildContext != nil {
+			fmt.Printf("   Receipt SHA: %s\n", result.BuildContext.ReceiptHash[:min(16, len(result.BuildContext.ReceiptHash))])
+			// Always show the workspace this run actually used (--workspace wins over
+			// GARUDA_WORKSPACE); the stored command may carry an ambient env value.
+			reproWs := workspaceFlag
+			if reproWs == "" {
+				reproWs = getWorkspaceName()
+			}
+			fmt.Printf("   Reproduce:   %s\n", result.BuildContext.FormatReproduceCommand(reproWs))
+		}
+		fmt.Printf("   Status:      COMMITTED ✓\n")
+		fmt.Printf("   🔗 Run `./garuda explain %s` to inspect.\n", decisionID)
+
+		publish := singleRepository && checkout.Root != "" && result.BuildContext != nil &&
+			result.BuildContext.CommitSHA != "uncommitted" && !analyzeCommitOverrideConflicts(result.BuildContext, checkout.Root)
+		if enrolled.Checkout.Root != "" || publish {
+			if err := st.BeginTalonGraphRefresh(persistCtx, tenantUUID, workspaceID, repoID, checkout); err != nil {
+				fmt.Fprintf(os.Stderr, "Refusing to replace the enrolled graph: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		var saveErr error
-		if incrementalFlag && incrPlan != nil && !incrPlan.forceFullSync {
+		// The analyzer can still reuse its incremental package cache. Publish a
+		// complete graph so omitted/untracked inputs cannot leave mixed evidence.
+		if !publish && incrementalFlag && incrPlan != nil && !incrPlan.forceFullSync {
 			invSet := make(map[string]bool)
 			delSet := make(map[string]bool, len(incrPlan.deletedFiles))
 			for _, d := range incrPlan.deletedFiles {
@@ -792,11 +864,22 @@ func handleAnalyze(path string) {
 				fmt.Printf("   🧠 Semantic graph saved (%d entities, %d relationships, commit: %s)\n",
 					len(result.Entities), len(result.Relationships), commitSHA[:min(14, len(commitSHA))])
 				if nc, ne, pErr := st.PruneStaleGraph(persistCtx, workspaceID, repoID, revisionID); pErr != nil {
+					saveErr = pErr
 					fmt.Fprintf(os.Stderr, "⚠️ Could not remove outdated graph entries: %v\n", pErr)
 				} else if nc > 0 || ne > 0 {
 					fmt.Printf("   🧹 Removed %d relationship(s) and %d symbol(s) the previous analysis saved and this one no longer finds\n", nc, ne)
 				}
 				_ = st.UpdateRepositorySyncStatus(persistCtx, tenantIDStr, repoID, commitSHA, "synced")
+			}
+		}
+		if saveErr == nil && publish {
+			now, digestErr := talon.CheckoutSourceDigest(persistCtx, checkout.Root)
+			currentCheckout, checkoutErr := talon.ResolveCheckout(persistCtx, checkout.Root)
+			if digestErr != nil || checkoutErr != nil || currentCheckout != checkout || now != sourceDigest ||
+				analyzeCommitOverrideConflicts(result.BuildContext, checkout.Root) {
+				saveErr = fmt.Errorf("checkout inputs changed during indexing; retry analysis")
+			} else {
+				saveErr = st.PublishTalonGraph(persistCtx, tenantUUID, workspaceID, repoID, revisionID, sourceDigest)
 			}
 		}
 		if saveErr != nil {
@@ -810,6 +893,19 @@ func handleAnalyze(path string) {
 			os.Exit(1)
 		}
 	}
+}
+
+func writeAnalyzeReport(path string, data []byte, fingerprint string) {
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		fmt.Fprintf(os.Stderr, "⚠️ Failed to write JSON: %v\n", err)
+		return
+	}
+	fmt.Printf("📄 JSON report saved to %s (Fingerprint: %s)\n", path, fingerprint)
+}
+
+func analyzeCommitOverrideConflicts(build *analyzer.BuildContext, root string) bool {
+	head, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	return err != nil || strings.TrimSpace(string(head)) != build.CommitSHA
 }
 
 func handleDiff(file1, file2 string) {

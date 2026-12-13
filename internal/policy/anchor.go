@@ -11,6 +11,7 @@ import (
 	"sort"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/merkle"
 	"github.com/myshra777-ai/garuda/internal/store"
@@ -40,28 +41,33 @@ func NewAnchor(pool *pgxpool.Pool) *Anchor {
 // epoch root, epoch height, and the inclusion proof path. It is
 // self-contained — verification requires no database access.
 func (a *Anchor) AppendEvaluation(ctx context.Context, ev *Evaluation) (int64, []byte, error) {
-	leafHash := merkle.CanonicalEvaluation(evaluationInput(ev))
-
 	tx, err := a.pool.Begin(ctx)
 	if err != nil {
 		return 0, nil, fmt.Errorf("begin anchor tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(context.WithoutCancel(ctx))
 
+	height, proof, err := appendEvaluationTx(ctx, tx, ev)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, nil, fmt.Errorf("commit anchor: %w", err)
+	}
+	return height, proof, nil
+}
+
+// appendEvaluationTx leaves commit ownership with the caller.
+func appendEvaluationTx(ctx context.Context, tx pgx.Tx, ev *Evaluation) (int64, []byte, error) {
+	leafHash := merkle.CanonicalEvaluation(evaluationInput(ev))
 	res, err := store.AppendLeafAndSealTx(ctx, tx, ev.TenantID, store.TierStatic, leafHash)
 	if err != nil {
 		return 0, nil, fmt.Errorf("anchor leaf: %w", err)
 	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return 0, nil, fmt.Errorf("commit anchor: %w", err)
-	}
-
 	proofBytes, err := store.EncodeV1Proof(res).Marshal()
 	if err != nil {
 		return 0, nil, fmt.Errorf("marshal proof: %w", err)
 	}
-
 	return res.EpochHeight, proofBytes, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/diff"
@@ -27,14 +29,17 @@ import (
 )
 
 type ADRGuardrail struct {
-	Document  string `json:"document"`
-	Section   string `json:"section,omitempty"`
-	Subject   string `json:"subject"`
-	Modality  string `json:"modality"`
-	Predicate string `json:"predicate"`
-	Object    string `json:"object"`
-	Status    string `json:"status"`
-	Reason    string `json:"reason,omitempty"`
+	VerificationRevision string `json:"verification_graph_revision,omitempty"`
+	Provenance           string `json:"provenance"`
+	RecordedStatus       string `json:"recorded_status"`
+	Document             string `json:"document"`
+	Section              string `json:"section,omitempty"`
+	Subject              string `json:"subject"`
+	Modality             string `json:"modality"`
+	Predicate            string `json:"predicate"`
+	Object               string `json:"object"`
+	Status               string `json:"status"`
+	Reason               string `json:"reason,omitempty"`
 }
 
 type PolicyGuardrail struct {
@@ -71,17 +76,24 @@ type MatrixTargetVerdict struct {
 }
 
 type WorkspaceContract struct {
-	TenantID      string                 `json:"tenant_id,omitempty"`
-	WorkspaceName string                 `json:"workspace_name"`
-	WorkspaceID   string                 `json:"workspace_id"`
-	CompiledAt    string                 `json:"compiled_at"`
-	EntityCount   int                    `json:"entity_count"`
-	ClaimCount    int                    `json:"claim_count"`
-	ADRGuardrails []ADRGuardrail         `json:"adr_guardrails"`
-	Policies      []PolicyGuardrail      `json:"policies"`
-	TopHubs       []HubSummary           `json:"top_hubs"`
-	BuildContext  *analyzer.BuildContext `json:"build_context,omitempty"`
-	Markdown      string                 `json:"markdown"`
+	Freshness        string                 `json:"freshness"`
+	FreshnessReason  string                 `json:"freshness_reason,omitempty"`
+	RepositoryID     string                 `json:"repository_id,omitempty"`
+	GraphRevisionID  string                 `json:"graph_revision_id,omitempty"`
+	SourceDigest     string                 `json:"source_digest,omitempty"`
+	EvidenceIdentity string                 `json:"evidence_identity,omitempty"`
+	TenantID         string                 `json:"tenant_id,omitempty"`
+	WorkspaceName    string                 `json:"workspace_name"`
+	WorkspaceID      string                 `json:"workspace_id"`
+	CompiledAt       string                 `json:"compiled_at"`
+	EntityCount      int                    `json:"entity_count"`
+	ClaimCount       int                    `json:"claim_count"`
+	ADRGuardrails    []ADRGuardrail         `json:"adr_guardrails"`
+	Policies         []PolicyGuardrail      `json:"policies"`
+	TopHubs          []HubSummary           `json:"top_hubs"`
+	BuildContext     *analyzer.BuildContext `json:"build_context,omitempty"`
+	Markdown         string                 `json:"markdown"`
+	MetadataWarnings []string               `json:"metadata_warnings,omitempty"`
 }
 
 func resolveTalonPolicyDir(policyDir string) string {
@@ -117,6 +129,21 @@ func resolveTalonPolicyDir(policyDir string) string {
 	return policyDir
 }
 
+// SelectPolicySource distinguishes a configured path from an optional repository default.
+func SelectPolicySource(repoDir, explicit string) string {
+	if explicit = strings.TrimSpace(explicit); explicit != "" {
+		return explicit
+	}
+	if configured := strings.TrimSpace(os.Getenv("GARUDA_POLICY_DIR")); configured != "" {
+		return configured
+	}
+	candidate := filepath.Join(repoDir, "policies")
+	if _, err := os.Stat(candidate); os.IsNotExist(err) {
+		return ""
+	}
+	return candidate
+}
+
 func CompileContract(
 	ctx context.Context,
 	pool *pgxpool.Pool,
@@ -126,18 +153,23 @@ func CompileContract(
 	policyDir = resolveTalonPolicyDir(policyDir)
 	cacheKey := ""
 	if !analyzer.CacheDisabled() {
-		stamps := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, policyDir)
-		cacheKey = sha256Hex(stamps.ContractStamp + "|" + workspaceName)
-		if cached, ok := loadCachedContract(cacheKey); ok {
-			return cached, nil
+		if stamps, err := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, policyDir); err == nil {
+			cacheKey = sha256Hex(stamps.ContractStamp + "|" + workspaceName)
+			if cached, ok := loadCachedContract(cacheKey); ok &&
+				cached.TenantID == tenantID.String() && cached.WorkspaceID == workspaceID.String() {
+				return cached, nil
+			}
 		}
 	}
 	c, err := compileContractUncached(ctx, pool, tenantID, workspaceID, workspaceName, policyDir)
 	if err != nil {
 		return nil, err
 	}
-	if cacheKey != "" {
-		storeCachedContract(cacheKey, c)
+	if cacheKey != "" && len(c.MetadataWarnings) == 0 {
+		if stamps, err := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, policyDir); err == nil &&
+			cacheKey == sha256Hex(stamps.ContractStamp+"|"+workspaceName) {
+			storeCachedContract(cacheKey, c)
+		}
 	}
 	return c, nil
 }
@@ -149,17 +181,7 @@ func compileContractUncached(
 	workspaceName, policyDir string,
 ) (*WorkspaceContract, error) {
 	policyDir = resolveTalonPolicyDir(policyDir)
-	repoDir := "."
-	if policyDir != "" {
-		repoDir = filepath.Dir(policyDir)
-	}
-	buildCtx := analyzer.ResolveBuildContext(repoDir, "go", workspaceName, nil)
-	if pool != nil && workspaceID != uuid.Nil {
-		if rec := store.GetLatestRecordedBuildContext(ctx, pool, tenantID, workspaceID); rec != nil && rec.GraphFingerprint != "" {
-			buildCtx.GraphFingerprint = rec.GraphFingerprint
-			buildCtx.ReceiptHash = buildCtx.ComputeReceiptHash()
-		}
-	}
+	buildCtx := store.GetLatestRecordedBuildContext(ctx, pool, tenantID, workspaceID)
 
 	c := &WorkspaceContract{
 		TenantID:      tenantID.String(),
@@ -173,31 +195,46 @@ func compileContractUncached(
 	}
 
 	if pool != nil && workspaceID != uuid.Nil {
-		_ = pool.QueryRow(ctx, `
-			SELECT COUNT(*)::int FROM entities WHERE workspace_id = $1 AND kind != 'external'
-		`+store.ProductionEntityScopeSQL, workspaceID).Scan(&c.EntityCount)
+		if err := pool.QueryRow(ctx, `
+			SELECT COUNT(*)::int FROM entities WHERE workspace_id = $1 AND tenant_id = $2 AND kind != 'external'
+		`+store.ProductionEntityScopeSQL, workspaceID, tenantID).Scan(&c.EntityCount); err != nil {
+			c.MetadataWarnings = append(c.MetadataWarnings, "entity count unavailable")
+		}
 
-		_ = pool.QueryRow(ctx, `
-			SELECT COUNT(*)::int FROM claims WHERE workspace_id = $1
-		`, workspaceID).Scan(&c.ClaimCount)
+		if err := pool.QueryRow(ctx, `
+			SELECT COUNT(*)::int FROM claims WHERE workspace_id = $1 AND tenant_id = $2
+		`, workspaceID, tenantID).Scan(&c.ClaimCount); err != nil {
+			c.MetadataWarnings = append(c.MetadataWarnings, "relationship count unavailable")
+		}
 
 		rows, err := pool.Query(ctx, `
-			SELECT COALESCE(document_title, 'ADR'), COALESCE(section_title, ''),
+			SELECT CASE WHEN document_version_id IS NULL THEN 'UNRESOLVED' ELSE 'REPOSITORY_BOUND' END,
+			       COALESCE(document_title, 'ADR'), COALESCE(section_title, ''),
 			       subject, modality, predicate, object,
-			       COALESCE(status, 'UNVERIFIED'), COALESCE(contradiction_reason, '')
+			       COALESCE(status, 'UNVERIFIED'), COALESCE(contradiction_reason, ''), COALESCE(verification_graph_revision::text, '')
 			FROM document_claims
 			WHERE tenant_id = $1 AND workspace_id = $2
-			ORDER BY modality DESC, subject ASC
-			LIMIT 50
+			ORDER BY modality DESC, subject ASC, id
 		`, tenantID, workspaceID)
-		if err == nil {
-			for rows.Next() {
-				var g ADRGuardrail
-				if rows.Scan(&g.Document, &g.Section, &g.Subject, &g.Modality, &g.Predicate, &g.Object, &g.Status, &g.Reason) == nil {
-					c.ADRGuardrails = append(c.ADRGuardrails, g)
-				}
+		if err != nil {
+			return nil, fmt.Errorf("read contract ADR claims: %w", err)
+		}
+		for rows.Next() {
+			var g ADRGuardrail
+			if err := rows.Scan(&g.Provenance, &g.Document, &g.Section, &g.Subject, &g.Modality, &g.Predicate, &g.Object, &g.RecordedStatus, &g.Reason, &g.VerificationRevision); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("decode contract ADR claim: %w", err)
 			}
-			rows.Close()
+			g.Status = g.RecordedStatus
+			// A stored status has no recorded graph revision attesting it.
+			if g.Provenance == "UNRESOLVED" || g.Status == "SUPPORTED" || g.Status == "CONTRADICTED" {
+				g.Status = "UNVERIFIED"
+			}
+			c.ADRGuardrails = append(c.ADRGuardrails, g)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate contract ADR claims: %w", err)
 		}
 
 		hRows, err := pool.Query(ctx, `
@@ -226,19 +263,20 @@ func compileContractUncached(
 				}
 			}
 			hRows.Close()
+			if hRows.Err() != nil {
+				c.MetadataWarnings = append(c.MetadataWarnings, "architectural hubs incomplete")
+			}
+		} else {
+			c.MetadataWarnings = append(c.MetadataWarnings, "architectural hubs unavailable")
 		}
 	}
 
 	if policyDir != "" {
-		if _, statErr := os.Stat(policyDir); statErr == nil {
-			if _, pErr := policy.ParseDirectory(policyDir); pErr != nil {
-				return nil, fmt.Errorf("compile contract: %w", pErr)
-			}
-		} else if !os.IsNotExist(statErr) {
-			return nil, fmt.Errorf("compile contract: access policy path %s: %w", policyDir, statErr)
+		if _, err := os.Stat(policyDir); err != nil {
+			return nil, fmt.Errorf("compile contract: required policy source %s: %w", policyDir, err)
 		}
 	}
-	activePolicies, _, _, err := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, policyDir)
+	activePolicies, _, _, err := policy.LoadRequiredPolicies(ctx, pool, tenantID, workspaceID, policyDir)
 	if err != nil {
 		return nil, fmt.Errorf("compile contract: %w", err)
 	}
@@ -264,14 +302,25 @@ func compileContractUncached(
 
 func RenderContractMarkdown(c *WorkspaceContract) string {
 	var b strings.Builder
-	b.WriteString("# GARUDA TALON — ACTIVE ARCHITECTURAL CONTRACT\n\n")
+	b.WriteString("# GARUDA TALON — ARCHITECTURAL CONTRACT DRAFT\n\n")
 	b.WriteString(fmt.Sprintf("- **Workspace**: `%s` (`%s`)\n", c.WorkspaceName, c.WorkspaceID))
 	b.WriteString(fmt.Sprintf("- **Graph Scale**: %d AST entities | %d verified edges\n", c.EntityCount, c.ClaimCount))
+	for _, warning := range c.MetadataWarnings {
+		b.WriteString("- **Metadata**: " + warning + "\n")
+	}
 	if c.BuildContext != nil {
 		b.WriteString(fmt.Sprintf("- **Build Receipt**: `%s`\n", c.BuildContext.SummaryLine()))
 		b.WriteString(fmt.Sprintf("- **Reproduce Command**: `%s`\n", c.BuildContext.ReproduceCommand))
 	}
-	b.WriteString("- **Enforcement Mode**: `ACTIVE (FAIL-CLOSED)`\n\n")
+	freshness := c.Freshness
+	if freshness == "" {
+		freshness = "UNVERIFIED"
+	}
+	b.WriteString(fmt.Sprintf("- **Snapshot freshness**: `%s`\n", freshness))
+	if c.FreshnessReason != "" {
+		b.WriteString(fmt.Sprintf("- **Freshness detail**: %s\n", c.FreshnessReason))
+	}
+	b.WriteString("- **Enforcement Protocol**: `FAIL-CLOSED`\n\n")
 
 	b.WriteString("## 1. Mandatory Agent Execution Protocol (Non-Negotiable)\n\n")
 	b.WriteString("You are operating inside a **Garuda Talon Enforced Workspace**. Every code change is verified against the AST call graph, ingested Architecture Decision Records (ADRs), and declarative YAML policies before completion:\n\n")
@@ -297,8 +346,8 @@ func RenderContractMarkdown(c *WorkspaceContract) string {
 		b.WriteString("- No explicit ADR claims ingested yet.\n\n")
 	} else {
 		for _, g := range c.ADRGuardrails {
-			b.WriteString(fmt.Sprintf("- **`[%s]`** `%s` **%s %s** `%s` *(source: %s, current status: %s)*\n",
-				g.Modality, g.Subject, g.Modality, g.Predicate, g.Object, g.Document, g.Status))
+			b.WriteString(fmt.Sprintf("- **`[%s]`** `%s` **%s %s** `%s` *(source: %s, provenance: %s, evidence status: %s)*\n",
+				g.Modality, g.Subject, g.Modality, g.Predicate, g.Object, g.Document, g.Provenance, g.Status))
 		}
 		b.WriteString("\n")
 	}
@@ -506,6 +555,7 @@ type PreEditBriefing struct {
 	ApplicableADRs    []ADRGuardrail         `json:"applicable_adrs"`
 	ActivePolicies    []PolicyGuardrail      `json:"active_policies"`
 	Violations        []string               `json:"violations,omitempty"`
+	EvidenceFailures  []string               `json:"evidence_failures,omitempty"`
 	BuildContext      *analyzer.BuildContext `json:"build_context,omitempty"`
 	MandatoryProtocol []string               `json:"mandatory_protocol"`
 }
@@ -534,10 +584,11 @@ func BuildPreEditBriefingWithOpts(
 	if st == nil || st.Pool() == nil {
 		return nil, fmt.Errorf("missing workspace database")
 	}
-	var pool *pgxpool.Pool
-	if st != nil {
-		pool = st.Pool()
+	if tenantID == uuid.Nil || workspaceID == uuid.Nil {
+		return nil, fmt.Errorf("tenant and workspace are required for pre-edit verification")
 	}
+	target = strings.TrimSpace(target)
+	pool := st.Pool()
 	contract, err := CompileContract(ctx, pool, tenantID, workspaceID, workspaceName, policyDir)
 	if err != nil {
 		return nil, err
@@ -569,110 +620,140 @@ func BuildPreEditBriefingWithOpts(
 		},
 	}
 
+	recordEvidenceFailure := func(err error) {
+		brief.EvidenceFailures = append(brief.EvidenceFailures, err.Error())
+		if brief.PolicyDecision != "BLOCK" {
+			brief.PolicyDecision = "REVIEW"
+		}
+	}
+	if err := verifyWorkspaceDocuments(ctx, st, tenantID, workspaceID, store.TalonGraphPublication{}); err != nil {
+		recordEvidenceFailure(err)
+	}
+	if strings.ContainsAny(target, "\x00\n\r") {
+		return nil, fmt.Errorf("invalid pre-edit target")
+	}
 	if target == "" {
+		brief.PolicyDecision = "REVIEW"
+		brief.Violations = append(brief.Violations, "a concrete target is required for pre-edit authorization")
 		brief.MatchedEntities = contract.TopHubs
 		brief.ApplicableADRs = contract.ADRGuardrails
-		if brief.BuildContext != nil && brief.BuildContext.Language == "" {
-			brief.BuildContext.Language = "go"
-		}
 		return brief, nil
 	}
 
-	// A file the team's rules say no change may touch is refused before
-	// the edit, not only caught after it.
-	if pool != nil && strings.ContainsAny(target, "/.") {
-		if pv, pErr := knowledge.ProtectedPathViolations(ctx, pool, tenantID, workspaceID, []string{target}); pErr == nil {
-			for _, v := range pv {
-				brief.Violations = append(brief.Violations, v.Message())
-				if v.Advisory {
-					if brief.PolicyDecision == "ALLOW" {
-						brief.PolicyDecision = "REVIEW"
-					}
-					continue
-				}
+	checkProtectedPaths := func(files []string) {
+		violations, err := knowledge.ProtectedPathViolations(ctx, pool, tenantID, workspaceID, files)
+		for _, violation := range violations {
+			brief.Violations = append(brief.Violations, violation.Message())
+			if !violation.Advisory {
 				brief.PolicyDecision = "BLOCK"
+			} else if brief.PolicyDecision == "ALLOW" {
+				brief.PolicyDecision = "REVIEW"
 			}
+		}
+		if err != nil {
+			recordEvidenceFailure(fmt.Errorf("verify protected paths: %w", err))
 		}
 	}
 
-	var matchedLang string
 	if pool != nil && workspaceID != uuid.Nil {
-		scopeSQL := store.ProductionEntityScopeSQL
+		scopeSQL := store.AnchoredEntityScopeSQL("e.file_path", "e.package", "e.workspace_id")
 		if includeFixtures {
 			scopeSQL = ""
 		}
 		rows, qErr := pool.Query(ctx, `
 			SELECT e.id::text, e.name, e.kind, COALESCE(e.package, ''), COALESCE(e.file_path, ''),
 			       COALESCE(NULLIF(e.language, ''), NULLIF(r.language, ''), 'go'),
-			       (SELECT COUNT(*)::int FROM claims c JOIN entities ef ON ef.id = c.from_entity_id WHERE c.to_entity_id = e.id AND c.workspace_id = e.workspace_id AND ef.kind != 'external') AS inbound
+			       (SELECT COUNT(*)::int FROM claims c JOIN entities ef ON ef.id = c.from_entity_id WHERE c.to_entity_id = e.id AND c.workspace_id = e.workspace_id AND c.tenant_id = e.tenant_id AND ef.kind != 'external') AS inbound
 			FROM entities e
 			LEFT JOIN repositories r ON r.id = e.repository_id
-			WHERE e.workspace_id = $1
+			WHERE e.workspace_id = $1 AND e.tenant_id = $3
 			  AND e.kind != 'external'
-			  AND (e.name = $2 OR e.name ILIKE $2 OR e.name ILIKE '%.' || $2 OR COALESCE(e.file_path, '') ILIKE '%' || $2 || '%')
+			  AND (lower(e.name) = lower($2)
+			       OR right(lower(e.name), length($2) + 1) = '.' || lower($2)
+			       OR strpos(lower(COALESCE(e.file_path, '')), lower($2)) > 0)
 		`+scopeSQL+`
-			ORDER BY inbound DESC, e.is_exported DESC
-			LIMIT 10
-		`, workspaceID, target)
-		if qErr == nil {
-			for rows.Next() {
-				var h HubSummary
-				var lang string
-				if rows.Scan(&h.ID, &h.Name, &h.Kind, &h.Package, &h.FilePath, &lang, &h.InboundEdges) == nil {
-					brief.MatchedEntities = append(brief.MatchedEntities, h)
-					if matchedLang == "" && lang != "" {
-						matchedLang = strings.ToLower(strings.TrimSpace(lang))
-					}
-				}
-			}
-			rows.Close()
+			ORDER BY inbound DESC, e.is_exported DESC, e.id
+		`, workspaceID, target, tenantID)
+		if qErr != nil {
+			return nil, fmt.Errorf("resolve pre-edit target: %w", qErr)
 		}
+		for rows.Next() {
+			var h HubSummary
+			var lang string
+			if err := rows.Scan(&h.ID, &h.Name, &h.Kind, &h.Package, &h.FilePath, &lang, &h.InboundEdges); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("scan pre-edit target: %w", err)
+			}
+			brief.MatchedEntities = append(brief.MatchedEntities, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("read pre-edit target: %w", err)
+		}
+		if len(brief.MatchedEntities) == 0 && brief.PolicyDecision == "ALLOW" {
+			brief.PolicyDecision = "REVIEW"
+			brief.Violations = append(brief.Violations, "pre-edit target has no indexed evidence; human review required")
+		}
+
+		var workspaceRoot string
+		if err := pool.QueryRow(ctx, `SELECT COALESCE(root_path, '') FROM workspaces WHERE tenant_id=$1 AND id=$2`,
+			tenantID, workspaceID).Scan(&workspaceRoot); err != nil {
+			recordEvidenceFailure(fmt.Errorf("resolve protected-path scope: %w", err))
+		}
+		targetPaths := map[string]bool{}
+		if strings.ContainsAny(target, "/.") && !filepath.IsAbs(target) {
+			targetPaths[filepath.ToSlash(filepath.Clean(target))] = true
+		}
+		for _, entity := range brief.MatchedEntities {
+			path := entity.FilePath
+			if filepath.IsAbs(path) && filepath.IsAbs(workspaceRoot) {
+				path, _ = filepath.Rel(workspaceRoot, path)
+			}
+			if filepath.IsLocal(path) {
+				targetPaths[filepath.ToSlash(filepath.Clean(path))] = true
+			}
+		}
+		files := make([]string, 0, len(targetPaths))
+		for path := range targetPaths {
+			files = append(files, path)
+		}
+		checkProtectedPaths(files)
 
 		// Check if any matched entity violates layer boundaries (e.g. HandleCheckout -> RawQuery when include_fixtures=true)
 		for _, me := range brief.MatchedEntities {
-			if meUUID, pErr := uuid.Parse(me.ID); pErr == nil {
-				var badTarget string
-				_ = pool.QueryRow(ctx, `
+			meUUID, err := uuid.Parse(me.ID)
+			if err != nil {
+				recordEvidenceFailure(fmt.Errorf("parse indexed entity identity: %w", err))
+				continue
+			}
+			var badTarget string
+			err = pool.QueryRow(ctx, `
 					SELECT COALESCE(e2.package || '.' || e2.name, e2.name)
 					FROM claims c
-					JOIN entities e2 ON e2.id = c.to_entity_id
-					WHERE c.workspace_id = $1 AND c.from_entity_id = $2
+					JOIN entities e2 ON e2.id = c.to_entity_id AND e2.tenant_id = c.tenant_id
+					                 AND e2.workspace_id = c.workspace_id
+					WHERE c.workspace_id = $1 AND c.from_entity_id = $2 AND c.tenant_id = $3
 					  AND (COALESCE(e2.package, '') IN ('database/sql', 'db') OR e2.name IN ('RawQuery', 'OpenDB'))
 					LIMIT 1
-				`, workspaceID, meUUID).Scan(&badTarget)
-				if badTarget != "" {
-					brief.PolicyDecision = "BLOCK"
-					brief.Violations = append(brief.Violations, fmt.Sprintf("[architecture-no-api-to-store-bypass:BLOCK] layer violation: %s.%s -> %s", me.Package, me.Name, badTarget))
-				}
+				`, workspaceID, meUUID, tenantID).Scan(&badTarget)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				recordEvidenceFailure(fmt.Errorf("verify dependency boundary: %w", err))
+				continue
+			}
+			if badTarget != "" {
+				brief.PolicyDecision = "BLOCK"
+				brief.Violations = append(brief.Violations, fmt.Sprintf("[architecture-no-api-to-store-bypass:BLOCK] layer violation: %s.%s -> %s", me.Package, me.Name, badTarget))
 			}
 		}
 	}
 
-	if matchedLang == "" {
-		lower := strings.ToLower(target)
-		switch {
-		case strings.HasSuffix(lower, ".py"):
-			matchedLang = "python"
-		case strings.HasSuffix(lower, ".ts"), strings.HasSuffix(lower, ".tsx"):
-			matchedLang = "typescript"
-		case strings.HasSuffix(lower, ".js"), strings.HasSuffix(lower, ".jsx"), strings.HasSuffix(lower, ".mjs"), strings.HasSuffix(lower, ".cjs"):
-			matchedLang = "javascript"
-		default:
-			matchedLang = "go"
-		}
-	}
-	if brief.BuildContext != nil {
-		brief.BuildContext.Language = matchedLang
-		if matchedLang == "go" {
-			brief.BuildContext.CompilerVersion = runtime.Version()
-			brief.BuildContext.BuildTags = nil
-		}
-		brief.BuildContext.ReproduceCommand = brief.BuildContext.FormatReproduceCommand(workspaceName)
-		brief.BuildContext.ReceiptHash = brief.BuildContext.ComputeReceiptHash()
-	}
-
 	if st != nil && len(brief.MatchedEntities) > 0 {
-		if idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID); idxErr == nil {
+		if idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID); idxErr != nil {
+			recordEvidenceFailure(fmt.Errorf("load pre-edit impact graph: %w", idxErr))
+		} else {
 			seen := make(map[string]impact.SeverityLevel)
 			for _, me := range brief.MatchedEntities {
 				br := impact.ComputeBlastRadius(idx, me.ID, impact.BlastRadiusConfig{
@@ -721,6 +802,10 @@ func BuildPreEditBriefingWithOpts(
 		}
 	}
 
+	if len(brief.MatchedEntities) > 10 {
+		brief.MatchedEntities = brief.MatchedEntities[:10]
+	}
+
 	return brief, nil
 }
 
@@ -746,6 +831,9 @@ type GuardVerdict struct {
 	TenantID                string         `json:"tenant_id"`
 	Workspace               string         `json:"workspace"`
 	WorkspaceID             string         `json:"workspace_id"`
+	RepositoryID            string         `json:"repository_id,omitempty"`
+	GraphRevisionID         string         `json:"graph_revision_id,omitempty"`
+	EvidenceSourceDigest    string         `json:"evidence_source_digest,omitempty"`
 	Outcome                 string         `json:"outcome"`
 	AgentShouldProceed      bool           `json:"agent_should_proceed"`
 	SaveToLedger            bool           `json:"save_to_ledger"`
@@ -778,9 +866,14 @@ type GuardVerdict struct {
 	EvidenceCoverage *EvidenceCoverage `json:"evidence_coverage,omitempty"`
 	// PolicyOutcome is the decision from policies alone; Outcome is the
 	// effective decision after the coverage gate, which every surface uses.
-	PolicyOutcome string        `json:"policy_outcome"`
-	CoverageGate  *CoverageGate `json:"coverage_gate,omitempty"`
-	DurationMs    int64         `json:"duration_ms"`
+	PolicyOutcome         string        `json:"policy_outcome"`
+	CoverageGate          *CoverageGate `json:"coverage_gate,omitempty"`
+	DurationMs            int64         `json:"duration_ms"`
+	EvidenceFailures      []string      `json:"evidence_failures,omitempty"`
+	CacheStatus           string        `json:"cache_status,omitempty"`
+	FingerprintDurationMs int64         `json:"fingerprint_duration_ms"`
+	RetrievalDurationMs   int64         `json:"retrieval_duration_ms"`
+	EvaluationDurationMs  int64         `json:"evaluation_duration_ms"`
 }
 
 func RunGuard(
@@ -797,42 +890,177 @@ func RunGuard(
 	if err != nil {
 		absRepo = opts.RepoDir
 	}
-	policyDir := opts.PolicyDir
-	if policyDir == "" {
-		policyDir = filepath.Join(absRepo, "policies")
-	}
+	policyDir := SelectPolicySource(absRepo, opts.PolicyDir)
 
 	var pool *pgxpool.Pool
 	if st != nil {
 		pool = st.Pool()
 	}
 
-	activeBuildCtx := analyzer.ResolveBuildContext(absRepo, "go", opts.WorkspaceName, opts.BuildTarget)
-	recordedBuildCtx := store.GetLatestRecordedBuildContext(ctx, pool, tenantID, workspaceID)
-	// B-13: Always align GraphFingerprint with the indexed workspace snapshot when recorded
-	// so talon_verify_edit, briefing, and snapshot_receipt report the exact same fingerprint.
-	if recordedBuildCtx != nil && recordedBuildCtx.GraphFingerprint != "" {
-		activeBuildCtx.GraphFingerprint = recordedBuildCtx.GraphFingerprint
-		activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
+	mode, deltas, deltaErr := diff.CollectGitDeltas(absRepo, opts.Staged, opts.DiffRev, opts.ExplicitFiles)
+	if deltaErr != nil {
+		verdict := rejectGraphEvidence(tenantID, workspaceID, opts, deltaErr, nil)
+		verdict.EvidenceCoverage = ComputeEvidenceCoverage(CoverageInputs{DiffError: deltaErr})
+		// Preserve the configured response for invalid change input. Identity
+		// checks below independently impose a non-authorizing floor.
+		if CoverageGateMode(opts.CoverageGate) == CoverageGateStandard {
+			verdict.Outcome = string(policy.DecisionReview)
+			verdict.CoverageGate.EffectiveOutcome = verdict.Outcome
+			verdict.SelfRepairPrompt = ""
+		}
+		return verdict, nil
+	}
+	release, err := st.LockTalonGraph(ctx, tenantID, workspaceID, false)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	publication, err := st.ReadTalonGraph(ctx, tenantID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	checkout, err := ResolveCheckout(ctx, absRepo)
+	if err != nil {
+		return rejectGraphEvidence(tenantID, workspaceID, opts, err, nil), nil
+	}
+	absRepo = checkout.Root
+	active := analyzer.ResolveBuildContext(absRepo, "", opts.WorkspaceName, opts.BuildTarget)
+	drift := analyzer.DetectEnvironmentDrift(publication.BuildContext, active, opts.WorkspaceName)
+	digest, err := validateGraphApplicability(ctx, st, tenantID, workspaceID, opts, checkout, active, publication)
+	if err != nil {
+		return rejectGraphEvidence(tenantID, workspaceID, opts, err, drift), nil
+	}
+	// Read the delta again after binding the source. The final source check
+	// then detects changes across diff collection and evaluation.
+	mode, deltas, deltaErr = diff.CollectGitDeltas(absRepo, opts.Staged, opts.DiffRev, opts.ExplicitFiles)
+	if deltaErr != nil {
+		return rejectGraphEvidence(tenantID, workspaceID, opts, deltaErr, drift), nil
+	}
+	currentSource := func() error {
+		now, err := CheckoutSourceDigest(ctx, absRepo)
+		if err != nil || now != digest {
+			return fmt.Errorf("checkout source changed during guard verification")
+		}
+		current, err := ResolveCheckout(ctx, absRepo)
+		if err != nil || current != checkout {
+			return fmt.Errorf("checkout identity changed during guard verification")
+		}
+		head, err := gitOutput(ctx, absRepo, "rev-parse", "HEAD")
+		if err != nil || strings.TrimSpace(string(head)) != active.CommitSHA {
+			return fmt.Errorf("checkout revision changed during guard verification")
+		}
+		owned, err := st.TalonGraphOwned(ctx, tenantID, workspaceID, publication.RepositoryID, publication.RevisionID)
+		if err != nil {
+			return fmt.Errorf("recheck indexed graph ownership: %w", err)
+		}
+		if !owned {
+			return fmt.Errorf("graph rows changed during guard verification")
+		}
+		return nil
+	}
+	// Use the recorded receipt as evidence, without combining it with the
+	// current directory's metadata or a more recent tenant-wide analysis.
+	buildReceipt := *publication.BuildContext
+	activeBuildCtx := &buildReceipt
+
+	cacheKey := ""
+	cacheStatus := "disabled"
+	fingerprintDuration := time.Duration(0)
+	fingerprint := func() (workspaceGovernanceStamps, error) {
+		begin := time.Now()
+		stamps, err := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, policyDir)
+		fingerprintDuration += time.Since(begin)
+		return stamps, err
+	}
+	documentErr := verifyWorkspaceDocuments(ctx, st, tenantID, workspaceID, publication)
+	var writeGraph, writeEvidence string
+	var writeEvidenceErr error
+	writeFingerprint := func() (string, string, error) {
+		begin := time.Now()
+		graph, evidence, err := computeWorkspaceEvidenceStamp(ctx, pool, tenantID, workspaceID, true)
+		fingerprintDuration += time.Since(begin)
+		return graph, evidence, err
+	}
+	if opts.SaveLedger && documentErr == nil {
+		writeGraph, writeEvidence, writeEvidenceErr = writeFingerprint()
+	}
+	var witness workspaceGovernanceStamps
+	if !opts.SaveLedger && documentErr == nil {
+		var stampErr error
+		witness, stampErr = fingerprint()
+		if stampErr != nil {
+			cacheStatus = "unavailable"
+		} else if !opts.Matrix && !analyzer.CacheDisabled() {
+			if base := guardCacheKey(witness, tenantID, workspaceID, absRepo, policyDir, opts, mode, deltas, activeBuildCtx); base != "" {
+				cacheKey = sha256Hex("scoped-guard-v3|" + base + "|" + publication.RepositoryID.String() +
+					"|" + publication.RevisionID.String() + "|" + digest + "|" + activeBuildCtx.ReceiptHash)
+				cacheStatus = "miss"
+			}
+		}
+	}
+	verifyEvidence := func() error {
+		if err := currentSource(); err != nil {
+			return err
+		}
+		if err := verifyWorkspaceDocuments(ctx, st, tenantID, workspaceID, publication); err != nil {
+			return err
+		}
+		if writeEvidenceErr != nil {
+			return writeEvidenceErr
+		}
+		if writeGraph != "" {
+			graph, evidence, err := writeFingerprint()
+			if err != nil {
+				return err
+			}
+			if graph != writeGraph || evidence != writeEvidence {
+				return fmt.Errorf("mandatory governance evidence changed during write-mode evaluation")
+			}
+		}
+		if witness.ContractStamp != "" {
+			after, err := fingerprint()
+			if err != nil {
+				return err
+			}
+			if after != witness {
+				return fmt.Errorf("mandatory governance evidence changed during evaluation")
+			}
+		}
+		return nil
+	}
+	if cached, ok := loadCachedGuardVerdict(cacheKey); ok &&
+		cached.TenantID == tenantID.String() && cached.WorkspaceID == workspaceID.String() &&
+		cached.RepositoryID == publication.RepositoryID.String() && cached.GraphRevisionID == publication.RevisionID.String() &&
+		cached.EvidenceSourceDigest == digest && cached.BuildContext != nil &&
+		cached.BuildContext.ReceiptHash == activeBuildCtx.ReceiptHash &&
+		cached.EvidenceCoverage != nil && cached.EvidenceCoverage.Verdict == CoverageComplete &&
+		cached.AgentShouldProceed == (cached.Outcome == string(policy.DecisionAllow)) {
+		if err := verifyEvidence(); err != nil {
+			return rejectGraphEvidence(tenantID, workspaceID, opts, err, drift), nil
+		}
+		cached.CacheStatus = "hit"
+		cached.FingerprintDurationMs = fingerprintDuration.Milliseconds()
+		cached.RetrievalDurationMs = (time.Since(start) - fingerprintDuration).Milliseconds()
+		cached.EvaluationDurationMs = 0
+		cached.DurationMs = time.Since(start).Milliseconds()
+		return cached, nil
+	}
+	var failures []string
+	if documentErr != nil {
+		failures = append(failures, documentErr.Error())
 	}
 
-	mode, deltas, deltaErr := diff.CollectGitDeltas(absRepo, opts.Staged, opts.DiffRev, opts.ExplicitFiles)
-	guardCacheKey := ""
-	if !opts.SaveLedger && !opts.Matrix && deltaErr == nil && !analyzer.CacheDisabled() {
-		guardCacheKey = computeGuardCacheKey(ctx, pool, tenantID, workspaceID, absRepo, policyDir, opts, mode, deltas, activeBuildCtx)
-		if cachedVerdict, ok := loadCachedGuardVerdict(guardCacheKey); ok {
-			cachedVerdict.DurationMs = time.Since(start).Milliseconds()
-			return cachedVerdict, nil
-		}
+	if writeEvidenceErr != nil {
+		failures = append(failures, writeEvidenceErr.Error())
 	}
 
 	var diffRes *diff.TargetResolution
 	if pool != nil && deltaErr == nil {
 		var resolveErr error
-		diffRes, resolveErr = diff.ResolveTouchedEntities(ctx, pool, workspaceID, absRepo, mode, opts.DiffRev, deltas)
+		diffRes, resolveErr = diff.ResolveRepositoryTouchedEntities(ctx, pool, tenantID, workspaceID,
+			publication.RepositoryID, absRepo, mode, opts.DiffRev, deltas)
 		if resolveErr != nil {
-			deltaErr = resolveErr
-			diffRes = nil
+			return rejectGraphEvidence(tenantID, workspaceID, opts, resolveErr, drift), nil
 		}
 	}
 
@@ -841,9 +1069,10 @@ func RunGuard(
 	graphAvailable := diffRes != nil
 
 	if st != nil && diffRes != nil && len(diffRes.TouchedEntities) > 0 {
-		idx, idxErr := BuildImpactIndexCached(ctx, st, tenantID, workspaceID)
+		idx, idxErr := st.BuildImpactIndex(ctx, workspaceID)
 		if idxErr != nil {
 			graphAvailable = false
+			failures = append(failures, fmt.Sprintf("read impact graph: %v", idxErr))
 		} else {
 			seen := make(map[string]impact.SeverityLevel)
 			for _, te := range diffRes.TouchedEntities {
@@ -898,8 +1127,20 @@ func RunGuard(
 	baselineViolations := make([]string, 0)
 	repairs := make([]string, 0)
 
-	if pool != nil && workspaceID != uuid.Nil {
+	evaluateADRs := func() error {
+		var previewTx pgx.Tx
 		ke := knowledge.NewEvaluator(pool)
+		if !opts.SaveLedger {
+			previewTx, err = pool.Begin(ctx)
+			if err != nil {
+				return fmt.Errorf("start ADR preview: %w", err)
+			}
+			defer previewTx.Rollback(context.WithoutCancel(ctx))
+			ke = knowledge.NewTransactionalEvaluator(previewTx)
+		}
+		if documentErr == nil {
+			ke.WithDocumentVerificationRevision(publication.RevisionID)
+		}
 		if opts.NetNewOnly && diffRes != nil {
 			ruleScope := &knowledge.DiffScope{AddedImports: diffRes.AddedImports, ChangedLines: map[string][]knowledge.LineSpan{}}
 			for _, d := range diffRes.Deltas {
@@ -914,42 +1155,69 @@ func RunGuard(
 			}
 			ke.WithDiffScope(ruleScope)
 		}
-		kStats, _, _ := ke.EvaluateWorkspace(ctx, tenantID, workspaceID)
-		rows, rErr := pool.Query(ctx, `
+		kStats, _, err := ke.EvaluateWorkspace(ctx, tenantID, workspaceID)
+		if err != nil {
+			if kStats != nil && kStats.NetNewContradicted > 0 {
+				adrContradictions = kStats.NetNewContradicted
+				violations = append(violations, fmt.Sprintf("[ADR] %d confirmed contradiction(s) before evidence collection failed", adrContradictions))
+			}
+			return fmt.Errorf("evaluate workspace ADR claims: %w", err)
+		}
+		const contradictions = `
 			SELECT id, matched_entity_id, COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
 			FROM document_claims
 			WHERE tenant_id = $1 AND workspace_id = $2 AND status = 'CONTRADICTED'
-		`, tenantID, workspaceID)
-		if rErr == nil {
-			for rows.Next() {
-				var claimID uuid.UUID
-				var matchedID *uuid.UUID
-				var doc, subj, mod, pred, obj, rsn string
-				if rows.Scan(&claimID, &matchedID, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
-					isNetNew := !opts.NetNewOnly
-					if opts.NetNewOnly {
-						if diffRes != nil && kStats != nil {
-							// The evaluator knows which rules this diff breaks.
-							isNetNew = kStats.NetNewClaimIDs[claimID]
-						} else if matchedID != nil && scopeFilter != nil && scopeFilter.MatchesEntity(*matchedID, "") {
-							isNetNew = true
-						} else if touchedNames[subj] || touchedNames[obj] {
-							isNetNew = true
-						}
-					}
-					msg := fmt.Sprintf("[ADR:%s] %s %s %s %s (%s)", doc, subj, mod, pred, obj, rsn)
-					if isNetNew {
-						adrContradictions++
-						violations = append(violations, msg)
-						repairs = append(repairs, fmt.Sprintf("Remove forbidden %s edge from `%s` to `%s` to satisfy %s.", pred, subj, obj, doc))
-					} else {
-						baselineADRContradictions++
-						baselineViolations = append(baselineViolations, msg)
-					}
+		`
+		query := pool.Query
+		if previewTx != nil {
+			query = previewTx.Query
+		}
+		rows, rErr := query(ctx, contradictions, tenantID, workspaceID)
+		if rErr != nil {
+			return fmt.Errorf("read workspace ADR contradictions: %w", rErr)
+		}
+		for rows.Next() {
+			var claimID uuid.UUID
+			var matchedID *uuid.UUID
+			var doc, subj, mod, pred, obj, rsn string
+			if err := rows.Scan(&claimID, &matchedID, &doc, &subj, &mod, &pred, &obj, &rsn); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan workspace ADR contradiction: %w", err)
+			}
+			isNetNew := !opts.NetNewOnly
+			if opts.NetNewOnly {
+				if diffRes != nil && kStats != nil {
+					// The evaluator knows which rules this diff breaks.
+					isNetNew = kStats.NetNewClaimIDs[claimID]
+				} else if matchedID != nil && scopeFilter != nil && scopeFilter.MatchesEntity(*matchedID, "") {
+					isNetNew = true
+				} else if touchedNames[subj] || touchedNames[obj] {
+					isNetNew = true
 				}
 			}
-			rows.Close()
+			msg := fmt.Sprintf("[ADR:%s] %s %s %s %s (%s)", doc, subj, mod, pred, obj, rsn)
+			if isNetNew {
+				adrContradictions++
+				violations = append(violations, msg)
+				repairs = append(repairs, fmt.Sprintf("Remove forbidden %s edge from `%s` to `%s` to satisfy %s.", pred, subj, obj, doc))
+			} else {
+				baselineADRContradictions++
+				baselineViolations = append(baselineViolations, msg)
+			}
 		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("read workspace ADR contradictions: %w", err)
+		}
+		if previewTx != nil {
+			if err := previewTx.Rollback(ctx); err != nil {
+				return fmt.Errorf("discard ADR preview: %w", err)
+			}
+		}
+		return nil
+	}
+	if err := evaluateADRs(); err != nil {
+		failures = append(failures, err.Error())
 	}
 
 	// Protected paths: checked against the changed files themselves, so
@@ -962,7 +1230,10 @@ func RunGuard(
 		for _, d := range deltas {
 			changed = append(changed, d.FilePath)
 		}
-		pathViolations, _ = knowledge.ProtectedPathViolations(ctx, pool, tenantID, workspaceID, changed)
+		pathViolations, err = knowledge.ProtectedPathViolations(ctx, pool, tenantID, workspaceID, changed)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("evaluate protected paths: %v", err))
+		}
 		for _, v := range pathViolations {
 			violations = append(violations, v.Message())
 			if v.Advisory {
@@ -975,6 +1246,9 @@ func RunGuard(
 		}
 	}
 
+	evaluationStart := time.Now()
+	preEvaluationFingerprint := fingerprintDuration
+	retrievalDuration := evaluationStart.Sub(start) - fingerprintDuration
 	eng := policy.NewEngine(pool)
 	runRes, err := eng.Run(
 		ctx,
@@ -985,15 +1259,27 @@ func RunGuard(
 		opts.WorkspaceName,
 		"garuda-talon",
 		policy.RunOptions{
-			DryRun:       !opts.SaveLedger,
-			DiffScope:    scopeFilter,
-			RepoDir:      absRepo,
-			BuildTarget:  opts.BuildTarget,
-			BuildContext: activeBuildCtx,
+			DryRun:               !opts.SaveLedger || len(failures) > 0,
+			RequirePolicySource:  true,
+			DiffScope:            scopeFilter,
+			RepoDir:              absRepo,
+			BuildTarget:          opts.BuildTarget,
+			BuildContext:         activeBuildCtx,
+			RecordedBuildContext: publication.BuildContext,
+			VerifyEvidence:       verifyEvidence,
+			VerifyPolicySelection: func(selected string) error {
+				if witness.PolicyStamp != "" && witness.PolicyStamp != selected {
+					return fmt.Errorf("policy selection changed during governance evaluation")
+				}
+				return nil
+			},
 		},
 	)
 	if err != nil {
-		return nil, err
+		failures = append(failures, err.Error())
+	}
+	if runRes == nil {
+		runRes = &policy.RunResult{FinalDecision: policy.DecisionInconclusive, BuildContext: activeBuildCtx}
 	}
 
 	var latestBlock *int64
@@ -1021,11 +1307,14 @@ func RunGuard(
 
 	var matrixResults []MatrixTargetVerdict
 	if opts.Matrix {
-		matrixResults, _ = RunMatrixVerification(ctx, absRepo, opts.WorkspaceName, nil)
+		matrixResults, err = RunMatrixVerification(ctx, absRepo, opts.WorkspaceName, nil)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("verify requested build matrix: %v", err))
+		}
 	}
 
 	sideEffects := []string{}
-	if opts.SaveLedger {
+	if latestBlock != nil {
 		sideEffects = []string{"merkle_ledger_append"}
 	}
 
@@ -1038,6 +1327,9 @@ func RunGuard(
 		TenantID:                tenantID.String(),
 		Workspace:               opts.WorkspaceName,
 		WorkspaceID:             workspaceID.String(),
+		RepositoryID:            publication.RepositoryID.String(),
+		GraphRevisionID:         publication.RevisionID.String(),
+		EvidenceSourceDigest:    digest,
 		Outcome:                 outcome,
 		AgentShouldProceed:      outcome == string(policy.DecisionAllow),
 		SaveToLedger:            opts.SaveLedger,
@@ -1057,7 +1349,7 @@ func RunGuard(
 		SelfRepairInstructions:  repairs,
 		MerkleBlockHeight:       latestBlock,
 		BuildContext:            runRes.BuildContext,
-		EnvironmentDrift:        runRes.EnvironmentDrift,
+		EnvironmentDrift:        drift,
 		MatrixResults:           matrixResults,
 		ReproduceCommand:        activeBuildCtx.ReproduceCommand,
 	}
@@ -1105,14 +1397,32 @@ func RunGuard(
 			"Coverage: "+gate.Reason+". Re-index (`garuda analyze . --incremental --save`) and check again, or ask a person to review the change.")
 	}
 
+	if len(failures) != 0 {
+		verdict.EvidenceFailures = failures
+		verdict.EvidenceCoverage.Verdict = CoverageInconclusive
+		verdict.EvidenceCoverage.Gaps = append(verdict.EvidenceCoverage.Gaps, failures...)
+		outcome = string(policy.DecisionBlock)
+		verdict.Outcome = outcome
+		verdict.AgentShouldProceed = false
+		verdict.CoverageGate.Raised = verdict.PolicyOutcome != outcome
+		verdict.CoverageGate.EffectiveOutcome = outcome
+		verdict.CoverageGate.Reason = "mandatory governance evidence or requested persistence failed"
+	}
+	verdict.CacheStatus = cacheStatus
+	verdict.RetrievalDurationMs = retrievalDuration.Milliseconds()
+	verdict.FingerprintDurationMs = fingerprintDuration.Milliseconds()
+	verdict.EvaluationDurationMs = (time.Since(evaluationStart) - (fingerprintDuration - preEvaluationFingerprint)).Milliseconds()
+	if verdict.EvaluationDurationMs < 0 {
+		verdict.EvaluationDurationMs = 0
+	}
+
 	if outcome == string(policy.DecisionBlock) {
 		verdict.SelfRepairPrompt = BuildSelfRepairPrompt(verdict)
 	}
 	verdict.DurationMs = time.Since(start).Milliseconds()
 
-	if opts.SaveLedger {
+	if opts.SaveLedger && len(failures) == 0 {
 		garudaDir := filepath.Join(absRepo, ".garuda")
-		_ = os.MkdirAll(garudaDir, 0755)
 		envLines := fmt.Sprintf("GARUDA_LAST_OUTCOME=%s\n", verdict.Outcome)
 		if verdict.MerkleBlockHeight != nil {
 			envLines += fmt.Sprintf("GARUDA_LAST_MERKLE_BLOCK=%d\n", *verdict.MerkleBlockHeight)
@@ -1121,13 +1431,30 @@ func RunGuard(
 			envLines += fmt.Sprintf("GARUDA_BUILD_RECEIPT=%q\n", verdict.BuildContext.SummaryLine())
 			envLines += fmt.Sprintf("GARUDA_REPRODUCE_CMD=%q\n", verdict.BuildContext.ReproduceCommand)
 		}
-		_ = os.WriteFile(filepath.Join(garudaDir, "LAST_DECISION.env"), []byte(envLines), 0644)
+		if err := os.MkdirAll(garudaDir, 0755); err != nil {
+			recordVerdictPersistenceFailure(verdict, err)
+		} else if err := os.WriteFile(filepath.Join(garudaDir, "LAST_DECISION.env"), []byte(envLines), 0644); err != nil {
+			recordVerdictPersistenceFailure(verdict, err)
+		}
 	}
 
-	if guardCacheKey != "" && deltaErr == nil {
-		storeCachedGuardVerdict(guardCacheKey, verdict)
+	if cacheKey != "" && len(failures) == 0 && verdict.EvidenceCoverage.Verdict == CoverageComplete {
+		storeCachedGuardVerdict(cacheKey, verdict)
 	}
 	return verdict, nil
+}
+
+func recordVerdictPersistenceFailure(verdict *GuardVerdict, err error) {
+	reason := "persist local guard verdict: " + err.Error()
+	verdict.EvidenceFailures = append(verdict.EvidenceFailures, reason)
+	verdict.EvidenceCoverage.Verdict = CoverageInconclusive
+	verdict.EvidenceCoverage.Gaps = append(verdict.EvidenceCoverage.Gaps, reason)
+	verdict.Outcome = string(policy.DecisionBlock)
+	verdict.AgentShouldProceed = false
+	verdict.CoverageGate.Raised = verdict.PolicyOutcome != verdict.Outcome
+	verdict.CoverageGate.EffectiveOutcome = verdict.Outcome
+	verdict.CoverageGate.Reason = reason
+	verdict.SelfRepairPrompt = BuildSelfRepairPrompt(verdict)
 }
 
 func RunMatrixVerification(
@@ -1266,7 +1593,7 @@ func RunHarnessLoop(
 		}
 		lastVerdict = verdict
 
-		if verdict.Outcome != string(policy.DecisionBlock) {
+		if verdict.AgentShouldProceed || verdict.Outcome != string(policy.DecisionBlock) || len(verdict.EvidenceFailures) > 0 {
 			return verdict, attempt, nil
 		}
 		repairPrompt = verdict.SelfRepairPrompt

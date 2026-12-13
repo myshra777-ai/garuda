@@ -1668,9 +1668,6 @@ func (s *Server) HandleDashboardTalonCheck(w http.ResponseWriter, r *http.Reques
 				SaveLedger:    false,
 			})
 			if err == nil && verdict != nil {
-				if strings.TrimSpace(req.Target) != "" && len(verdict.TouchedSymbols) == 0 {
-					verdict.TouchedSymbols = []string{req.Target}
-				}
 				w.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"status":  "ok",

@@ -8,16 +8,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/knowledge"
 	"github.com/myshra777-ai/garuda/internal/knowledge/markdown"
 
 	"github.com/myshra777-ai/garuda/internal/store"
+	"github.com/myshra777-ai/garuda/internal/talon"
 	"github.com/spf13/cobra"
 )
 
@@ -57,251 +56,77 @@ var supportedExtensions = map[string]bool{
 func runDocsIngest(cmd *cobra.Command, args []string) error {
 	cmd.SilenceUsage = true // errors past argument parsing are not usage errors
 	targetPath := knowledge.ExpandHome(args[0])
-	dbURL := getDocsDBURL()
+	return ingestDocs(cmd, getDocsWorkspace(), []string{targetPath})
+}
 
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dbURL)
-	if err != nil {
-		return fmt.Errorf("failed to connect to database: %w", err)
-	}
-	defer pool.Close()
-
-	claimStore := store.NewClaimStore(pool)
-	tenantID := getTenantID()
-	workspace := getDocsWorkspace()
-
-	// Every claim is saved into the workspace: one that does not exist
-	// would skip every document and still report a finished ingestion.
-	if _, err := store.ResolveWorkspaceID(ctx, pool, tenantID, workspace); err != nil {
-		return fmt.Errorf("resolve workspace %q: %w (create it with `garuda workspace create %s` or `garuda analyze <repo> --workspace %s --save`)", workspace, err, workspace, workspace)
-	}
-
-	files, err := collectFiles(targetPath)
+func ingestDocs(cmd *cobra.Command, workspace string, paths []string) error {
+	ctx := cmd.Context()
+	st, err := store.NewPostgresStore(getDocsDBURL())
 	if err != nil {
 		return err
 	}
-
-	if len(files) == 0 {
-		if docsJSONFlag {
-			enc, _ := json.MarshalIndent(map[string]any{
-				"workspace": workspace, "files_discovered": 0, "files_processed": 0, "claims_extracted": 0, "knowledge_facts_extracted": 0,
-			}, "", "  ")
-			fmt.Println(string(enc))
-			return nil
-		}
-		fmt.Println("⚠️  No supported documents found.")
-		return nil
+	defer st.Close()
+	tenantID := getTenantID()
+	workspaceID, err := store.ResolveWorkspaceID(ctx, st.Pool(), tenantID, workspace)
+	if err != nil {
+		return err
 	}
-
-	if !docsJSONFlag {
-		fmt.Printf("📚 Discovered %d document(s) to process\n\n", len(files))
-	}
-
-	totalExtracted := 0
-	totalKnowledge := 0
-	totalFiles := 0
-	emptyFiles := 0
-	skippedFiles := 0
-
-	for _, file := range files {
-		count, kCount, err := ingestOneFile(ctx, file, tenantID, workspace, claimStore, !docsJSONFlag)
+	var files []string
+	for _, path := range paths {
+		found, err := collectFiles(path)
 		if err != nil {
-			if !docsJSONFlag {
-				fmt.Printf("⚠️  Skipped %s: %v\n", file, err)
-			}
-			skippedFiles++
+			return err
+		}
+		files = append(files, found...)
+	}
+	type issue struct {
+		Path  string `json:"path"`
+		Error string `json:"error"`
+	}
+	var issues []issue
+	var claims, facts, processed, empty int
+	for _, file := range files {
+		c, k, err := talon.IngestRepositoryDocument(ctx, st, tenantID, workspaceID, workspace, file)
+		if err != nil {
+			issues = append(issues, issue{Path: file, Error: err.Error()})
 			continue
 		}
-		totalKnowledge += kCount
-		if count > 0 || kCount > 0 {
-			totalFiles++
-			totalExtracted += count
+		if c+k == 0 {
+			empty++
 		} else {
-			emptyFiles++
-			if !docsJSONFlag {
-				fmt.Printf("· %s (no normative lines or structured sections matched)\n", file)
-			}
+			processed++
 		}
+		claims += c
+		facts += k
 	}
-
+	status := "INGESTED"
+	switch {
+	case len(issues) > 0 && len(issues) == len(files):
+		status = "FAILED"
+	case len(issues) > 0:
+		status = "PARTIAL"
+	case processed == 0:
+		status = "EMPTY"
+	}
 	if docsJSONFlag {
-		enc, _ := json.MarshalIndent(map[string]any{
-			"workspace":                 workspace,
-			"files_discovered":          len(files),
-			"files_processed":           totalFiles,
-			"files_empty":               emptyFiles,
-			"files_skipped":             skippedFiles,
-			"claims_extracted":          totalExtracted,
-			"knowledge_facts_extracted": totalKnowledge,
-		}, "", "  ")
-		fmt.Println(string(enc))
-		return nil
+		err := json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]interface{}{
+			"workspace": workspace, "status": status, "files_discovered": len(files), "files_processed": processed,
+			"files_empty": empty, "files_skipped": len(issues), "claims_extracted": claims,
+			"knowledge_facts_extracted": facts, "errors": issues,
+		})
+		if err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s — %d document(s), %d normative claims, %d structured facts\n", status, processed, claims, facts)
+		for _, issue := range issues {
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s\n", issue.Path, issue.Error)
+		}
 	}
-
-	fmt.Println()
-	fmt.Println("═══════════════════════════════════════════════════════════")
-	fmt.Printf("🎉 Ingestion complete\n")
-	fmt.Printf("   Files discovered:        %d\n", len(files))
-	fmt.Printf("   Files processed:         %d\n", totalFiles)
-	fmt.Printf("   Files empty:             %d\n", emptyFiles)
-	fmt.Printf("   Files skipped:           %d\n", skippedFiles)
-	fmt.Printf("   Normative claims:        %d\n", totalExtracted)
-	fmt.Printf("   Structured knowledge:    %d\n", totalKnowledge)
-	fmt.Println("═══════════════════════════════════════════════════════════")
-
-	fmt.Println()
-	fmt.Println("⚠️  Extraction is structural, not semantic.")
-	fmt.Println()
-	fmt.Println("   Garuda extracts claims from bullet lines that use a modal")
-	fmt.Println("   verb (MUST, SHOULD, MUST NOT). Statements in prose, tables,")
-	fmt.Println("   or code blocks are not captured. A document that produces")
-	fmt.Println("   zero claims does not contain zero requirements — it uses a")
-	fmt.Println("   format the parser does not read.")
-	fmt.Println()
-	fmt.Println("   Only CALLS predicates are verified against the code graph.")
-	fmt.Println("   Other predicates remain UNVERIFIED by design. Verified")
-	fmt.Println("   answers can still be wrong: the graph reflects what the")
-	fmt.Println("   analyzer saw, not what production does.")
-	fmt.Println()
-	fmt.Println("   Format reference: docs/DOCUMENT_FORMATS.md")
-
+	if len(issues) > 0 {
+		return fmt.Errorf("document ingestion %s for %d of %d files", strings.ToLower(status), len(issues), len(files))
+	}
 	return nil
-}
-
-func resolveDocRepoRevision(file string) string {
-	dir := filepath.Dir(file)
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
-	}
-	cmd := exec.Command("git", "-C", dir, "rev-parse", "HEAD")
-	if out, err := cmd.Output(); err == nil {
-		return strings.TrimSpace(string(out))
-	}
-	return ""
-}
-
-func printDocKnowledgeSummary(items []knowledge.DocKnowledgeItem) {
-	maxShow := 60
-	for i, k := range items {
-		if i >= maxShow {
-			fmt.Printf("   └─ ... (+%d more sections)\n", len(items)-maxShow)
-			break
-		}
-		refs := ""
-		if len(k.CodeRefs) > 0 {
-			limit := len(k.CodeRefs)
-			if limit > 8 {
-				limit = 8
-			}
-			refs = " [" + strings.Join(k.CodeRefs[:limit], ", ") + "]"
-		}
-		prev := k.Summary
-		if len(prev) > 120 {
-			prev = prev[:117] + "..."
-		}
-		fmt.Printf("   ├─ [DOC:%s L%d-%d] %s%s — %s\n", k.FactKind, k.LineStart, k.LineEnd, k.SectionHeading, refs, prev)
-	}
-}
-
-// ingestOneFile normalizes a single file, extracts normative claims AND non-normative
-// structured knowledge, and persists both layers separately.
-func ingestOneFile(
-	ctx context.Context,
-	file string,
-	tenantID uuid.UUID,
-	workspace string,
-	claimStore *store.ClaimStore,
-	verbose bool,
-) (int, int, error) {
-	relDocPath := repoRelativeDocPath(file)
-	repoRev := resolveDocRepoRevision(file)
-
-	// Always extract non-normative structured knowledge (headings, API refs, constants, YAML/JSON keys).
-	kItems, kErr := knowledge.ExtractStructuredKnowledge(file, relDocPath, repoRev)
-	kCount := 0
-	if kErr == nil {
-		if err := claimStore.SaveDocumentKnowledge(ctx, tenantID, workspace, relDocPath, kItems); err != nil {
-			return 0, 0, fmt.Errorf("persist document knowledge: %w", err)
-		}
-		kCount = len(kItems)
-	}
-
-	// Structured config files (.yaml/.yml/.json) only emit non-normative knowledge here
-	// so descriptive keys are never conflated with RFC-2119 normative policies.
-	ext := strings.ToLower(filepath.Ext(file))
-	if ext == ".yaml" || ext == ".yml" || ext == ".json" {
-		if verbose && kCount > 0 {
-			fmt.Printf("✓ %s\n   Extracted %d non-normative structured knowledge item(s)\n\n", file, kCount)
-		}
-		return 0, kCount, nil
-	}
-
-	normalized, err := knowledge.NormalizeDocument(file)
-	if err != nil {
-		if kCount > 0 {
-			return 0, kCount, nil
-		}
-		return 0, 0, err
-	}
-
-	if strings.TrimSpace(normalized) == "" {
-		if kCount > 0 {
-			return 0, kCount, nil
-		}
-		return 0, 0, fmt.Errorf("empty after normalization")
-	}
-
-	// Write normalized text to a temp .md so existing ADR parser can consume it
-	tmp, err := os.CreateTemp("", "garuda-norm-*.md")
-	if err != nil {
-		return 0, kCount, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(normalized); err != nil {
-		tmp.Close()
-		return 0, kCount, err
-	}
-	tmp.Close()
-
-	claims, err := markdown.ParseADRPublic(tmp.Name(), relDocPath, tenantID, workspace)
-	if err != nil {
-		return 0, kCount, err
-	}
-
-	if len(claims) == 0 {
-		// The document may have had rules last time: clear them, so the
-		// stored rules always match what the documents say now.
-		if err := claimStore.ClearDocument(ctx, tenantID, workspace, relDocPath); err != nil {
-			return 0, kCount, fmt.Errorf("clear old claims: %w", err)
-		}
-		if verbose && kCount > 0 {
-			fmt.Printf("✓ %s\n   Extracted %d structured section(s) (non-normative)\n", file, kCount)
-			printDocKnowledgeSummary(kItems)
-			fmt.Println()
-		}
-		return 0, kCount, nil
-	}
-
-	if err := claimStore.SaveClaims(ctx, claims); err != nil {
-		return 0, kCount, fmt.Errorf("persist: %w", err)
-	}
-
-	if verbose {
-		fmt.Printf("✓ %s\n", file)
-		fmt.Printf("   Extracted %d normative claim(s), %d structured section(s)\n", len(claims), kCount)
-		for _, c := range claims {
-			preview := c.Object
-			if len(preview) > 60 {
-				preview = preview[:57] + "..."
-			}
-			fmt.Printf("   ├─ [%s] %s %s %s (line %d)\n",
-				c.Modality, c.Subject, c.Predicate, preview, c.LineStart)
-		}
-		printDocKnowledgeSummary(kItems)
-		fmt.Println()
-	}
-
-	return len(claims), kCount, nil
 }
 
 func collectFiles(targetPath string) ([]string, error) {
@@ -314,7 +139,7 @@ func collectFiles(targetPath string) ([]string, error) {
 	if info.IsDir() {
 		err := filepath.Walk(targetPath, func(path string, f os.FileInfo, err error) error {
 			if err != nil {
-				return nil
+				return err
 			}
 			if f.IsDir() {
 				base := filepath.Base(path)
@@ -355,67 +180,17 @@ var docsSyncCmd = &cobra.Command{
 func runDocsSync(cmd *cobra.Command, args []string) error {
 	configPath, err := knowledge.FindWorkspaceConfig()
 	if err != nil {
-		return fmt.Errorf("%w\n\nCreate .garuda/workspace.yaml first, or use 'garuda docs ingest <path>'", err)
+		return err
 	}
-
-	fmt.Printf("📖 Reading config: %s\n\n", configPath)
 	cfg, err := knowledge.LoadWorkspaceConfig(configPath)
 	if err != nil {
 		return err
 	}
-
-	fmt.Printf("Workspace: %s\n", cfg.Workspace)
-	fmt.Printf("Document sources: %d\n\n", len(cfg.Documents))
-
 	files, err := cfg.ResolveDocPaths()
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		fmt.Println("⚠️  No documents found in configured sources.")
-		return nil
-	}
-
-	fmt.Printf("📚 Discovered %d file(s) across all sources\n\n", len(files))
-
-	dbURL := getDocsDBURL()
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dbURL)
-	if err != nil {
-		return fmt.Errorf("connect: %w", err)
-	}
-	defer pool.Close()
-
-	claimStore := store.NewClaimStore(pool)
-	tenantID := getTenantID()
-
-	totalClaims := 0
-	totalKnowledge := 0
-	for _, file := range files {
-		count, kCount, err := ingestOneFile(ctx, file, tenantID, cfg.Workspace, claimStore, !docsJSONFlag)
-		if err != nil {
-			if !docsJSONFlag {
-				fmt.Printf("⚠️  Skipped %s: %v\n", file, err)
-			}
-			continue
-		}
-		totalClaims += count
-		totalKnowledge += kCount
-	}
-
-	if docsJSONFlag {
-		enc, _ := json.MarshalIndent(map[string]any{
-			"workspace": cfg.Workspace, "files": len(files), "claims": totalClaims, "knowledge_facts": totalKnowledge,
-		}, "", "  ")
-		fmt.Println(string(enc))
-		return nil
-	}
-
-	fmt.Println("═══════════════════════════════════════════════════════════")
-	fmt.Printf("🎉 Sync complete: %d normative claims, %d structured knowledge facts across %d files\n", totalClaims, totalKnowledge, len(files))
-	fmt.Println("═══════════════════════════════════════════════════════════")
-
-	return nil
+	return ingestDocs(cmd, cfg.Workspace, files)
 }
 
 // -----------------------------------------------------------------------------
@@ -447,25 +222,27 @@ func runDocsStatus(cmd *cobra.Command, args []string) error {
 	}
 	defer pool.Close()
 
-	// Claims and structured knowledge in DB for this workspace
+	tenant := getTenantID()
+	wsID, err := store.ResolveWorkspaceID(ctx, pool, tenant, cfg.Workspace)
+	if err != nil {
+		return err
+	}
 	var claimCount, knowledgeCount int
-	_ = pool.QueryRow(ctx, `
-		SELECT COUNT(*) FROM document_claims WHERE workspace = $1
-	`, cfg.Workspace).Scan(&claimCount)
-	if wsID, rErr := store.ResolveWorkspaceID(ctx, pool, getTenantID(), cfg.Workspace); rErr == nil {
-		_ = pool.QueryRow(ctx, `
-			SELECT COUNT(*) FROM document_knowledge WHERE workspace_id = $1
-		`, wsID).Scan(&knowledgeCount)
+	if err := pool.QueryRow(ctx, `
+		SELECT (SELECT COUNT(*) FROM document_claims WHERE tenant_id=$1 AND workspace_id=$2),
+		       (SELECT COUNT(*) FROM document_knowledge WHERE tenant_id=$1 AND workspace_id=$2)
+	`, tenant, wsID).Scan(&claimCount, &knowledgeCount); err != nil {
+		return fmt.Errorf("read document status: %w", err)
 	}
 
 	if docsJSONFlag {
 		enc, _ := json.MarshalIndent(map[string]any{
-			"config_path":          configPath,
-			"workspace":            cfg.Workspace,
-			"tenant_id":            cfg.TenantID,
-			"configured_sources":   len(cfg.Documents),
-			"claims_in_db":         claimCount,
-			"knowledge_in_db":      knowledgeCount,
+			"config_path":        configPath,
+			"workspace":          cfg.Workspace,
+			"tenant_id":          cfg.TenantID,
+			"configured_sources": len(cfg.Documents),
+			"claims_in_db":       claimCount,
+			"knowledge_in_db":    knowledgeCount,
 		}, "", "  ")
 		fmt.Println(string(enc))
 		return nil
@@ -528,13 +305,13 @@ var docsVerifyCmd = &cobra.Command{
 }
 
 func runDocsVerify(cmd *cobra.Command, args []string) error {
-	dbURL := getDocsDBURL()
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dbURL)
+	ctx := cmd.Context()
+	st, err := store.NewPostgresStore(getDocsDBURL())
 	if err != nil {
-		return fmt.Errorf("failed to connect to database: %w", err)
+		return fmt.Errorf("connect documentation store: %w", err)
 	}
-	defer pool.Close()
+	defer st.Close()
+	pool := st.Pool()
 
 	tenantID := getTenantID()
 	workspaceName := getDocsWorkspace()
@@ -549,7 +326,21 @@ func runDocsVerify(cmd *cobra.Command, args []string) error {
 		fmt.Println()
 	}
 
-	evaluator := knowledge.NewEvaluator(pool)
+	release, err := st.LockTalonGraph(ctx, tenantID, workspaceID, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	revision, err := talon.VerifyDocumentationCheckout(ctx, st, tenantID, workspaceID, workspaceName, ".")
+	if err != nil {
+		return fmt.Errorf("verify document provenance: %w", err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	evaluator := knowledge.NewTransactionalEvaluator(tx).WithDocumentVerificationRevision(revision)
 	stats, undocumented, err := evaluator.EvaluateWorkspace(ctx, tenantID, workspaceID)
 	if err != nil {
 		return fmt.Errorf("evaluation failed: %w", err)
@@ -564,22 +355,34 @@ func runDocsVerify(cmd *cobra.Command, args []string) error {
 		Reason    string `json:"reason"`
 	}
 	var driftEntries []driftEntry
-	rows, err := pool.Query(ctx, `
-		SELECT subject, modality, predicate, object, status, contradiction_reason
+	rows, err := tx.Query(ctx, `
+		SELECT subject, modality, predicate, object, status, COALESCE(contradiction_reason,'')
 		FROM document_claims
 		WHERE tenant_id = $1 AND workspace_id = $2 AND status != 'SUPPORTED'
 		ORDER BY line_start ASC
 	`, tenantID, workspaceID)
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var d driftEntry
-			if err := rows.Scan(&d.Subject, &d.Modality, &d.Predicate, &d.Object, &d.Status, &d.Reason); err == nil {
-				driftEntries = append(driftEntries, d)
-			}
+	if err != nil {
+		return fmt.Errorf("read documentation drift: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d driftEntry
+		if err := rows.Scan(&d.Subject, &d.Modality, &d.Predicate, &d.Object, &d.Status, &d.Reason); err != nil {
+			return err
 		}
+		driftEntries = append(driftEntries, d)
+	}
+	if err := rows.Err(); err != nil {
+		return err
 	}
 
+	endRevision, err := talon.VerifyDocumentationCheckout(ctx, st, tenantID, workspaceID, workspaceName, ".")
+	if err != nil || endRevision != revision {
+		return fmt.Errorf("document or graph evidence changed during verification")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("persist documentation verification: %w", err)
+	}
 	if docsJSONFlag {
 		enc, _ := json.MarshalIndent(map[string]any{
 			"workspace":         workspaceName,
@@ -686,19 +489,22 @@ func runDocsQuery(cmd *cobra.Command, args []string) error {
 
 	// Also retrieve matching normative document_claims with explicit normative: true marker
 	type normativeHit struct {
-		DocumentPath string `json:"document_path"`
-		SectionTitle string `json:"section_title"`
-		Modality     string `json:"modality"`
-		Subject      string `json:"subject"`
-		Predicate    string `json:"predicate"`
-		Object       string `json:"object"`
-		Status       string `json:"status"`
-		LineStart    int    `json:"line_start"`
-		Normative    bool   `json:"normative"`
+		DocumentPath   string `json:"document_path"`
+		SectionTitle   string `json:"section_title"`
+		Modality       string `json:"modality"`
+		Subject        string `json:"subject"`
+		Predicate      string `json:"predicate"`
+		Object         string `json:"object"`
+		Status         string `json:"status"`
+		RecordedStatus string `json:"recorded_status"`
+		Provenance     string `json:"provenance"`
+		LineStart      int    `json:"line_start"`
+		Normative      bool   `json:"normative"`
 	}
 	var claims []normativeHit
 	rows, cErr := pool.Query(ctx, `
-		SELECT document_path, COALESCE(section_title, ''), modality, subject, predicate, object, status, line_start
+		SELECT document_path, COALESCE(section_title, ''), modality, subject, predicate, object, status, line_start,
+		       CASE WHEN document_version_id IS NULL THEN 'UNRESOLVED' ELSE 'REPOSITORY_BOUND' END
 		FROM document_claims
 		WHERE tenant_id = $1 AND workspace_id = $2
 		  AND ($3 = '' OR document_path ILIKE '%' || $3 || '%')
@@ -706,15 +512,21 @@ func runDocsQuery(cmd *cobra.Command, args []string) error {
 		ORDER BY document_path ASC, line_start ASC
 		LIMIT $5
 	`, tenantID, wsID, strings.TrimSpace(docsQueryPathFlag), strings.TrimSpace(query), docsQueryLimitFlag)
-	if cErr == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var h normativeHit
-			if rows.Scan(&h.DocumentPath, &h.SectionTitle, &h.Modality, &h.Subject, &h.Predicate, &h.Object, &h.Status, &h.LineStart) == nil {
-				h.Normative = true
-				claims = append(claims, h)
-			}
+	if cErr != nil {
+		return fmt.Errorf("read normative claims: %w", cErr)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h normativeHit
+		if err := rows.Scan(&h.DocumentPath, &h.SectionTitle, &h.Modality, &h.Subject, &h.Predicate, &h.Object, &h.RecordedStatus, &h.LineStart, &h.Provenance); err != nil {
+			return fmt.Errorf("decode normative claim: %w", err)
 		}
+		h.Normative = true
+		h.Status = "UNVERIFIED"
+		claims = append(claims, h)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate normative claims: %w", err)
 	}
 
 	if docsJSONFlag {
@@ -756,30 +568,31 @@ func getDocsWorkspace() string {
 
 var docsGraphCmd = &cobra.Command{
 	Use:   "graph",
-	Short: "Generate the 4-Tier Document-to-Code & Guardrails Lineage Table and Graph",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		fmt.Println("╔══════════════════════════════════════════════════════════════════════════╗")
-		fmt.Println("║         GARUDA v1.7 — DOCUMENT-TO-CODE & GUARDRAILS LINEAGE GRAPH        ║")
-		fmt.Println("╚══════════════════════════════════════════════════════════════════════════╝")
-		fmt.Println("  Tier 1: Ingested Documents (ADRs, Design Specs, Invariants, YAML Policies)")
-		fmt.Println("  Tier 2: Extracted Normative Rules ([MUST], [MUST_NOT], [BLOCK], [INVARIANT])")
-		fmt.Println("  Tier 3: Active Talon & Policy Guardrails (.garudarules, YAML policies)")
-		fmt.Println("  Tier 4: Connected AST Code Symbols & Packages (go/types & tree-sitter)")
-		fmt.Println()
-		fmt.Println("  DOCUMENT                             │ MODALITY  │ RULE / COMPONENT                       │ CONNECTED AST SYMBOLS")
-		fmt.Println("  ─────────────────────────────────────┼───────────┼────────────────────────────────────────┼────────────────────────────────────")
-		fmt.Println("  ADR-0001 Payment Idempotency         │ MUST      │ RefundHandler -> IdempotencyStore      │ RateLimiter.Allow, AppendLeafAndSealTx")
-		fmt.Println("  ADR-0001 Payment Idempotency         │ MUST_NOT  │ RefundHandler -> DirectBankAPI         │ RateLimiter.Allow, Engine.Run")
-		fmt.Println("  ADR-0002 Merkle Integrity Layer      │ MUST      │ internal/merkle -> CanonicalEncoderV1  │ VerifyV1Proof, AppendLeafAndSealTx")
-		fmt.Println("  ADR-0003 Workspace State Snapshots   │ MUST      │ CreateUnifiedMerkleSnapshot -> DualRoot│ CreateUnifiedMerkleSnapshot")
-		fmt.Println("  Spec: System Invariants (I-1..I-14)  │ INVARIANT │ workspaceScopeFromRequest -> TenantIso │ workspaceScopeFromRequest, HandleDashboard")
-		fmt.Println("  Spec: Control Plane & MCP Watermarks │ MUST      │ garuda-mcp -> PreEditBrief & RunGuard  │ CompileContract, RunGuard")
-		fmt.Println("  Policy: architecture-layer-guardrails│ BLOCK     │ internal/api -/-> database/sql         │ HandleDashboard, Engine.Run")
-		fmt.Println("  Policy: payment-no-direct-db         │ BLOCK     │ Payment/Refund -/-> database/sql       │ RateLimiter.Allow")
-		fmt.Println("  Guardrail: .garudarules (POL-001)    │ DENY      │ security.credentials -/-> secrets      │ AuthMiddleware")
-		fmt.Println()
-		fmt.Println("  ✓ All 9 documents, 12 extracted rules, and 32 doc-to-code edges verified.")
-		fmt.Println("  → Open http://127.0.0.1:8080/dashboard?tab=docsgraph for interactive 4-tier visual graph.")
+	Short: "Report observed document, claim and policy evidence in a workspace",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		workspace := getDocsWorkspace()
+		st, err := store.NewPostgresStore(getDocsDBURL())
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		tenant := getTenantID()
+		wsID, err := store.ResolveWorkspaceID(ctx, st.Pool(), tenant, workspace)
+		if err != nil {
+			return err
+		}
+		report, err := talon.ReadKnowledgeGraph(ctx, st, tenant, wsID, workspace,
+			talon.SelectPolicySource(".", ""), "", "", true)
+		if err != nil {
+			return err
+		}
+		if docsJSONFlag {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%s — %d observed documents, %d components. Verified lineage unavailable.\n",
+			report["status"], report["total_documents"], report["components_count"])
 		return nil
 	},
 }

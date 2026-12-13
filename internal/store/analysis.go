@@ -238,41 +238,21 @@ func GetLatestRecordedBuildContextWithQuerier(
 
 	var canonicalJSON []byte
 	err := q.QueryRow(ctx, `
-		SELECT canonical_json
-		FROM decision_revisions
-		WHERE tenant_id = $1
-		ORDER BY created_at DESC
-		LIMIT 1
-	`, tenantID).Scan(&canonicalJSON)
-	if err == nil && len(canonicalJSON) > 0 {
-		var rev analyzer.RevisionSummary
-		if json.Unmarshal(canonicalJSON, &rev) == nil && rev.BuildContext != nil {
-			if rev.BuildContext.GraphFingerprint == "" {
-				rev.BuildContext.GraphFingerprint = rev.Fingerprint
-			}
-			return rev.BuildContext
-		}
+		SELECT d.canonical_json
+		FROM talon_graph_publications p
+		JOIN repositories r ON r.id=p.repository_id AND r.tenant_id=p.tenant_id AND r.workspace_id=p.workspace_id
+		JOIN decision_revisions d ON d.id=p.revision_id AND d.tenant_id=p.tenant_id
+		WHERE p.tenant_id=$1 AND p.workspace_id=$2 AND r.enabled
+		  AND NOT EXISTS (SELECT 1 FROM repositories other WHERE other.workspace_id=$2 AND other.id<>r.id)
+	`, tenantID, workspaceID).Scan(&canonicalJSON)
+	if err != nil {
+		return nil
 	}
-
-	// Fallback: inspect repositories table for current_commit and language
-	var lang, commitSHA string
-	err = q.QueryRow(ctx, `
-		SELECT COALESCE(language, 'go'), COALESCE(current_commit, '')
-		FROM repositories
-		WHERE workspace_id = $1
-		ORDER BY updated_at DESC NULLS LAST
-		LIMIT 1
-	`, workspaceID).Scan(&lang, &commitSHA)
-	if err == nil && commitSHA != "" {
-		bc := analyzer.ResolveBuildContext(".", lang, "", nil)
-		bc.CommitSHA = commitSHA
-		if len(commitSHA) >= 12 {
-			bc.CommitShort = commitSHA[:12]
-		} else {
-			bc.CommitShort = commitSHA
-		}
-		bc.ReceiptHash = bc.ComputeReceiptHash()
-		return bc
+	var rev analyzer.RevisionSummary
+	if json.Unmarshal(canonicalJSON, &rev) != nil || rev.BuildContext == nil ||
+		rev.Fingerprint != rev.BuildContext.GraphFingerprint ||
+		rev.BuildContext.ReceiptHash != rev.BuildContext.ComputeReceiptHash() {
+		return nil
 	}
-	return nil
+	return rev.BuildContext
 }

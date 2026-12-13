@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/myshra777-ai/garuda/internal/knowledge"
 )
 
@@ -26,6 +27,9 @@ func (s *ClaimStore) SaveDocumentKnowledge(
 	if err != nil {
 		return fmt.Errorf("resolve workspace %q: %w", workspace, err)
 	}
+	if err := rejectUnboundDocumentWrite(ctx, s.pool, tenantID, workspaceID); err != nil {
+		return err
+	}
 	cleanPath := normalizeClaimDocPath(docPath)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -36,6 +40,7 @@ func (s *ClaimStore) SaveDocumentKnowledge(
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM document_knowledge
 		WHERE tenant_id = $1 AND workspace_id = $2
+		  AND document_version_id IS NULL
 		  AND `+knowledge.SameDocumentSQL("document_path", "$3")+`
 	`, tenantID, workspaceID, cleanPath); err != nil {
 		return fmt.Errorf("clear old document_knowledge: %w", err)
@@ -72,6 +77,7 @@ func (s *ClaimStore) SaveDocumentKnowledge(
 				line_end       = EXCLUDED.line_end,
 				repo_revision  = EXCLUDED.repo_revision,
 				content_sha256 = EXCLUDED.content_sha256
+			WHERE document_knowledge.document_version_id IS NULL
 		`, itemID, tenantID, workspaceID, itPath, it.DocumentTitle, it.DocFormat,
 			it.SectionHeading, it.FactKind, it.Subject, it.Summary, refsJSON,
 			it.LineStart, it.LineEnd, it.RepoRevision, it.ContentSHA256)
@@ -90,12 +96,20 @@ func (s *ClaimStore) SearchDocumentKnowledge(
 	query, pathFilter string,
 	limit int,
 ) ([]knowledge.DocKnowledgeItem, error) {
+	return SearchDocumentKnowledge(ctx, s.pool, tenantID, workspaceID, query, pathFilter, limit)
+}
+
+// SearchDocumentKnowledge reads facts using the supplied snapshot when called
+// with a transaction.
+func SearchDocumentKnowledge(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, tenantID, workspaceID uuid.UUID, query, pathFilter string, limit int) ([]knowledge.DocKnowledgeItem, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 25
 	}
-	q := strings.TrimSpace(query)
+	term := strings.TrimSpace(query)
 	pf := strings.TrimSpace(pathFilter)
-	rows, err := s.pool.Query(ctx, `
+	rows, err := q.Query(ctx, `
 		SELECT document_path, document_title, doc_format, section_heading,
 		       fact_kind, subject, summary, code_refs,
 		       line_start, line_end, normative, repo_revision, content_sha256
@@ -111,7 +125,7 @@ func (s *ClaimStore) SearchDocumentKnowledge(
 		  CASE WHEN $4 <> '' AND (section_heading ILIKE '%' || $4 || '%' OR code_refs::text ILIKE '%' || $4 || '%') THEN 0 ELSE 1 END,
 		  document_path ASC, line_start ASC
 		LIMIT $5
-	`, tenantID, workspaceID, pf, q, limit)
+	`, tenantID, workspaceID, pf, term, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -125,12 +139,15 @@ func (s *ClaimStore) SearchDocumentKnowledge(
 			&it.DocumentPath, &it.DocumentTitle, &it.DocFormat, &it.SectionHeading,
 			&it.FactKind, &it.Subject, &it.Summary, &refsRaw,
 			&it.LineStart, &it.LineEnd, &it.Normative, &it.RepoRevision, &it.ContentSHA256,
-		); scanErr == nil {
-			if len(refsRaw) > 0 {
-				_ = json.Unmarshal(refsRaw, &it.CodeRefs)
-			}
-			out = append(out, it)
+		); scanErr != nil {
+			return nil, fmt.Errorf("decode document fact: %w", scanErr)
 		}
+		if len(refsRaw) > 0 {
+			if err := json.Unmarshal(refsRaw, &it.CodeRefs); err != nil {
+				return nil, fmt.Errorf("decode document references: %w", err)
+			}
+		}
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }

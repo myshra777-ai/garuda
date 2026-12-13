@@ -296,7 +296,7 @@ func CollectGitDeltas(repoDir string, staged bool, rev string, explicitFiles []s
 	}
 
 	if staged {
-		out, err := exec.Command("git", "-C", repoDir, "diff", "--cached", "--unified=0", "--no-color").Output()
+		out, err := exec.Command("git", "-C", repoDir, "diff", "--cached", "--unified=0", "--no-color", "--no-ext-diff", "--").Output()
 		if err != nil {
 			return "staged", nil, fmt.Errorf("git diff --cached: %w", err)
 		}
@@ -304,7 +304,10 @@ func CollectGitDeltas(repoDir string, staged bool, rev string, explicitFiles []s
 	}
 
 	if rev != "" {
-		out, err := exec.Command("git", "-C", repoDir, "diff", "--unified=0", "--no-color", rev).Output()
+		if strings.HasPrefix(rev, "-") {
+			return "diff", nil, fmt.Errorf("invalid Git revision %q", rev)
+		}
+		out, err := exec.Command("git", "-C", repoDir, "diff", "--unified=0", "--no-color", "--no-ext-diff", rev, "--").Output()
 		if err != nil {
 			return "diff", nil, fmt.Errorf("git diff %s: %w", rev, err)
 		}
@@ -318,11 +321,11 @@ func CollectGitDeltas(repoDir string, staged bool, rev string, explicitFiles []s
 	}
 
 	// Default: working tree relative to HEAD (plus untracked source files)
-	out, err := exec.Command("git", "-C", repoDir, "diff", "HEAD", "--unified=0", "--no-color").Output()
+	out, err := exec.Command("git", "-C", repoDir, "diff", "HEAD", "--unified=0", "--no-color", "--no-ext-diff", "--").Output()
 	if err != nil {
 		// Fallback when repo has no commits yet (unborn HEAD)
 		var fallbackErr error
-		out, fallbackErr = exec.Command("git", "-C", repoDir, "diff", "--unified=0", "--no-color").Output()
+		out, fallbackErr = exec.Command("git", "-C", repoDir, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--").Output()
 		if fallbackErr != nil {
 			return "working_tree", nil, fmt.Errorf("git diff working tree: %w", fallbackErr)
 		}
@@ -411,6 +414,25 @@ func ResolveTouchedEntities(
 	mode, rev string,
 	deltas []FileDelta,
 ) (*TargetResolution, error) {
+	return resolveTouchedEntities(ctx, pool, uuid.Nil, workspaceID, uuid.Nil, repoRoot, mode, rev, deltas)
+}
+
+// ResolveRepositoryTouchedEntities resolves changes within an already validated
+// repository publication. Indexed paths outside that checkout are never matched.
+func ResolveRepositoryTouchedEntities(
+	ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID, repositoryID uuid.UUID,
+	repoRoot, mode, rev string, deltas []FileDelta,
+) (*TargetResolution, error) {
+	if tenantID == uuid.Nil || workspaceID == uuid.Nil || repositoryID == uuid.Nil {
+		return nil, fmt.Errorf("repository evidence scope is incomplete")
+	}
+	return resolveTouchedEntities(ctx, pool, tenantID, workspaceID, repositoryID, repoRoot, mode, rev, deltas)
+}
+
+func resolveTouchedEntities(
+	ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID, repositoryID uuid.UUID,
+	repoRoot, mode, rev string, deltas []FileDelta,
+) (*TargetResolution, error) {
 	res := &TargetResolution{
 		Mode:     mode,
 		Revision: rev,
@@ -443,7 +465,7 @@ func ResolveTouchedEntities(
 	res.Deltas = deltas
 	sort.Strings(res.TouchedFiles)
 
-	rows, err := pool.Query(ctx, `
+	query := `
 		SELECT id, name, kind, COALESCE(package, ''), COALESCE(file_path, ''),
 		       COALESCE(line_start, COALESCE(line, 0)),
 		       COALESCE(line_end, COALESCE(line, 0))
@@ -451,8 +473,13 @@ func ResolveTouchedEntities(
 		WHERE workspace_id = $1
 		  AND kind != 'external'
 		  AND file_path IS NOT NULL
-		  AND file_path != ''
-	`, workspaceID)
+		  AND file_path != ''`
+	args := []any{workspaceID}
+	if repositoryID != uuid.Nil {
+		query += " AND tenant_id = $2 AND repository_id = $3"
+		args = append(args, tenantID, repositoryID)
+	}
+	rows, err := pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query workspace entities for diff mapping: %w", err)
 	}
@@ -470,10 +497,22 @@ func ResolveTouchedEntities(
 		var name, kind, pkg, fp string
 		var lStart, lEnd int
 		if err := rows.Scan(&id, &name, &kind, &pkg, &fp, &lStart, &lEnd); err != nil {
-			continue
+			return nil, fmt.Errorf("scan indexed diff entity: %w", err)
 		}
 
-		delta, matchedFile := matchFileDelta(fp, absRoot, fileSet)
+		var delta FileDelta
+		var matchedFile bool
+		if repositoryID == uuid.Nil {
+			delta, matchedFile = matchFileDelta(fp, absRoot, fileSet)
+		} else {
+			relative := fp
+			if filepath.IsAbs(relative) {
+				relative, err = filepath.Rel(absRoot, relative)
+			}
+			if err == nil && filepath.IsLocal(relative) {
+				delta, matchedFile = fileSet[filepath.ToSlash(filepath.Clean(relative))]
+			}
+		}
 		if !matchedFile {
 			continue
 		}
@@ -512,6 +551,10 @@ func ResolveTouchedEntities(
 		} else {
 			fileMatches = append(fileMatches, te)
 		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read indexed diff entities: %w", err)
 	}
 
 	// Prefer exact hunk-overlapping symbols; if a diff modified top-level imports

@@ -138,14 +138,18 @@ func ProtectedPathViolations(ctx context.Context, pool *pgxpool.Pool, tenantID, 
 		line              int
 	}
 	var rules []rule
+	var readErr error
 	for rows.Next() {
 		var r rule
-		if rows.Scan(&r.id, &r.pattern, &r.doc, &r.line, &r.raw) == nil {
-			rules = append(rules, r)
+		if err := rows.Scan(&r.id, &r.pattern, &r.doc, &r.line, &r.raw); err != nil {
+			readErr = fmt.Errorf("decode protected-path rule: %w", err)
+			break
 		}
+		rules = append(rules, r)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	rows.Close()
+	if readErr == nil && rows.Err() != nil {
+		readErr = fmt.Errorf("iterate protected-path rules: %w", rows.Err())
 	}
 	files := append([]string(nil), changed...)
 	sort.Strings(files)
@@ -172,5 +176,5 @@ func ProtectedPathViolations(ctx context.Context, pool *pgxpool.Pool, tenantID, 
 			out = append(out, *hit)
 		}
 	}
-	return out, nil
+	return out, readErr
 }

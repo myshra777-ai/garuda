@@ -5,6 +5,7 @@ package markdown
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,12 +16,14 @@ import (
 )
 
 var (
-	headerRegex   = regexp.MustCompile(`^(#{1,6})\s+(.+)$`)
-	backtickRegex = regexp.MustCompile("`([^`]+)`")
+	documentInactiveStatus = regexp.MustCompile(`(?i)^\*{0,2}status\*{0,2}:\*{0,2}\s*\*{0,2}(proposed|superseded|retired|rejected|draft)\b`)
+	headerRegex            = regexp.MustCompile(`^(#{1,6})\s+(.+)$`)
+	backtickRegex          = regexp.MustCompile("`([^`]+)`")
 
 	// Modality Matchers (ordered by specificity — must-not checked before must)
 	mustNotRegex   = regexp.MustCompile(`(?i)\b(must not|shall not|cannot|never|may not)\b`)
 	mustRegex      = regexp.MustCompile(`(?i)\b(must|requires?|shall|enforces?|has to|have to)\b`)
+	shouldNotRegex = regexp.MustCompile(`(?i)\b(should not|ought not to)\b`)
 	shouldRegex    = regexp.MustCompile(`(?i)\b(should|recommended|ought to)\b`)
 	idempotentWord = regexp.MustCompile(`(?i)\b(idempotent|idempotency)\b`)
 
@@ -43,7 +46,7 @@ var (
 		"must not", "shall not", "cannot", "may not", "never",
 		"must", "shall", "requires", "require", "enforces", "enforce",
 		"has to", "have to",
-		"should", "recommended", "ought to",
+		"should not", "ought not to", "should", "recommended", "ought to",
 	)
 )
 
@@ -108,6 +111,7 @@ func parseADR(contentPath, sourcePath string, tenantID uuid.UUID, workspace stri
 	var fenceChar byte
 	fenceLen := 0
 	headerChecked := false
+	inPreamble := true
 	inGenerated := false
 
 	// The logical item being assembled from one or more source lines.
@@ -126,6 +130,9 @@ func parseADR(contentPath, sourcePath string, tenantID uuid.UUID, workspace stri
 		lineNumber++
 		rawLine := scanner.Text()
 		line := strings.TrimSpace(rawLine)
+		if inPreamble && documentInactiveStatus.MatchString(line) {
+			return nil, nil
+		}
 
 		// The contract Garuda writes into AGENTS.md, CLAUDE.md, .windsurfrules
 		// ... (between its START and END markers) is Garuda's output, not the
@@ -185,6 +192,9 @@ func parseADR(contentPath, sourcePath string, tenantID uuid.UUID, workspace stri
 				docTitleSet = true
 			}
 			currentSection = text
+			if level > 1 {
+				inPreamble = false
+			}
 			continue
 		}
 
@@ -212,8 +222,13 @@ func parseADR(contentPath, sourcePath string, tenantID uuid.UUID, workspace stri
 		itemEnd = lineNumber
 	}
 	flush()
-
-	return claims, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if inCodeBlock {
+		return nil, fmt.Errorf("incomplete Markdown extraction: unclosed code fence")
+	}
+	return claims, nil
 }
 
 // claimsFromItem extracts claims from one logical item (a joined list item or
@@ -385,6 +400,8 @@ func detectModality(line string) knowledge.Modality {
 		return knowledge.ModalityMustNot
 	case mustRegex.MatchString(line):
 		return knowledge.ModalityMust
+	case shouldNotRegex.MatchString(line):
+		return knowledge.ModalityShouldNot
 	case shouldRegex.MatchString(line):
 		return knowledge.ModalityShould
 	default:
@@ -523,7 +540,7 @@ func isValidSubject(s string) bool {
 		return false
 	}
 	switch words[0] {
-	case "this", "that", "these", "those", "it", "they", "we", "there":
+	case "this", "that", "these", "those", "it", "they", "we", "there", "someone", "somebody", "anyone", "anybody":
 		return false
 	}
 	// A clause is not a noun phrase: "shipping EN-1779 itself is separate
@@ -619,7 +636,7 @@ var (
 	agentFileNames = map[string]bool{"agents.md": true, "claude.md": true, ".cursorrules": true, ".windsurfrules": true, "copilot-instructions.md": true, "skill.md": true, "gemini.md": true}
 	// Sections whose rules are explicitly not current: rejected options,
 	// history, examples.
-	nonNormativeSectionKeywords = []string{"alternative", "rejected", "considered", "history", "changelog", "example"}
+	nonNormativeSectionKeywords = []string{"alternative", "rejected", "considered", "history", "changelog", "example", "superseded"}
 )
 
 var (

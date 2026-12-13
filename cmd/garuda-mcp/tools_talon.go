@@ -58,7 +58,7 @@ func (s *MCPServer) handlePromptsGet(req MCPRequest) MCPResponse {
 	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
 	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, "")
 
-	contract, err := talon.CompileContract(context.Background(), s.safePool(), tenantID, workspaceID, wsName, policyDir)
+	contract, err := talon.CompileCheckoutContract(context.Background(), s.store, tenantID, workspaceID, wsName, resolveMCPRepoRoot(), policyDir)
 	if err != nil {
 		return s.errorResponse(req.ID, -32000, err.Error())
 	}
@@ -67,7 +67,7 @@ func (s *MCPServer) handlePromptsGet(req MCPRequest) MCPResponse {
 		JSONRPC: "2.0",
 		ID:      req.ID,
 		Result: map[string]interface{}{
-			"description":  "Garuda Talon Active Architectural & ADR Contract for workspace " + wsName,
+			"description":  "Garuda Talon Architectural & ADR Contract Draft for workspace " + wsName,
 			"workspace":    wsName,
 			"workspace_id": workspaceID.String(),
 			"tenant_id":    tenantID.String(),
@@ -92,7 +92,7 @@ func (s *MCPServer) handleResourcesList(req MCPRequest) MCPResponse {
 			"resources": []map[string]interface{}{
 				{
 					"uri":         "garuda://workspace/contract",
-					"name":        "Garuda Talon Active Architectural Contract",
+					"name":        "Garuda Talon Architectural Contract Draft",
 					"description": "Compiled Markdown contract of all active YAML policies, ADR document_claims, and high-blast-radius hubs.",
 					"mimeType":    "text/markdown",
 				},
@@ -129,7 +129,7 @@ func (s *MCPServer) handleResourcesRead(req MCPRequest) MCPResponse {
 	wsName := s.resolveMCPWorkspaceName(resArgs, workspaceID)
 	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, "")
 
-	contract, err := talon.CompileContract(context.Background(), s.safePool(), tenantID, workspaceID, wsName, policyDir)
+	contract, err := talon.CompileCheckoutContract(context.Background(), s.store, tenantID, workspaceID, wsName, resolveMCPRepoRoot(), policyDir)
 	if err != nil {
 		return s.errorResponse(req.ID, -32000, err.Error())
 	}
@@ -162,7 +162,10 @@ func (s *MCPServer) handleResourcesRead(req MCPRequest) MCPResponse {
 // handleTalonPreEdit is the active pre-edit MCP tool (`garuda.talon_pre_edit`) (B-08 & D2).
 // Enforces the exact same production-only scope filter as `garuda.find_entity` unless `include_fixtures: true`.
 func (s *MCPServer) handleTalonPreEdit(args map[string]interface{}) (interface{}, error) {
-	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	if s == nil || s.safePool() == nil {
+		return nil, fmt.Errorf("missing workspace database")
+	}
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspaceWithProvisioning(args, false)
 	if err != nil {
 		return nil, err
 	}
@@ -177,24 +180,6 @@ func (s *MCPServer) handleTalonPreEdit(args map[string]interface{}) (interface{}
 	includeFixtures := IncludeFixturesRequested(args)
 
 	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, "")
-	s.markOriented()
-
-	if s.store == nil || s.safePool() == nil {
-		return &talon.PreEditBriefing{
-			TenantID:        tenantID.String(),
-			Workspace:       wsName,
-			WorkspaceID:     workspaceID.String(),
-			Target:          target,
-			ScopeFilter:     "production_only (include_fixtures=false)",
-			IncludeFixtures: includeFixtures,
-			PolicyDecision:  "ALLOW",
-			MatchedEntities: []talon.HubSummary{},
-			BySeverity:      map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0},
-			ApplicableADRs:  []talon.ADRGuardrail{},
-			ActivePolicies:  []talon.PolicyGuardrail{},
-			Violations:      []string{},
-		}, nil
-	}
 
 	brief, err := talon.BuildPreEditBriefingWithOpts(
 		context.Background(),
@@ -212,6 +197,9 @@ func (s *MCPServer) handleTalonPreEdit(args map[string]interface{}) (interface{}
 	for i := range brief.MatchedEntities {
 		brief.MatchedEntities[i].FilePath = sanitizeMCPFilePath(brief.MatchedEntities[i].FilePath)
 	}
+	if brief.Target != "" && len(brief.MatchedEntities) > 0 && len(brief.EvidenceFailures) == 0 {
+		s.markOriented()
+	}
 	return brief, nil
 }
 
@@ -228,7 +216,7 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 		return ReadOnlyRejection("garuda.talon_verify_edit"), nil
 	}
 
-	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
+	tenantID, workspaceID, err := s.resolveTenantAndWorkspaceWithProvisioning(args, false)
 	if err != nil {
 		return nil, err
 	}
@@ -276,17 +264,26 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 	_, deltas, dErr := diff.CollectGitDeltas(absRepo, staged, diffRev, explicitFiles)
 	hasDirtyDeltas := dErr == nil && len(deltas) > 0
 
-	if hasDirtyDeltas && !ReadOnlyMode() {
-		if self, exErr := os.Executable(); exErr == nil {
-			garudaBin := filepath.Join(filepath.Dir(self), "garuda")
-			if _, stErr := os.Stat(garudaBin); stErr == nil {
-				_ = exec.Command(garudaBin, "analyze", absRepo, "--workspace", wsName, "--incremental", "--save").Run()
+	if hasDirtyDeltas && !ReadOnlyMode() && s.safePool() != nil {
+		canRefresh, err := talon.CanRefreshTalonGraph(context.Background(), s.store, tenantID, workspaceID, absRepo)
+		if err != nil {
+			return nil, err
+		}
+		if canRefresh {
+			if self, exErr := os.Executable(); exErr == nil {
+				garudaBin := filepath.Join(filepath.Dir(self), "garuda")
+				if _, stErr := os.Stat(garudaBin); stErr == nil {
+					cmd := exec.Command(garudaBin, "analyze", absRepo, "--workspace", wsName, "--incremental", "--save")
+					cmd.Env = append(os.Environ(), "GARUDA_TENANT_ID="+tenantID.String())
+					if err := cmd.Run(); err != nil {
+						return nil, fmt.Errorf("refresh enrolled Talon graph: %w", err)
+					}
+				}
 			}
 		}
 	}
 
-	policyDir := resolveMCPPolicyDirForWorkspace(context.Background(), s.safePool(), workspaceID, wsName, filepath.Join(absRepo, "policies"))
-	s.markOriented()
+	policyDir := talon.SelectPolicySource(absRepo, "")
 
 	if s.store == nil || s.safePool() == nil {
 		coverage := &talon.EvidenceCoverage{
@@ -331,6 +328,9 @@ func (s *MCPServer) handleTalonVerifyEdit(args map[string]interface{}) (interfac
 	})
 	if err != nil {
 		return nil, fmt.Errorf("talon verify edit failed: %w", err)
+	}
+	if verdict.BuildContext != nil {
+		s.markOriented()
 	}
 	return verdict, nil
 }

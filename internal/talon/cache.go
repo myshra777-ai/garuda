@@ -9,9 +9,9 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/diff"
+	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/version"
 )
@@ -150,88 +151,94 @@ func ComputeCheckCacheKey(
 		bctx.GraphFingerprint = rec.GraphFingerprint
 	}
 	base := computeGuardCacheKey(ctx, pool, tenantID, workspaceID, absRepo, policyDir, opts, mode, deltas, bctx)
+	if base == "" {
+		return ""
+	}
 	return sha256Hex(base + "|check_extra=" + extraScope)
 }
 
 type workspaceGovernanceStamps struct {
 	GraphStamp    string
 	ContractStamp string
+	PolicyStamp   string
+}
+
+func computeGraphStamp(ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID) (string, error) {
+	if pool == nil || tenantID == uuid.Nil || workspaceID == uuid.Nil {
+		return "", fmt.Errorf("missing graph scope for cache identity")
+	}
+	var stamp string
+	// Hash the ordered contents and row versions. A committed update can
+	// keep the same count and timestamps, including on graph publication rows.
+	err := pool.QueryRow(ctx, `
+		SELECT encode(sha256(convert_to(jsonb_build_array(
+			to_jsonb(w), w.xmin::text,
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(r),r.xmin::text) ORDER BY r.id)
+			   FROM repositories r WHERE r.tenant_id=$1 AND r.workspace_id=$2),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(e),e.xmin::text) ORDER BY e.id)
+			   FROM entities e WHERE e.tenant_id=$1 AND e.workspace_id=$2),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(c),c.xmin::text) ORDER BY c.id)
+			   FROM claims c WHERE c.tenant_id=$1 AND c.workspace_id=$2)
+		)::text,'UTF8')),'hex')
+		FROM workspaces w WHERE w.tenant_id=$1 AND w.id=$2
+	`, tenantID, workspaceID).Scan(&stamp)
+	if err != nil {
+		return "", fmt.Errorf("fingerprint graph: %w", err)
+	}
+	return sha256Hex("graph-v2|" + tenantID.String() + "|" + workspaceID.String() + "|" + stamp), nil
 }
 
 func computeWorkspaceGovernanceStamps(
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	tenantID, workspaceID uuid.UUID,
-	policyDir string,
-) workspaceGovernanceStamps {
-	policyHash := hashPolicyDir(policyDir)
-	if pool == nil || workspaceID == uuid.Nil {
-		gh := sha256Hex("no-db")
-		ch := sha256Hex("no-db|" + policyHash)
-		return workspaceGovernanceStamps{GraphStamp: gh, ContractStamp: ch}
+	ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, policyDir string,
+) (workspaceGovernanceStamps, error) {
+	graph, evidence, err := computeWorkspaceEvidenceStamp(ctx, pool, tenantID, workspaceID, false)
+	if err != nil {
+		return workspaceGovernanceStamps{}, err
 	}
-
-	var (
-		entCount, claimCount, docCount, polCount int64
-		entMax, docMax, polMax                   string
-	)
-	_ = pool.QueryRow(ctx, `
-		SELECT
-			COALESCE((SELECT COUNT(*) FROM entities WHERE workspace_id = $1 AND kind <> 'external'), 0)::bigint,
-			COALESCE((SELECT MAX(updated_at)::text FROM entities WHERE workspace_id = $1), ''),
-			COALESCE((SELECT COUNT(*) FROM claims WHERE workspace_id = $1), 0)::bigint,
-			COALESCE((SELECT COUNT(*) FROM document_claims WHERE workspace_id = $1), 0)::bigint,
-			COALESCE((SELECT MAX(updated_at)::text FROM document_claims WHERE workspace_id = $1), ''),
-			COALESCE((SELECT COUNT(*) FROM policies WHERE tenant_id = $2 AND (NOT workspace_local OR workspace_id = $1 OR status = 'scope_unresolved')), 0)::bigint,
-			COALESCE((SELECT MAX(updated_at)::text FROM policies WHERE tenant_id = $2 AND (NOT workspace_local OR workspace_id = $1 OR status = 'scope_unresolved')), '')
-	`, workspaceID, tenantID).Scan(&entCount, &entMax, &claimCount, &docCount, &docMax, &polCount, &polMax)
-
-	recFP := ""
-	if rec := store.GetLatestRecordedBuildContext(ctx, pool, tenantID, workspaceID); rec != nil {
-		recFP = rec.GraphFingerprint
+	// Use the policy registry's own loader, ordering, transitive file
+	// discovery and validity window. In particular, root-only hashing
+	// cannot account for nested policy files.
+	active, _, retired, err := policy.LoadRequiredPolicies(ctx, pool, tenantID, workspaceID, policyDir)
+	if err != nil {
+		return workspaceGovernanceStamps{}, fmt.Errorf("fingerprint effective policies: %w", err)
 	}
-
-	graphPayload := fmt.Sprintf("ver=%s|%s|ws=%s|fp=%s|e=%d:%s|c=%d",
-		version.Version, runtime.Version(), workspaceID.String(), recFP, entCount, entMax, claimCount)
-	contractPayload := fmt.Sprintf("%s|t=%s|d=%d:%s|p=%d:%s|dir=%s:%s",
-		graphPayload, tenantID.String(), docCount, docMax, polCount, polMax, policyDir, policyHash)
-
+	policies, err := policy.EvaluationPolicyFingerprint(active, retired)
+	if err != nil {
+		return workspaceGovernanceStamps{}, fmt.Errorf("fingerprint effective policies: %w", err)
+	}
 	return workspaceGovernanceStamps{
-		GraphStamp:    sha256Hex(graphPayload),
-		ContractStamp: sha256Hex(contractPayload),
-	}
+		GraphStamp: graph, PolicyStamp: policies, ContractStamp: sha256Hex("contract-v2|" + graph + "|" + evidence + "|" + policyDir + "|" + policies),
+	}, nil
 }
 
-func hashPolicyDir(policyDir string) string {
-	if policyDir == "" {
-		return "empty"
-	}
-	entries, err := os.ReadDir(policyDir)
+// Write-mode ADR evaluation updates its own status columns. Keep those output
+// fields out of the write witness while retaining normative inputs and scope.
+func computeWorkspaceEvidenceStamp(
+	ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, ignoreOwnADRResults bool,
+) (string, string, error) {
+	graph, err := computeGraphStamp(ctx, pool, tenantID, workspaceID)
 	if err != nil {
-		return "missing"
+		return "", "", err
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() {
-			ext := filepath.Ext(e.Name())
-			if ext == ".yaml" || ext == ".yml" {
-				names = append(names, e.Name())
-			}
-		}
+	var evidence string
+	err = pool.QueryRow(ctx, `
+		SELECT encode(sha256(convert_to(jsonb_build_array(
+			(SELECT jsonb_agg(jsonb_build_array(CASE WHEN $3 THEN to_jsonb(d) - ARRAY[
+				'status', 'contradiction_reason', 'matched_entity_id', 'updated_at', 'verification_graph_revision'
+			  ] ELSE to_jsonb(d) END, CASE WHEN $3 THEN '' ELSE d.xmin::text END) ORDER BY d.id)
+			   FROM document_claims d WHERE d.tenant_id=$1 AND d.workspace_id=$2),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(v),v.xmin::text) ORDER BY v.id)
+			   FROM claim_verifications v WHERE v.tenant_id=$1 AND v.workspace_id=$2),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(g),g.xmin::text) ORDER BY g.id)
+			   FROM governance_document_versions g WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.superseded_at IS NULL),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(p),p.xmin::text) ORDER BY p.repository_id)
+			   FROM talon_graph_publications p WHERE p.tenant_id=$1 AND p.workspace_id=$2)
+		)::text,'UTF8')),'hex')
+	`, tenantID, workspaceID, ignoreOwnADRResults).Scan(&evidence)
+	if err != nil {
+		return "", "", fmt.Errorf("fingerprint governance evidence: %w", err)
 	}
-	sort.Strings(names)
-	h := sha256.New()
-	for _, name := range names {
-		p := filepath.Join(policyDir, name)
-		data, rErr := os.ReadFile(p)
-		if rErr != nil {
-			continue
-		}
-		_, _ = fmt.Fprintf(h, "%s:%d:", name, len(data))
-		_, _ = h.Write(data)
-		_, _ = h.Write([]byte{0})
-	}
-	return hex.EncodeToString(h.Sum(nil))
+	return graph, evidence, nil
 }
 
 func sha256Hex(s string) string {
@@ -274,16 +281,25 @@ func computeGuardCacheKey(
 	deltas []diff.FileDelta,
 	activeBuildCtx *analyzer.BuildContext,
 ) string {
-	resolvedPolicyDir := resolveTalonPolicyDir(policyDir)
-	stamps := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, resolvedPolicyDir)
+	resolvedPolicyDir := policyDir
+	stamps, err := computeWorkspaceGovernanceStamps(ctx, pool, tenantID, workspaceID, resolvedPolicyDir)
+	if err != nil {
+		return ""
+	}
+	return guardCacheKey(stamps, tenantID, workspaceID, absRepo, resolvedPolicyDir, opts, mode, deltas, activeBuildCtx)
+}
 
+func guardCacheKey(stamps workspaceGovernanceStamps, tenantID, workspaceID uuid.UUID,
+	absRepo, resolvedPolicyDir string, opts GuardOptions, mode string, deltas []diff.FileDelta,
+	activeBuildCtx *analyzer.BuildContext,
+) string {
 	headSHA := ""
-	if out, err := exec.Command("git", "-C", absRepo, "rev-parse", "HEAD").Output(); err == nil {
-		headSHA = string(bytes.TrimSpace(out))
+	if activeBuildCtx != nil {
+		headSHA = activeBuildCtx.CommitSHA
 	}
 
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "guard_v1|%s|%s|t=%s|ws=%s|repo=%s|pdir=%s|head=%s|mode=%s|staged=%t|diff=%s|netnew=%t|hook=%t|gate=%s|cstamp=%s",
+	_, _ = fmt.Fprintf(h, "guard_v3|%s|%s|t=%s|ws=%s|repo=%s|pdir=%s|head=%s|mode=%s|staged=%t|diff=%s|netnew=%t|hook=%t|gate=%s|cstamp=%s",
 		version.Version, runtime.Version(),
 		tenantID.String(), workspaceID.String(),
 		filepath.Clean(absRepo), resolvedPolicyDir,
@@ -314,7 +330,7 @@ func computeGuardCacheKey(
 				fh := sha256.Sum256(data)
 				_, _ = fmt.Fprintf(h, ":%x", fh)
 			} else {
-				_, _ = fmt.Fprintf(h, ":missing")
+				return ""
 			}
 		}
 	}
@@ -330,7 +346,7 @@ func loadCachedGuardVerdict(key string) (*GuardVerdict, bool) {
 		return nil, false
 	}
 	var v GuardVerdict
-	if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&v); err != nil {
+	if err := json.Unmarshal(raw, &v); err != nil {
 		defaultTalonCache.removeKey("guard_" + key)
 		return nil, false
 	}
@@ -341,11 +357,11 @@ func storeCachedGuardVerdict(key string, v *GuardVerdict) {
 	if key == "" || v == nil || analyzer.CacheDisabled() {
 		return
 	}
-	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(v); err != nil {
+	raw, err := json.Marshal(v)
+	if err != nil {
 		return
 	}
-	defaultTalonCache.putBytes("guard_"+key, buf.Bytes())
+	defaultTalonCache.putBytes("guard_"+key, raw)
 }
 
 // BuildImpactIndexCached loads the workspace ImpactIndex from persistent disk/memory
@@ -361,21 +377,26 @@ func BuildImpactIndexCached(
 	if analyzer.CacheDisabled() {
 		return st.BuildImpactIndex(ctx, workspaceID)
 	}
-	stamps := computeWorkspaceGovernanceStamps(ctx, st.Pool(), tenantID, workspaceID, "")
-	if raw, ok := defaultTalonCache.getBytes("impact_" + stamps.GraphStamp); ok {
+	stamp, stampErr := computeGraphStamp(ctx, st.Pool(), tenantID, workspaceID)
+	if stampErr != nil {
+		return st.BuildImpactIndex(ctx, workspaceID)
+	}
+	if raw, ok := defaultTalonCache.getBytes("impact_" + stamp); ok {
 		var snap store.ImpactIndexSnapshot
-		if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&snap); err == nil {
+		if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&snap); err == nil && snap.WorkspaceID == workspaceID {
 			return store.NewImpactIndexFromSnapshot(snap), nil
 		}
-		defaultTalonCache.removeKey("impact_" + stamps.GraphStamp)
+		defaultTalonCache.removeKey("impact_" + stamp)
 	}
 	idx, err := st.BuildImpactIndex(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(idx.Snapshot()); err == nil {
-		defaultTalonCache.putBytes("impact_"+stamps.GraphStamp, buf.Bytes())
+	if after, err := computeGraphStamp(ctx, st.Pool(), tenantID, workspaceID); err == nil && after == stamp {
+		if err := gob.NewEncoder(&buf).Encode(idx.Snapshot()); err == nil {
+			defaultTalonCache.putBytes("impact_"+stamp, buf.Bytes())
+		}
 	}
 	return idx, nil
 }

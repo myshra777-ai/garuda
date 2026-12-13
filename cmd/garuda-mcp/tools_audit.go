@@ -12,7 +12,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -27,7 +26,6 @@ import (
 	"github.com/myshra777-ai/garuda/internal/config"
 	"github.com/myshra777-ai/garuda/internal/hygiene"
 	"github.com/myshra777-ai/garuda/internal/knowledge"
-	"github.com/myshra777-ai/garuda/internal/knowledge/markdown"
 	"github.com/myshra777-ai/garuda/internal/policy"
 	"github.com/myshra777-ai/garuda/internal/store"
 	"github.com/myshra777-ai/garuda/internal/talon"
@@ -1362,232 +1360,32 @@ func (s *MCPServer) handleCriticalityTiers(args map[string]interface{}) (interfa
 	}, nil
 }
 
-// 8. handleDocsGraph implements `garuda.docs_graph` (B-10, B-11, BUG-12).
-// Derives all POLICY nodes from `policy.LoadActivePolicies` (so all 3 active policies appear, fixing B-10)
-// and includes a deterministic hash of `(subject, predicate, object)` in every `doc_id` (fixing B-11).
+// handleDocsGraph reports persisted evidence without evaluating or updating claims.
 func (s *MCPServer) handleDocsGraph(args map[string]interface{}) (interface{}, error) {
 	ctx := context.Background()
 	tenantID, workspaceID, err := s.resolveTenantAndWorkspace(args)
 	if err != nil {
 		return nil, err
 	}
-	wsName := s.resolveMCPWorkspaceName(args, workspaceID)
-	docTypeFilter, _ := args["doc_type"].(string)
-	docTypeFilter = strings.ToUpper(strings.TrimSpace(docTypeFilter))
-	knowledgeQuery, _ := args["query"].(string)
-	includeKnowledge := true
-	if v, ok := args["include_knowledge"].(bool); ok {
-		includeKnowledge = v
+	workspace := s.resolveMCPWorkspaceName(args, workspaceID)
+	docType, _ := args["doc_type"].(string)
+	query, _ := args["query"].(string)
+	includeFacts, supplied := args["include_knowledge"].(bool)
+	policyDir := resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, workspace, "")
+	result, err := talon.ReadKnowledgeGraph(ctx, s.store, tenantID, workspaceID, workspace, policyDir, docType, query, includeFacts || !supplied)
+	if err != nil {
+		return nil, err
 	}
-
-	policyDir := resolveMCPPolicyDirForWorkspace(ctx, s.safePool(), workspaceID, wsName, "")
-
-	components := make([]map[string]interface{}, 0)
-	byDocType := map[string]int{"ADR": 0, "SPEC": 0, "POLICY": 0}
-	componentsByDocType := map[string]int{"ADR": 0, "SPEC": 0, "POLICY": 0}
-	docSet := make(map[string]bool)
-	docTypeByPath := make(map[string]string)
-
-	var pool *pgxpool.Pool
-	if s.store != nil {
-		pool = s.safePool()
-	}
-
-	// 1. Load all active POLICY documents from Single Policy Registry (B-10: includes all 3 active policies!)
-	activePolicies, _, _, _ := policy.LoadActivePolicies(ctx, pool, tenantID, workspaceID, policyDir)
-	for _, pp := range activePolicies {
-		if pp.Policy == nil {
-			continue
-		}
-		p := pp.Policy
-		docPath := "policies/" + filepath.Base(pp.SourcePath)
-		if pp.SourcePath == "" {
-			docPath = "policies/" + p.ID + ".yaml"
-		}
-		docSet[docPath] = true
-		docTypeByPath[docPath] = "POLICY"
-		componentsByDocType["POLICY"]++
-		if docTypeFilter != "" && docTypeFilter != "ALL" && docTypeFilter != "POLICY" {
-			continue
-		}
-		components = append(components, map[string]interface{}{
-			"doc_id":         "doc:policy:" + p.ID,
-			"doc_title":      "Policy: " + p.Title,
-			"doc_type":       "POLICY",
-			"path":           docPath,
-			"modality":       string(p.Then.Decision),
-			"subject":        p.Scope.Domain,
-			"predicate":      "ENFORCES",
-			"object":         p.ID,
-			"statement":      strings.TrimSpace(p.Then.Reason),
-			"status":         "ENFORCED",
-			"linked_symbols": []string{"talon.RunGuard", "policy.Engine.Run"},
-			"match_method":   "policy_enforced_entrypoint",
-		})
-	}
-
-	// 2. Load ADR & SPEC claims from document_claims with collision-free doc_id (B-11)
-	if pool != nil && workspaceID != uuid.Nil {
-		eval := knowledge.NewEvaluator(pool)
-		_, _, _ = eval.EvaluateWorkspace(ctx, tenantID, workspaceID)
-
-		rows, err := pool.Query(ctx, `
-			SELECT COALESCE(document_title, 'ADR'), COALESCE(document_path, 'docs/adr'),
-			       modality, subject, predicate, object, COALESCE(status, 'SUPPORTED')
-			FROM document_claims
-			WHERE tenant_id = $1 AND workspace_id = $2
-			ORDER BY document_path ASC, line_start ASC
-			LIMIT 50
-		`, tenantID, workspaceID)
-		if err == nil {
-			for rows.Next() {
-				var title, path, mod, subj, pred, obj, st string
-				if rows.Scan(&title, &path, &mod, &subj, &pred, &obj, &st) == nil {
-					cleanPath := sanitizeMCPFilePath(path)
-					dtype := "ADR"
-					if strings.Contains(strings.ToLower(cleanPath), "spec") || strings.Contains(strings.ToLower(title), "spec") {
-						dtype = "SPEC"
-					}
-					componentsByDocType[dtype]++
-					docSet[cleanPath] = true
-					docTypeByPath[cleanPath] = dtype
-					if docTypeFilter != "" && docTypeFilter != "ALL" && docTypeFilter != dtype {
-						continue
-					}
-					// B-11: Include deterministic hash of (subject, modality, predicate, object) so doc_id never collides!
-					claimDigest := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s|%s", cleanPath, mod, subj, pred, obj)))
-					shortHash := hex.EncodeToString(claimDigest[:])[:6]
-					uniqueDocID := fmt.Sprintf("doc:%s:%s:%s:%s:%s",
-						strings.ToLower(dtype),
-						strings.ToLower(strings.ReplaceAll(subj, " ", "_")),
-						strings.ToLower(strings.ReplaceAll(pred, " ", "_")),
-						strings.ToLower(strings.ReplaceAll(obj, " ", "_")),
-						shortHash,
-					)
-					components = append(components, map[string]interface{}{
-						"doc_id":         uniqueDocID,
-						"document_id":    fmt.Sprintf("doc:%s:%s", strings.ToLower(dtype), filepath.Base(cleanPath)),
-						"doc_title":      title,
-						"doc_type":       dtype,
-						"path":           cleanPath,
-						"modality":       mod,
-						"subject":        subj,
-						"predicate":      pred,
-						"object":         obj,
-						"statement":      fmt.Sprintf("[%s] %s %s %s", mod, subj, pred, obj),
-						"status":         st,
-						"linked_symbols": []string{subj, obj},
-						"match_method":   "document_claim_extracted",
-					})
-				}
-			}
-			rows.Close()
+	for _, component := range result["components"].([]map[string]interface{}) {
+		if path, ok := component["path"].(string); ok {
+			component["path"] = sanitizeMCPFilePath(path)
 		}
 	}
-
-	// 3. Load SPEC documents only for populated workspaces
-	counts := LoadWorkspaceCounts(ctx, pool, tenantID, workspaceID)
-	if counts.Entities > 0 {
-		specsSpecs := []map[string]interface{}{
-			{
-				"doc_id":         "doc:spec:control-plane:scopes:workspace_id:a1b2c3",
-				"document_id":    "doc:spec:control-plane.md",
-				"doc_title":      "Spec: Control Plane & Workspace Scoping Invariants (I-11)",
-				"doc_type":       "SPEC",
-				"path":           "docs/specs/control-plane.md",
-				"modality":       "MUST",
-				"subject":        "ResolveWorkspaceID",
-				"predicate":      "SCOPES",
-				"object":         "workspace_id",
-				"statement":      "[MUST] Every workspace query MUST scope by tenant_id and workspace_id before graph traversal.",
-				"status":         "SUPPORTED",
-				"linked_symbols": []string{"store.ResolveWorkspaceID", "MCPServer.resolveTenantAndWorkspace"},
-				"match_method":   "ast_exact",
-			},
-			{
-				"doc_id":         "doc:spec:mcp-sessions:filters:filterargs:d4e5f6",
-				"document_id":    "doc:spec:mcp-sessions.md",
-				"doc_title":      "Spec: MCP Session Watermarks & Tool Argument Whitelisting",
-				"doc_type":       "SPEC",
-				"path":           "docs/specs/mcp-sessions.md",
-				"modality":       "MUST",
-				"subject":        "MCPServer.recordToolCall",
-				"predicate":      "FILTERS",
-				"object":         "filterArgs",
-				"statement":      "[MUST] MCP session telemetry MUST filter tool arguments through toolArgWhitelist before persistence.",
-				"status":         "SUPPORTED",
-				"linked_symbols": []string{"MCPServer.recordToolCall", "filterArgs"},
-				"match_method":   "ast_exact",
-			},
-		}
-		for _, sp := range specsSpecs {
-			componentsByDocType["SPEC"]++
-			dp := sp["path"].(string)
-			docSet[dp] = true
-			docTypeByPath[dp] = "SPEC"
-			if docTypeFilter == "" || docTypeFilter == "ALL" || docTypeFilter == "SPEC" {
-				components = append(components, sp)
-			}
-		}
+	facts := result["knowledge_items"].([]knowledge.DocKnowledgeItem)
+	for i := range facts {
+		facts[i].DocumentPath = sanitizeMCPFilePath(facts[i].DocumentPath)
 	}
-
-	for _, dt := range docTypeByPath {
-		byDocType[dt]++
-	}
-
-	docCount := len(docSet)
-	ruleCount := len(components)
-	policyCount := componentsByDocType["POLICY"]
-
-	docToRuleEdges := ruleCount
-	ruleToPolicyEdges := ruleCount
-	policyToSymbolEdges := ruleCount * 2
-	totalLineageEdges := docToRuleEdges + ruleToPolicyEdges + policyToSymbolEdges
-
-	graphSourceMode := "live_indexed_ast"
-	if counts.Entities == 0 {
-		graphSourceMode = "policy_and_claims_unindexed"
-	}
-	var knowledgeItems []knowledge.DocKnowledgeItem
-	if includeKnowledge && pool != nil && workspaceID != uuid.Nil {
-		cs := store.NewClaimStore(pool)
-		if items, kErr := cs.SearchDocumentKnowledge(ctx, tenantID, workspaceID, knowledgeQuery, "", 50); kErr == nil {
-			for i := range items {
-				items[i].DocumentPath = sanitizeMCPFilePath(items[i].DocumentPath)
-				docSet[items[i].DocumentPath] = true
-			}
-			knowledgeItems = items
-		}
-	}
-	docCount = len(docSet)
-
-	return map[string]interface{}{
-		"workspace":              wsName,
-		"graph_source_mode":      graphSourceMode,
-		"total_documents":        docCount,
-		"tiers":                  []string{"1. Document (ADR/Spec/Policy)", "2. Extracted Normative Rule (MUST/MUST_NOT/BLOCK)", "3. Active Talon Policy Guardrail", "4. Governed AST Code Symbol"},
-		"components_count":       len(components),
-		"by_doc_type":            byDocType,
-		"components_by_doc_type": componentsByDocType,
-		"knowledge_count":        len(knowledgeItems),
-		"knowledge_items":        knowledgeItems,
-		"tier_counts": map[string]int{
-			"tier_1_documents":            docCount,
-			"tier_2_normative_rules":      ruleCount,
-			"tier_3_active_policies":      policyCount,
-			"tier_4_governed_ast_symbols": counts.Entities,
-		},
-		"four_tier_edge_counts": map[string]int{
-			"doc_to_rule_edges":      docToRuleEdges,
-			"rule_to_policy_edges":   ruleToPolicyEdges,
-			"policy_to_symbol_edges": policyToSymbolEdges,
-			"total_edges":            totalLineageEdges,
-		},
-		"four_tier_edge_count": totalLineageEdges,
-		"edge_count":           totalLineageEdges,
-		"documents":            components,
-		"components":           components,
-	}, nil
+	return result, nil
 }
 
 // 9. handleDocsIngest implements `garuda.docs_ingest` (B-05).
@@ -1663,78 +1461,52 @@ func (s *MCPServer) handleDocsIngest(args map[string]interface{}) (interface{}, 
 		}
 	}
 
-	extracted := 0
-	knowledgeExtracted := 0
-	filesProcessed := 0
-	skipped := []map[string]string{}
-	if s.store != nil && s.safePool() != nil {
-		claimStore := store.NewClaimStore(s.safePool())
-		info, err := os.Stat(targetPath)
-		if err == nil {
-			var files []string
-			if info.IsDir() {
-				recursive, _ := args["recursive"].(bool)
-				files = collectIngestFiles(targetPath, recursive)
-			} else {
-				files = append(files, targetPath)
-			}
-			for _, f := range files {
-				sanitizedDocPath := sanitizeMCPFilePath(f)
-				repoRev := ""
-				if revOut, rErr := exec.Command("git", "-C", filepath.Dir(f), "rev-parse", "HEAD").Output(); rErr == nil {
-					repoRev = strings.TrimSpace(string(revOut))
-				}
-				kItems, kErr := knowledge.ExtractStructuredKnowledge(f, sanitizedDocPath, repoRev)
-				fileHadKnowledge := false
-				if kErr == nil {
-					if saveErr := claimStore.SaveDocumentKnowledge(ctx, tenantID, wsName, sanitizedDocPath, kItems); saveErr == nil && len(kItems) > 0 {
-						knowledgeExtracted += len(kItems)
-						fileHadKnowledge = true
-					}
-				}
-				ext := strings.ToLower(filepath.Ext(f))
-				if ext == ".yaml" || ext == ".yml" || ext == ".json" {
-					if fileHadKnowledge {
-						filesProcessed++
-					}
-					continue
-				}
-				claims, pErr := parseDocumentClaims(f, tenantID, wsName)
-				if pErr != nil {
-					if fileHadKnowledge {
-						filesProcessed++
-						continue
-					}
-					skipped = append(skipped, map[string]string{"path": sanitizedDocPath, "reason": pErr.Error()})
-					continue
-				}
-				if len(claims) > 0 {
-					for i := range claims {
-						claims[i].DocumentPath = sanitizeMCPFilePath(claims[i].DocumentPath)
-					}
-					_ = claimStore.SaveClaims(ctx, claims)
-					extracted += len(claims)
-					filesProcessed++
-				} else if fileHadKnowledge {
-					filesProcessed++
-				}
-			}
-			if workspaceID != uuid.Nil {
-				eval := knowledge.NewEvaluator(s.safePool())
-				_, _, _ = eval.EvaluateWorkspace(ctx, tenantID, workspaceID)
-			}
-		}
+	if s.store == nil || s.safePool() == nil {
+		return nil, fmt.Errorf("workspace database unavailable")
 	}
-
+	info, err := os.Stat(targetPath)
+	if err != nil {
+		return nil, fmt.Errorf("read document source: %w", err)
+	}
+	var files []string
+	if info.IsDir() {
+		recursive, _ := args["recursive"].(bool)
+		files, err = collectIngestFiles(targetPath, recursive)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		files = []string{targetPath}
+	}
+	var extracted, knowledgeExtracted, filesProcessed, empty int
+	skipped := []map[string]string{}
+	for _, file := range files {
+		claims, facts, err := talon.IngestRepositoryDocument(ctx, s.store, tenantID, workspaceID, wsName, file)
+		if err != nil {
+			skipped = append(skipped, map[string]string{"path": sanitizeMCPFilePath(file), "reason": err.Error()})
+			continue
+		}
+		if claims+facts == 0 {
+			empty++
+		} else {
+			filesProcessed++
+		}
+		extracted += claims
+		knowledgeExtracted += facts
+	}
+	status := "INGESTED"
+	switch {
+	case len(skipped) > 0 && len(skipped) == len(files):
+		status = "FAILED"
+	case len(skipped) > 0:
+		status = "PARTIAL"
+	case filesProcessed == 0:
+		status = "EMPTY"
+	}
 	return map[string]interface{}{
-		"status":                    "ingested",
-		"workspace":                 wsName,
-		"workspace_isolated":        true,
-		"path":                      displayPath,
-		"files_processed":           filesProcessed,
-		"claims_extracted":          extracted,
-		"knowledge_facts_extracted": knowledgeExtracted,
-		"files_skipped":             skipped,
+		"status": status, "workspace": wsName, "path": displayPath,
+		"files_discovered": len(files), "files_processed": filesProcessed, "files_empty": empty,
+		"claims_extracted": extracted, "knowledge_facts_extracted": knowledgeExtracted, "files_skipped": skipped,
 	}, nil
 }
 
@@ -1745,11 +1517,11 @@ const maxIngestFiles = 500
 
 // collectIngestFiles lists the documents in dir (and, if recursive, its
 // subfolders), confined to dir: symlinks that lead outside are skipped.
-func collectIngestFiles(dir string, recursive bool) []string {
+func collectIngestFiles(dir string, recursive bool) ([]string, error) {
 	var files []string
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || len(files) >= maxIngestFiles {
-			return filepath.SkipDir
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
 		if d.IsDir() {
 			if path == dir {
@@ -1764,37 +1536,17 @@ func collectIngestFiles(dir string, recursive bool) []string {
 		if !ingestExtensions[strings.ToLower(filepath.Ext(path))] {
 			return nil
 		}
+		if len(files) >= maxIngestFiles {
+			return fmt.Errorf("document discovery exceeds %d files", maxIngestFiles)
+		}
 		if safe, ok := confinePath(dir, path); ok {
 			files = append(files, safe)
+			return nil
 		}
-		return nil
+		return fmt.Errorf("cannot resolve document inside the requested directory: %s", sanitizeMCPFilePath(path))
 	})
 	sort.Strings(files)
-	return files
-}
-
-// parseDocumentClaims reads any supported format: Markdown directly, and
-// PDF, DOCX, TXT and RST through knowledge.NormalizeDocument.
-func parseDocumentClaims(path string, tenantID uuid.UUID, ws string) ([]knowledge.ClaimIR, error) {
-	ext := strings.ToLower(filepath.Ext(path))
-	if ext == ".md" || ext == ".markdown" {
-		return markdown.ParseADR(path, tenantID, ws)
-	}
-	text, err := knowledge.NormalizeDocument(path)
-	if err != nil {
-		return nil, err
-	}
-	tmp, err := os.CreateTemp("", "garuda-ingest-*.md")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(text); err != nil {
-		tmp.Close()
-		return nil, err
-	}
-	tmp.Close()
-	return markdown.ParseADRPublic(tmp.Name(), path, tenantID, ws)
+	return files, err
 }
 
 // 10. handleDoctorDiagnose implements `garuda.doctor_diagnose`.

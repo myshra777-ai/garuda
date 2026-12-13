@@ -118,12 +118,22 @@ func AppendLeafAndSealTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, tie
 		_, err = tx.Exec(ctx, `
 			INSERT INTO merkle_roots (tenant_id, root_hash, block_height, verification_version, created_at, updated_at)
 			VALUES ($1, $2, 0, 1, NOW(), NOW())
+			ON CONFLICT (tenant_id) DO NOTHING
 		`, tenantID, gen)
 		if err != nil {
 			return nil, fmt.Errorf("insert v1 genesis: %w", err)
 		}
-		currentRoot = gen
-		currentHeight = 0
+		// Another transaction may have created and advanced the root.
+		// Lock and read the persisted parent rather than assuming genesis.
+		err = tx.QueryRow(ctx, `
+			SELECT root_hash, block_height
+			FROM merkle_roots
+			WHERE tenant_id = $1
+			FOR UPDATE
+		`, tenantID).Scan(&currentRoot, &currentHeight)
+		if err != nil {
+			return nil, fmt.Errorf("lock initialized merkle root: %w", err)
+		}
 	} else if err != nil {
 		return nil, fmt.Errorf("lock merkle root: %w", err)
 	}
@@ -167,7 +177,10 @@ func AppendLeafAndSealTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, tie
 	if err != nil {
 		return nil, fmt.Errorf("update merkle root: %w", err)
 	}
-
+	tierRoot, otherTierRoot := staticRoot, runtimeRoot
+	if tier == TierRuntime {
+		tierRoot, otherTierRoot = runtimeRoot, staticRoot
+	}
 	return &V1WriteResult{
 		EpochHeight:   newHeight,
 		Tier:          tier,
@@ -175,8 +188,8 @@ func AppendLeafAndSealTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, tie
 		LeafHash:      leafHash,
 		EpochRoot:     epochRoot,
 		ProofPath:     proofPath,
-		TierRoot:      staticRoot,
-		OtherTierRoot: runtimeRoot,
+		TierRoot:      tierRoot,
+		OtherTierRoot: otherTierRoot,
 		ParentRoot:    parentBytes,
 	}, nil
 }
