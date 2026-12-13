@@ -1076,6 +1076,14 @@ func (s *MCPServer) handleBlastRadius(args map[string]interface{}) (interface{},
 	}
 	var disambigCandidates []store.ImpactTargetCandidate
 	if entityID == "" && nameStr != "" {
+		if s.safePool() == nil {
+			return map[string]interface{}{
+				"target_symbol":  nameStr,
+				"target_found":   false,
+				"reason":         "workspace database unavailable",
+				"total_affected": 0,
+			}, nil
+		}
 		resolvedID, rErr := s.store.ResolveImpactTarget(context.Background(), workspaceID, nameStr)
 		if rErr == nil {
 			entityID = resolvedID.String()

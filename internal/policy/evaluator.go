@@ -6,6 +6,7 @@ package policy
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -125,7 +126,7 @@ func commonDirPrefix(a, b string) string {
 	}
 	prefix := a[:n]
 	if n == len(a) && n == len(b) {
-		prefix = filepath.Dir(a)
+		prefix = path.Dir(a) // entity file paths are slash-separated (see the LIKE '/%' filter)
 	} else if i := strings.LastIndex(prefix, "/"); i >= 0 {
 		prefix = prefix[:i]
 	} else {

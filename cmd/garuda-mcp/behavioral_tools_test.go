@@ -163,6 +163,14 @@ func TestAll60RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 				}
 				return
 			}
+			if tc.name == "garuda.docs_graph" && srv.safePool() == nil {
+				// Knowledge views report an unavailable database explicitly
+				// rather than an empty graph (G1.2).
+				if resp.Error == nil || payload != nil {
+					t.Fatal("docs_graph without a database must return a protocol error")
+				}
+				return
+			}
 			if resp.Error != nil {
 				t.Fatalf("positive call to %s returned protocol error: %+v", tc.name, resp.Error)
 			}
@@ -376,10 +384,15 @@ func TestEndToEndAgentContinuityWorkflow_TaskHandoffResumeAndBriefing(t *testing
 	}
 
 	// Step 3: Docs & Rules Graph reports explicit graph_source_mode and 4 tiers
-	_, dgPay := callToolJSON(t, srv, "garuda.docs_graph", map[string]interface{}{
+	dgResp, dgPay := callToolJSON(t, srv, "garuda.docs_graph", map[string]interface{}{
 		"workspace": "default",
 	})
-	if _, ok := dgPay["graph_source_mode"].(string); !ok {
+	if srv.safePool() == nil {
+		// Without a database the knowledge graph is reported as unavailable (G1.2).
+		if dgResp.Error == nil {
+			t.Errorf("expected an explicit error from garuda.docs_graph without a database, got %v", dgPay)
+		}
+	} else if _, ok := dgPay["graph_source_mode"].(string); !ok {
 		t.Errorf("expected graph_source_mode in garuda.docs_graph payload, got %v", dgPay)
 	}
 }
