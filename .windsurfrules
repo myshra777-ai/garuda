@@ -20,7 +20,7 @@ You are operating inside a **Garuda Talon Enforced Workspace**. Every code chang
 ## 2. Active Declarative Policy Guardrails
 
 - **`[BLOCK]` AI Agent Harness: Autonomous agents must not modify cryptographic ledger or auth signing keys** (`tpl-ai-agent-safety-gate`, predicates: `claim_exists`): Autonomous agent attempted to modify a frozen SEVERE criticality security/Merkle surface.
-Human architect CLI co-sign (GARUDA_MCP_APPROVER) is required.
+Requires human review before merge.
 - **`[BLOCK]` Financial Guardrail: Monetary & fee calculations must use Decimal or integer minor units, never float64** (`tpl-financial-decimal-precision`, predicates: `claim_exists`): Floating-point (float64) arithmetic detected in financial calculation path.
 Use shopspring/decimal, Python decimal.Decimal, or int64 minor units (cents/paise).
 - **`[BLOCK]` Financial Guardrail: Payment & billing code must not import database/sql directly** (`tpl-financial-no-direct-sql`, predicates: `claim_exists`): Direct SQL driver import in financial/payment path violates ADR-0001. Route all
