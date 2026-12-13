@@ -70,8 +70,14 @@ func ResolveCheckout(ctx context.Context, dir string) (store.TalonCheckout, erro
 	return checkout, nil
 }
 
+// gitOutput runs git with a fixed argument vector (no shell). Callers pass only
+// literal flags or values guarded by --end-of-options; root must be an absolute
+// path so it can never be parsed as a git option.
 func gitOutput(ctx context.Context, root string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
+	if !filepath.IsAbs(root) {
+		return nil, fmt.Errorf("git working directory must be absolute: %q", root)
+	}
+	return exec.CommandContext(ctx, "git", append([]string{"-C", filepath.Clean(root)}, args...)...).Output()
 }
 
 // CheckoutSourceDigest binds file content and the index independently of the short
