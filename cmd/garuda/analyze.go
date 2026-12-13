@@ -681,8 +681,12 @@ func handleAnalyze(path string) {
 		}
 		defer release()
 		enrolled, err := st.ReadTalonGraph(persistCtx, tenantUUID, workspaceID)
-		if err != nil || (enrolled.Checkout.Root != "" && enrolled.Checkout != checkout) {
-			fmt.Fprintf(os.Stderr, "Workspace graph is enrolled for another checkout or cannot be read: %v\n", err)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Cannot read the workspace graph enrollment: %v\n", err)
+			os.Exit(1)
+		}
+		if enrolled.Checkout.Root != "" && enrolled.Checkout != checkout {
+			fmt.Fprintf(os.Stderr, "Workspace %q is enrolled for checkout %s; each workspace holds one checkout's graph.\nAnalyze this checkout into a different workspace with --workspace <name>.\n", wsName, enrolled.Checkout.Root)
 			os.Exit(1)
 		}
 		singleRepository := true

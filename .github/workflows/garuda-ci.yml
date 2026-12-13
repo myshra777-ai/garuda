@@ -118,7 +118,8 @@ jobs:
           WORKSPACE_ROOT=$(pwd)
           git worktree add /tmp/garuda-baseline origin/main
           cd /tmp/garuda-baseline
-          "$WORKSPACE_ROOT/garuda" analyze . --save -o "$WORKSPACE_ROOT/garuda-baseline.json"
+          # The baseline checkout gets its own workspace: a workspace holds one checkout's graph.
+          "$WORKSPACE_ROOT/garuda" analyze . --save --workspace baseline-main -o "$WORKSPACE_ROOT/garuda-baseline.json"
           cd "$WORKSPACE_ROOT"
           git worktree remove /tmp/garuda-baseline
 
