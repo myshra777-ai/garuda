@@ -546,6 +546,10 @@ func handleAnalyze(path string) {
 	// JSON output
 	// ─────────────────────────────────────────────────────────────
 	isJSONRequested := jsonFlag || jsonOutputFlag
+	persisting := saveFlag || workspaceFlag != "" || repoFlag != ""
+	// When persisting, the report is written when this function returns, after
+	// the graph is published: a report written inside the checkout would
+	// otherwise change the source digest being verified and fail the save.
 	if outputFlag != "" || isJSONRequested {
 		analyzer.CanonicalOrder(result)
 		data, err := json.MarshalIndent(result, "", "  ")
@@ -553,10 +557,10 @@ func handleAnalyze(path string) {
 			fmt.Fprintf(os.Stderr, "⚠️ Failed to marshal JSON snapshot: %v\n", err)
 		} else {
 			if outputFlag != "" {
-				if err := os.WriteFile(outputFlag, data, 0644); err != nil {
-					fmt.Fprintf(os.Stderr, "⚠️ Failed to write JSON: %v\n", err)
+				if persisting {
+					defer writeAnalyzeReport(outputFlag, data, result.Fingerprint)
 				} else {
-					fmt.Printf("📄 JSON report saved to %s (Fingerprint: %s)\n", outputFlag, result.Fingerprint)
+					writeAnalyzeReport(outputFlag, data, result.Fingerprint)
 				}
 			}
 			if isJSONRequested && outputFlag == "" {
@@ -889,6 +893,14 @@ func handleAnalyze(path string) {
 			os.Exit(1)
 		}
 	}
+}
+
+func writeAnalyzeReport(path string, data []byte, fingerprint string) {
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		fmt.Fprintf(os.Stderr, "⚠️ Failed to write JSON: %v\n", err)
+		return
+	}
+	fmt.Printf("📄 JSON report saved to %s (Fingerprint: %s)\n", path, fingerprint)
 }
 
 func analyzeCommitOverrideConflicts(build *analyzer.BuildContext, root string) bool {
