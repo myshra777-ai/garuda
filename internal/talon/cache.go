@@ -191,25 +191,9 @@ func computeGraphStamp(ctx context.Context, pool *pgxpool.Pool, tenantID, worksp
 func computeWorkspaceGovernanceStamps(
 	ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, policyDir string,
 ) (workspaceGovernanceStamps, error) {
-	graph, err := computeGraphStamp(ctx, pool, tenantID, workspaceID)
+	graph, evidence, err := computeWorkspaceEvidenceStamp(ctx, pool, tenantID, workspaceID, false)
 	if err != nil {
 		return workspaceGovernanceStamps{}, err
-	}
-	var evidence string
-	err = pool.QueryRow(ctx, `
-		SELECT encode(sha256(convert_to(jsonb_build_array(
-			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(d),d.xmin::text) ORDER BY d.id)
-			   FROM document_claims d WHERE d.tenant_id=$1 AND d.workspace_id=$2),
-			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(v),v.xmin::text) ORDER BY v.id)
-			   FROM claim_verifications v WHERE v.tenant_id=$1 AND v.workspace_id=$2),
-			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(g),g.xmin::text) ORDER BY g.id)
-			   FROM governance_document_versions g WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.superseded_at IS NULL),
-			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(p),p.xmin::text) ORDER BY p.repository_id)
-			   FROM talon_graph_publications p WHERE p.tenant_id=$1 AND p.workspace_id=$2)
-		)::text,'UTF8')),'hex')
-	`, tenantID, workspaceID).Scan(&evidence)
-	if err != nil {
-		return workspaceGovernanceStamps{}, fmt.Errorf("fingerprint governance evidence: %w", err)
 	}
 	// Use the policy registry's own loader, ordering, transitive file
 	// discovery and validity window. In particular, root-only hashing
@@ -225,6 +209,36 @@ func computeWorkspaceGovernanceStamps(
 	return workspaceGovernanceStamps{
 		GraphStamp: graph, PolicyStamp: policies, ContractStamp: sha256Hex("contract-v2|" + graph + "|" + evidence + "|" + policyDir + "|" + policies),
 	}, nil
+}
+
+// Write-mode ADR evaluation updates its own status columns. Keep those output
+// fields out of the write witness while retaining normative inputs and scope.
+func computeWorkspaceEvidenceStamp(
+	ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, ignoreOwnADRResults bool,
+) (string, string, error) {
+	graph, err := computeGraphStamp(ctx, pool, tenantID, workspaceID)
+	if err != nil {
+		return "", "", err
+	}
+	var evidence string
+	err = pool.QueryRow(ctx, `
+		SELECT encode(sha256(convert_to(jsonb_build_array(
+			(SELECT jsonb_agg(jsonb_build_array(CASE WHEN $3 THEN to_jsonb(d) - ARRAY[
+				'status', 'contradiction_reason', 'matched_entity_id', 'updated_at', 'verification_graph_revision'
+			  ] ELSE to_jsonb(d) END, CASE WHEN $3 THEN '' ELSE d.xmin::text END) ORDER BY d.id)
+			   FROM document_claims d WHERE d.tenant_id=$1 AND d.workspace_id=$2),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(v),v.xmin::text) ORDER BY v.id)
+			   FROM claim_verifications v WHERE v.tenant_id=$1 AND v.workspace_id=$2),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(g),g.xmin::text) ORDER BY g.id)
+			   FROM governance_document_versions g WHERE g.tenant_id=$1 AND g.workspace_id=$2 AND g.superseded_at IS NULL),
+			(SELECT jsonb_agg(jsonb_build_array(to_jsonb(p),p.xmin::text) ORDER BY p.repository_id)
+			   FROM talon_graph_publications p WHERE p.tenant_id=$1 AND p.workspace_id=$2)
+		)::text,'UTF8')),'hex')
+	`, tenantID, workspaceID, ignoreOwnADRResults).Scan(&evidence)
+	if err != nil {
+		return "", "", fmt.Errorf("fingerprint governance evidence: %w", err)
+	}
+	return graph, evidence, nil
 }
 
 func sha256Hex(s string) string {

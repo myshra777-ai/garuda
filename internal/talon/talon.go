@@ -973,6 +973,17 @@ func RunGuard(
 		return stamps, err
 	}
 	documentErr := verifyWorkspaceDocuments(ctx, st, tenantID, workspaceID, publication)
+	var writeGraph, writeEvidence string
+	var writeEvidenceErr error
+	writeFingerprint := func() (string, string, error) {
+		begin := time.Now()
+		graph, evidence, err := computeWorkspaceEvidenceStamp(ctx, pool, tenantID, workspaceID, true)
+		fingerprintDuration += time.Since(begin)
+		return graph, evidence, err
+	}
+	if opts.SaveLedger && documentErr == nil {
+		writeGraph, writeEvidence, writeEvidenceErr = writeFingerprint()
+	}
 	var witness workspaceGovernanceStamps
 	if !opts.SaveLedger && documentErr == nil {
 		var stampErr error
@@ -993,6 +1004,18 @@ func RunGuard(
 		}
 		if err := verifyWorkspaceDocuments(ctx, st, tenantID, workspaceID, publication); err != nil {
 			return err
+		}
+		if writeEvidenceErr != nil {
+			return writeEvidenceErr
+		}
+		if writeGraph != "" {
+			graph, evidence, err := writeFingerprint()
+			if err != nil {
+				return err
+			}
+			if graph != writeGraph || evidence != writeEvidence {
+				return fmt.Errorf("mandatory governance evidence changed during write-mode evaluation")
+			}
 		}
 		if witness.ContractStamp != "" {
 			after, err := fingerprint()
@@ -1025,6 +1048,10 @@ func RunGuard(
 	var failures []string
 	if documentErr != nil {
 		failures = append(failures, documentErr.Error())
+	}
+
+	if writeEvidenceErr != nil {
+		failures = append(failures, writeEvidenceErr.Error())
 	}
 
 	var diffRes *diff.TargetResolution
