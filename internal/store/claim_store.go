@@ -173,9 +173,13 @@ func (s *ClaimStore) ClearDocument(ctx context.Context, tenantID uuid.UUID, work
 		return err
 	}
 	docPath = normalizeClaimDocPath(docPath)
+	if err := rejectUnboundDocumentWrite(ctx, s.pool, tenantID, workspaceID); err != nil {
+		return err
+	}
 	_, err = s.pool.Exec(ctx, `
 		DELETE FROM document_claims
 		WHERE tenant_id = $1 AND workspace_id = $2
+		  AND document_version_id IS NULL
 		  AND `+knowledge.SameDocumentSQL("document_path", "$3")+`
 	`, tenantID, workspaceID, docPath)
 	return err
@@ -210,6 +214,10 @@ func (s *ClaimStore) SaveClaims(ctx context.Context, claims []knowledge.ClaimIR)
 		return fmt.Errorf("resolve workspace %q: %w", workspace, err)
 	}
 
+	if err := rejectUnboundDocumentWrite(ctx, tx, tenantID, workspaceID); err != nil {
+		return err
+	}
+
 	// Replace this document's earlier claims, stored under this path or
 	// another spelling of the same file (absolute vs repository-relative).
 	// Matching on the base name alone made every AGENTS.md replace every
@@ -220,7 +228,8 @@ func (s *ClaimStore) SaveClaims(ctx context.Context, claims []knowledge.ClaimIR)
 			DELETE FROM document_claims
 			WHERE tenant_id = $1
 			  AND workspace_id = $2
-			  AND `+knowledge.SameDocumentSQL("document_path", "$3")+`
+			  AND document_version_id IS NULL
+		  AND `+knowledge.SameDocumentSQL("document_path", "$3")+`
 		`, tenantID, workspaceID, path)
 		if err != nil {
 			return fmt.Errorf("failed to clear old claims for %s: %w", path, err)
@@ -317,4 +326,17 @@ func (s *ClaimStore) GetClaimsByWorkspace(ctx context.Context, tenantID uuid.UUI
 	}
 
 	return results, rows.Err()
+}
+
+func rejectUnboundDocumentWrite(ctx context.Context, q RowQuerier, tenantID, workspaceID uuid.UUID) error {
+	var enrolled bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM talon_graph_publications WHERE tenant_id=$1 AND workspace_id=$2)`,
+		tenantID, workspaceID).Scan(&enrolled)
+	if err != nil {
+		return err
+	}
+	if enrolled {
+		return fmt.Errorf("repository-bound document ingestion is required for this workspace")
+	}
+	return nil
 }

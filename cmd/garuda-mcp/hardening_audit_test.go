@@ -359,32 +359,11 @@ func TestClaudeAudit_B06_GovernanceStatusFailClosedOnUnverifiedOrPartial(t *test
 	}
 }
 
-func TestClaudeAudit_DocsGraphCountsAndUniqueDocIDs(t *testing.T) {
+func TestClaudeAudit_DocsGraphRequiresEvidenceStore(t *testing.T) {
 	srv := &MCPServer{clientName: "claude-blind-audit"}
 	res, err := srv.handleDocsGraph(map[string]interface{}{"workspace": "default"})
-	if err != nil {
-		t.Fatalf("handleDocsGraph failed: %v", err)
-	}
-	m := res.(map[string]interface{})
-	totalDocs, _ := m["total_documents"].(int)
-	byType, _ := m["by_doc_type"].(map[string]int)
-	sumByType := byType["ADR"] + byType["SPEC"] + byType["POLICY"]
-	if sumByType != totalDocs {
-		t.Errorf("expected sum(by_doc_type)=%d to equal total_documents=%d", sumByType, totalDocs)
-	}
-
-	// B-11: Verify no duplicate doc_id values
-	docs, _ := m["documents"].([]map[string]interface{})
-	seenIDs := map[string]bool{}
-	for _, d := range docs {
-		id, _ := d["doc_id"].(string)
-		if id == "" {
-			t.Errorf("expected non-empty doc_id on document %v", d)
-		}
-		if seenIDs[id] {
-			t.Errorf("duplicate doc_id %q detected in docs_graph", id)
-		}
-		seenIDs[id] = true
+	if err == nil || res != nil {
+		t.Fatalf("docs_graph without a database returned evidence: result=%v error=%v", res, err)
 	}
 
 	raw := `{"file": "/home/rohit/garuda/internal/api/handler.go", "other": "/home/rohit/garuda-validation/go/chi/mux.go"}`

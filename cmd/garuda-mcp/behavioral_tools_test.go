@@ -157,6 +157,12 @@ func TestAll60RegisteredTools_PositiveAndNegativeBehavior(t *testing.T) {
 		t.Run("Positive_"+tc.name, func(t *testing.T) {
 			_ = os.Unsetenv("GARUDA_MCP_READ_ONLY")
 			resp, payload := callToolJSON(t, srv, tc.name, tc.positiveArgs)
+			if tc.name == "garuda.talon_pre_edit" && srv.safePool() == nil {
+				if resp.Error == nil || payload != nil {
+					t.Fatal("pre-edit without indexed evidence must return a protocol error")
+				}
+				return
+			}
 			if resp.Error != nil {
 				t.Fatalf("positive call to %s returned protocol error: %+v", tc.name, resp.Error)
 			}

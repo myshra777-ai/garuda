@@ -6,6 +6,7 @@ package talon
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -175,21 +176,52 @@ func TestRunGuardCache_SecurityIsolationCorruptionAndInvalidation(t *testing.T) 
 		_ = os.WriteFile(filepath.Join(polDir, "arch.yaml"), []byte(body), 0644)
 	}
 	writePol("BLOCK", "initial")
+	for _, args := range [][]string{
+		{"init", "-q"}, {"add", "."},
+		{"-c", "user.email=fixture@example.com", "-c", "user.name=Fixture", "commit", "-qm", "fixture"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", repoDir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v (%s)", args, err, out)
+		}
+	}
 
 	wsName1 := "ws-gcache-1-" + uuid.NewString()[:8]
 	wsID1, err := st.RegisterWorkspace(ctx, tenant1, wsName1, repoDir, false)
 	if err != nil {
 		t.Fatalf("register ws1: %v", err)
 	}
-	repoID1 := uuid.New()
-	_, _ = st.Pool().Exec(ctx, `INSERT INTO repositories (id, workspace_id, url, default_branch, language) VALUES ($1, $2, $3, 'main', 'go')`, repoID1, wsID1, "file://"+repoDir)
-	res := &analyzer.Result{
-		Entities: []analyzer.Entity{
-			{ID: "e1", Name: "Handle", Kind: analyzer.KindFunction, Package: "api", PackagePath: "example.com/gcache/internal/api", ModulePath: "example.com/gcache", File: "internal/api/h.go", Exported: true, Language: "go"},
-		},
+	repository, err := st.AddRepository(ctx, wsID1, "local", "file://"+repoDir, "main", "go", "example.com/gcache")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := st.SaveSemanticGraph(ctx, tenant1, wsID1, repoID1, uuid.New(), res, "c1"); err != nil {
+	checkout, err := ResolveCheckout(ctx, repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := CheckoutSourceDigest(ctx, checkout.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := analyzer.DiscoverWorkspace(checkout.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := analyzer.AnalyzeWorkspace(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, revision, _, err := st.SaveAnalysisDecision(ctx, tenant1.String(), res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BeginTalonGraphRefresh(ctx, tenant1, wsID1, repository.ID, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSemanticGraph(ctx, tenant1, wsID1, repository.ID, revision, res, res.BuildContext.CommitSHA); err != nil {
 		t.Fatalf("save semantic graph: %v", err)
+	}
+	if err := st.PublishTalonGraph(ctx, tenant1, wsID1, repository.ID, revision, digest); err != nil {
+		t.Fatal(err)
 	}
 
 	opts := GuardOptions{
@@ -205,6 +237,9 @@ func TestRunGuardCache_SecurityIsolationCorruptionAndInvalidation(t *testing.T) 
 	v1, err := RunGuard(ctx, st, tenant1, wsID1, opts)
 	if err != nil {
 		t.Fatalf("RunGuard cold: %v", err)
+	}
+	if !v1.AgentShouldProceed || v1.EvidenceCoverage.Verdict != CoverageComplete || len(v1.TouchedSymbols) == 0 {
+		t.Fatalf("eligible checkout was not authorized: %+v", v1)
 	}
 	ClearTalonCache()
 	v2, err := RunGuard(ctx, st, tenant1, wsID1, opts)
@@ -227,8 +262,35 @@ func TestRunGuardCache_SecurityIsolationCorruptionAndInvalidation(t *testing.T) 
 	if err != nil {
 		t.Fatalf("RunGuard tenant2: %v", err)
 	}
-	if vTenant2.TenantID != tenant2.String() || vTenant2.WorkspaceID != wsID2.String() {
+	if vTenant2.AgentShouldProceed || vTenant2.EvidenceCoverage.Verdict != CoverageInconclusive || len(vTenant2.TouchedSymbols) != 0 ||
+		vTenant2.TenantID != tenant2.String() || vTenant2.WorkspaceID != wsID2.String() {
 		t.Fatalf("cross-tenant cache leak detected! got tenant=%s ws=%s", vTenant2.TenantID, vTenant2.WorkspaceID)
+	}
+
+	mismatchedTenant, err := RunGuard(ctx, st, tenant2, wsID1, opts)
+	if err != nil || mismatchedTenant.AgentShouldProceed || mismatchedTenant.EvidenceCoverage.Verdict != CoverageInconclusive ||
+		len(mismatchedTenant.TouchedSymbols) != 0 {
+		t.Fatalf("wrong tenant was credited with repository evidence: %+v, %v", mismatchedTenant, err)
+	}
+	t.Setenv("GARUDA_DISABLE_CACHE", "1")
+	bypassCache, err := RunGuard(ctx, st, tenant1, wsID1, opts)
+	if err != nil || bypassCache.Outcome != v1.Outcome || bypassCache.AgentShouldProceed != v1.AgentShouldProceed ||
+		bypassCache.EvidenceCoverage.Verdict != v1.EvidenceCoverage.Verdict || bypassCache.GraphRevisionID != v1.GraphRevisionID {
+		t.Fatalf("cached and uncached decisions differ: %+v, %v", bypassCache, err)
+	}
+	t.Setenv("GARUDA_DISABLE_CACHE", "0")
+
+	// A cached authorization cannot credit rows that no longer belong to the publication.
+	if _, err := st.Pool().Exec(ctx, `UPDATE entities SET analysis_id=NULL WHERE workspace_id=$1 AND name='Handle'`, wsID1); err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := RunGuard(ctx, st, tenant1, wsID1, opts)
+	if err != nil || mixed.AgentShouldProceed || mixed.EvidenceCoverage.Verdict != CoverageInconclusive ||
+		len(mixed.TouchedSymbols) != 0 {
+		t.Fatalf("mixed graph publication was credited: %+v, %v", mixed, err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE entities SET analysis_id=$2 WHERE workspace_id=$1 AND name='Handle'`, wsID1, revision); err != nil {
+		t.Fatal(err)
 	}
 
 	// 3. Corrupted gob file on disk MUST self-heal cleanly (never fail or serve stale bytes)
@@ -254,7 +316,16 @@ func TestRunGuardCache_SecurityIsolationCorruptionAndInvalidation(t *testing.T) 
 	_ = os.WriteFile(filepath.Join(repoDir, "internal/api/h.go"), []byte("package api\nfunc Handle() { _ = 1 }\n"), 0644)
 	writePol("REVIEW", "updated")
 	vAfterEdit, err := RunGuard(ctx, st, tenant1, wsID1, opts)
-	if err != nil || vAfterEdit == nil {
-		t.Fatalf("RunGuard after edit: %v", err)
+	if err != nil || vAfterEdit == nil || vAfterEdit.AgentShouldProceed ||
+		vAfterEdit.EvidenceCoverage.Verdict != CoverageInconclusive || len(vAfterEdit.TouchedSymbols) != 0 {
+		t.Fatalf("stale source was credited with cached evidence: %+v, %v", vAfterEdit, err)
+	}
+	if err := st.BeginTalonGraphRefresh(ctx, tenant1, wsID1, repository.ID, checkout); err != nil {
+		t.Fatal(err)
+	}
+	unpublished, err := RunGuard(ctx, st, tenant1, wsID1, opts)
+	if err != nil || unpublished.AgentShouldProceed || unpublished.Outcome != "BLOCK" ||
+		unpublished.EvidenceCoverage.Verdict != CoverageInconclusive || len(unpublished.TouchedSymbols) != 0 {
+		t.Fatalf("unpublished graph was credited: %+v, %v", unpublished, err)
 	}
 }

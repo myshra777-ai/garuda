@@ -4,7 +4,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -70,7 +69,7 @@ var talonInitCmd = &cobra.Command{
 			return err
 		}
 
-		ctx := context.Background()
+		ctx := cmd.Context()
 		dbURL := getDBURL()
 		if err := store.Migrate(dbURL, "migrations"); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: database migration failed: %v\n", err)
@@ -97,10 +96,7 @@ var talonInitCmd = &cobra.Command{
 			wsName = filepath.Base(absRepo)
 		}
 
-		policyDir := talonPoliciesDirFlag
-		if policyDir == "" {
-			policyDir = filepath.Join(absRepo, "policies")
-		}
+		policyDir := talon.SelectPolicySource(absRepo, talonPoliciesDirFlag)
 
 		contract, err := talon.CompileContract(ctx, st.Pool(), tenantID, wsID, wsName, policyDir)
 		if err != nil {
@@ -153,7 +149,7 @@ var talonContractCmd = &cobra.Command{
 		}
 		absRepo, _ := filepath.Abs(repoDir)
 
-		ctx := context.Background()
+		ctx := cmd.Context()
 		st, err := store.NewPostgresStore(getDBURL())
 		if err != nil {
 			return err
@@ -165,18 +161,14 @@ var talonContractCmd = &cobra.Command{
 		if wsName == "" {
 			wsName = getWorkspaceName()
 		}
-		wsID, resolvedWsName, err := store.EnsureWorkspaceID(ctx, st.Pool(), tenantID, wsName)
+		wsID, err := store.ResolveWorkspaceID(ctx, st.Pool(), tenantID, wsName)
 		if err != nil {
 			return err
 		}
-		wsName = resolvedWsName
 
-		policyDir := talonPoliciesDirFlag
-		if policyDir == "" {
-			policyDir = filepath.Join(absRepo, "policies")
-		}
+		policyDir := talon.SelectPolicySource(absRepo, talonPoliciesDirFlag)
 
-		contract, err := talon.CompileContract(ctx, st.Pool(), tenantID, wsID, wsName, policyDir)
+		contract, err := talon.CompileCheckoutContract(ctx, st, tenantID, wsID, wsName, absRepo, policyDir)
 		if err != nil {
 			return err
 		}
@@ -202,7 +194,7 @@ var talonBriefCmd = &cobra.Command{
 			target = args[0]
 		}
 
-		ctx := context.Background()
+		ctx := cmd.Context()
 		st, err := store.NewPostgresStore(getDBURL())
 		if err != nil {
 			return err
@@ -278,7 +270,7 @@ var talonGuardCmd = &cobra.Command{
 		}
 		targetSpec := buildTargetFromFlags(talonPlatformFlag, talonTagsFlag, cgoChanged, cgoVal)
 
-		ctx := context.Background()
+		ctx := cmd.Context()
 		dbURL := getDBURL()
 		if err := store.Migrate(dbURL, "migrations"); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: database migration failed: %v\n", err)
@@ -309,25 +301,13 @@ var talonGuardCmd = &cobra.Command{
 			}
 		}
 
-		// Auto-index full repo if workspace has 0 entities, or incrementally sync dirty files
 		if talonAutoIndexFlag {
-			var entCount int
-			_ = st.Pool().QueryRow(ctx, `SELECT COUNT(*)::int FROM entities WHERE workspace_id = $1 AND kind != 'external'`, wsID).Scan(&entCount)
+			canRefresh, err := talon.CanRefreshTalonGraph(ctx, st, tenantID, wsID, absRepo)
+			if err != nil {
+				return err
+			}
 			_, deltas, dErr := diff.CollectGitDeltas(absRepo, talonStagedFlag, talonDiffFlag, explicit)
-			if entCount == 0 {
-				workspaceFlag = wsName
-				incrementalFlag = false
-				saveFlag = true
-				analyzeTargetFlag = talonPlatformFlag
-				analyzeTagsFlag = talonTagsFlag
-				analyzeCGOFlag = cgoVal
-				origStdout := os.Stdout
-				if talonJSONFlag || talonHookFlag {
-					os.Stdout = os.Stderr
-				}
-				handleAnalyze(absRepo)
-				os.Stdout = origStdout
-			} else if dErr == nil && diff.HasSourceFileDeltas(deltas) {
+			if canRefresh && dErr == nil && (diff.HasSourceFileDeltas(deltas) || diff.HasConfigOrDependencyDeltas(deltas)) {
 				workspaceFlag = wsName
 				incrementalFlag = true
 				saveFlag = true
@@ -367,7 +347,8 @@ var talonGuardCmd = &cobra.Command{
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(verdict)
 		} else if talonHookFlag {
-			if verdict.Outcome == string(policy.DecisionBlock) {
+			if !verdict.AgentShouldProceed {
+				fmt.Fprintf(os.Stderr, "Garuda Talon Guard: %s\n", verdict.Outcome)
 				fmt.Fprint(os.Stderr, verdict.SelfRepairPrompt)
 				os.Exit(2)
 			}
@@ -421,10 +402,11 @@ var talonGuardCmd = &cobra.Command{
 			}
 		}
 
-		if (talonFailOnBlockFlag || talonHookFlag) && verdict.Outcome == string(policy.DecisionBlock) {
+		if ((talonHookFlag || talonStagedFlag && talonFailOnBlockFlag) && !verdict.AgentShouldProceed) ||
+			(talonFailOnBlockFlag && verdict.Outcome == string(policy.DecisionBlock)) {
 			os.Exit(2)
 		}
-		if talonFailOnReviewFlag && (verdict.Outcome == string(policy.DecisionBlock) || verdict.Outcome == string(policy.DecisionReview)) {
+		if talonFailOnReviewFlag && !verdict.AgentShouldProceed {
 			os.Exit(2)
 		}
 		return nil
@@ -437,7 +419,7 @@ var talonRunCmd = &cobra.Command{
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		absRepo, _ := filepath.Abs(".")
-		ctx := context.Background()
+		ctx := cmd.Context()
 		dbURL := getDBURL()
 		if err := store.Migrate(dbURL, "migrations"); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: database migration failed: %v\n", err)
@@ -489,7 +471,7 @@ var talonRunCmd = &cobra.Command{
 
 		fmt.Printf("\n🦅 Garuda Talon Supervisor finished after %d attempt(s): OUTCOME = %s\n",
 			attempts, verdict.Outcome)
-		if verdict.Outcome == string(policy.DecisionBlock) {
+		if !verdict.AgentShouldProceed {
 			fmt.Fprintln(os.Stderr, verdict.SelfRepairPrompt)
 			os.Exit(2)
 		}
@@ -500,7 +482,7 @@ var talonRunCmd = &cobra.Command{
 func init() {
 	for _, sub := range []*cobra.Command{talonInitCmd, talonContractCmd, talonBriefCmd, talonGuardCmd, talonRunCmd} {
 		sub.Flags().StringVarP(&talonWorkspaceFlag, "workspace", "w", "", "Workspace name")
-		sub.Flags().StringVar(&talonPoliciesDirFlag, "policies", "./policies", "Directory containing policy YAML files")
+		sub.Flags().StringVar(&talonPoliciesDirFlag, "policies", "", "Directory containing policy YAML files")
 		sub.Flags().BoolVar(&talonJSONFlag, "json", false, "Emit JSON output")
 	}
 

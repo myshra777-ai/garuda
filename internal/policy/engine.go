@@ -5,7 +5,9 @@ package policy
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -42,10 +44,40 @@ func LoadActivePolicies(ctx context.Context, pool *pgxpool.Pool, tenantID, works
 	if pool != nil {
 		registry = pool
 	}
-	return loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, false, false, false)
+	return loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, false, false, false, false)
 }
 
-func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, workspaceID uuid.UUID, policyDir string, save, reconcile, reactivate bool) ([]ParsedPolicy, []string, []string, error) {
+// EvaluationPolicyFingerprint binds the policy definitions and file content used
+// by the evaluation. It is independent of optional audit/presentation fields.
+func EvaluationPolicyFingerprint(active []ParsedPolicy, retired []string) (string, error) {
+	type source struct {
+		Definition *Policy
+		SourceHash string
+	}
+	selected := make([]source, 0, len(active))
+	for _, entry := range active {
+		selected = append(selected, source{entry.Policy, entry.SourceHash})
+	}
+	encoded, err := json.Marshal(struct {
+		Active  []source
+		Retired []string
+	}{selected, retired})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(encoded)), nil
+}
+
+// LoadRequiredPolicies treats a specified filesystem source as mandatory.
+func LoadRequiredPolicies(ctx context.Context, pool *pgxpool.Pool, tenantID, workspaceID uuid.UUID, policyDir string) ([]ParsedPolicy, []string, []string, error) {
+	var registry registryReader
+	if pool != nil {
+		registry = pool
+	}
+	return loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, false, false, false, true)
+}
+
+func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, workspaceID uuid.UUID, policyDir string, save, reconcile, reactivate, requireSource bool) ([]ParsedPolicy, []string, []string, error) {
 	supersededSet := make(map[string]bool)
 	registryIDs := make(map[string]struct{})
 	now := time.Now().UTC()
@@ -85,7 +117,7 @@ func loadActivePolicies(ctx context.Context, registry registryReader, tenantID, 
 				}
 				byID[pid] = pp
 			}
-		} else if reconcile || !os.IsNotExist(statErr) {
+		} else if requireSource || reconcile || !os.IsNotExist(statErr) {
 			return nil, nil, nil, fmt.Errorf("access policy path %s: %w", policyDir, statErr)
 		}
 	}
@@ -303,6 +335,12 @@ type RunOptions struct {
 	BuildTarget     *analyzer.BuildTargetSpec
 	BuildContext    *analyzer.BuildContext
 	IncludeFixtures bool
+	// RecordedBuildContext is the repository-scoped receipt validated by Talon.
+	RecordedBuildContext *analyzer.BuildContext
+	// VerifyEvidence rechecks the evaluated source before returning or anchoring a verdict.
+	VerifyEvidence        func() error
+	RequirePolicySource   bool
+	VerifyPolicySelection func(string) error
 }
 
 // Run loads all active policies from the Single Policy Registry (YAML + DB),
@@ -345,7 +383,7 @@ func (e *Engine) Run(
 		}
 		registry = tx
 	}
-	activePolicies, _, _, err := loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, !dryRun, opts.Reconcile, opts.Reactivate)
+	activePolicies, _, retired, err := loadActivePolicies(ctx, registry, tenantID, workspaceID, policyDir, !dryRun, opts.Reconcile, opts.Reactivate, opts.RequirePolicySource)
 	if err != nil {
 		return nil, fmt.Errorf("load active policies: %w", err)
 	}
@@ -366,8 +404,8 @@ func (e *Engine) Run(
 	if activeBuildCtx == nil {
 		activeBuildCtx = analyzer.ResolveBuildContext(repoDir, "", wsLabel, opts.BuildTarget)
 	}
-	var recordedBuildCtx *analyzer.BuildContext
-	if registry != nil {
+	recordedBuildCtx := opts.RecordedBuildContext
+	if recordedBuildCtx == nil && registry != nil {
 		recordedBuildCtx = store.GetLatestRecordedBuildContextWithQuerier(ctx, registry, tenantID, workspaceID)
 	}
 	if recordedBuildCtx != nil && recordedBuildCtx.GraphFingerprint != "" {
@@ -398,6 +436,7 @@ func (e *Engine) Run(
 		eval = &Evaluator{pool: e.pool, db: tx}
 	}
 
+	var evaluationErr error
 	for _, pp := range activePolicies {
 		p := pp.Policy
 		if pp.fromFile {
@@ -408,7 +447,8 @@ func (e *Engine) Run(
 		if evalErr != nil {
 			slog.Error("policy evaluation failed (fail-closed)",
 				"policy_id", p.ID, "workspace_id", workspaceID, "error", evalErr)
-			return nil, fmt.Errorf("fail-closed: policy %s evaluation failed: %w", p.ID, evalErr)
+			evaluationErr = errors.Join(evaluationErr, fmt.Errorf("fail-closed: policy %s evaluation failed: %w", p.ID, evalErr))
+			continue
 		}
 		ev.PolicyExternalID = p.ID
 		ev.PolicyTitle = p.Title
@@ -440,7 +480,7 @@ func (e *Engine) Run(
 		if pp.fromFile {
 			policyUUID, err := upsertPolicy(ctx, tx, tenantID, workspaceID, pp, opts.Reactivate)
 			if err != nil {
-				return nil, fmt.Errorf("fail-closed: failed to persist policy %s: %w", p.ID, err)
+				return result, fmt.Errorf("fail-closed: failed to persist policy %s: %w", p.ID, err)
 			}
 			ev.PolicyID = policyUUID
 		}
@@ -456,8 +496,26 @@ func (e *Engine) Run(
 			result.BlockedByTitle = p.Title
 		}
 	}
+	if evaluationErr != nil {
+		return result, evaluationErr
+	}
 	if len(result.Evaluations) == 0 {
 		result.FinalDecision = DecisionAllow
+	}
+	if opts.VerifyPolicySelection != nil {
+		selected, err := EvaluationPolicyFingerprint(activePolicies, retired)
+		if err != nil {
+			return result, fmt.Errorf("fingerprint evaluated policy selection: %w", err)
+		}
+		if err := opts.VerifyPolicySelection(selected); err != nil {
+			return result, err
+		}
+	}
+
+	if opts.VerifyEvidence != nil {
+		if err := opts.VerifyEvidence(); err != nil {
+			return result, err
+		}
 	}
 
 	if !dryRun {
@@ -469,12 +527,12 @@ func (e *Engine) Run(
 				   AND status = 'active' AND NOT (statement = ANY($3::text[]))
 			`, tenantID, workspaceID, sourceStatements)
 			if err != nil {
-				return nil, fmt.Errorf("reconcile workspace policies: %w", err)
+				return result, fmt.Errorf("reconcile workspace policies: %w", err)
 			}
 			result.ReconcileCount = int(retired.RowsAffected())
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("commit policy registry: %w", err)
+			return result, fmt.Errorf("commit policy registry: %w", err)
 		}
 		// The policy IDs must exist before evaluation rows can reference them.
 		// Historical receipts describe the evaluated snapshot even if a later update retires it.
@@ -482,12 +540,12 @@ func (e *Engine) Run(
 			p := ev.PolicyExternalID
 			blockHeight, proof, aErr := e.anchors.AppendEvaluation(ctx, ev)
 			if aErr != nil {
-				return nil, fmt.Errorf("fail-closed: failed to anchor evaluation for policy %s: %w", p, aErr)
+				return result, fmt.Errorf("fail-closed: failed to anchor evaluation for policy %s: %w", p, aErr)
 			}
 			ev.MerkleBlockHeight = &blockHeight
-
 			if pErr := e.persistEvaluation(ctx, ev, proof); pErr != nil {
-				return nil, fmt.Errorf("fail-closed: failed to persist evaluation for policy %s: %w", p, pErr)
+				ev.MerkleBlockHeight = nil
+				return result, fmt.Errorf("fail-closed: failed to persist evaluation for policy %s: %w", p, pErr)
 			}
 
 		}

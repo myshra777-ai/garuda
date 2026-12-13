@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/briefing"
@@ -100,6 +102,7 @@ type ChangeControlDecision struct {
 	ReachedEntrypoints        []impact.ImpactedEntrypoint `json:"reached_entrypoints,omitempty"`
 	ImpactedOwners            []string                    `json:"impacted_owners,omitempty"`
 	DurationMs                int64                       `json:"duration_ms"`
+	EvidenceFailures          []string                    `json:"evidence_failures,omitempty"`
 }
 
 var checkCmd = &cobra.Command{
@@ -231,25 +234,23 @@ var checkCmd = &cobra.Command{
 		}
 		_ = headSHA
 
+		policyDir := talon.SelectPolicySource(absDir, checkPoliciesDirFlag)
 		var (
-			decision    ChangeControlDecision
-			sevMap      = map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-			evState     = map[string]int64{"SUPPORTED": 0, "UNVERIFIED": 0, "CONTRADICTED": 0}
-			checkKey    string
-			checkCached bool
+			decision     ChangeControlDecision
+			sevMap       = map[string]int{"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+			evState      = map[string]int64{"SUPPORTED": 0, "UNVERIFIED": 0, "CONTRADICTED": 0}
+			checkWitness string
+			checkKey     string
+			checkCached  bool
 		)
-		if !checkSaveFlag && !checkMatrixFlag &&
-			checkCommitFlag == "" && checkDirtyTreeHashFlag == "" && !checkWorktreeDirtyFlag &&
-			checkSARIFFlag == "" && checkPRBriefFlag == "" && checkPRCommentFlag == "" &&
-			checkNotifySlackFlag == "" && checkNotifyTeamsFlag == "" &&
-			candidateMismatch == nil && revSynced && dErr == nil && !analyzer.CacheDisabled() {
-			checkKey = talon.ComputeCheckCacheKey(
-				ctx, st.Pool(), tenantID, wsID, absDir, checkPoliciesDirFlag,
+		computeCheckKey := func() string {
+			return talon.ComputeCheckCacheKey(
+				ctx, st.Pool(), tenantID, wsID, absDir, policyDir,
 				fmt.Sprintf("sym=%s|svc=%s|diff=%t", symbolStr, checkServicesFlag, isDiffMode),
 				talon.GuardOptions{
 					RepoDir:       absDir,
 					WorkspaceName: wsName,
-					PolicyDir:     checkPoliciesDirFlag,
+					PolicyDir:     policyDir,
 					Staged:        checkStagedFlag,
 					DiffRev:       checkDiffFlag,
 					ExplicitFiles: explicitFiles,
@@ -258,8 +259,21 @@ var checkCmd = &cobra.Command{
 				},
 				mode, deltas, targetSpec,
 			)
+		}
+		documentErr := talon.VerifyDocumentEvidence(ctx, st, tenantID, wsID, absDir)
+		if documentErr == nil && !checkSaveFlag && candidateMismatch == nil && revSynced && dErr == nil {
+			checkWitness = computeCheckKey()
+		}
+		if !checkSaveFlag && !checkMatrixFlag &&
+			checkCommitFlag == "" && checkDirtyTreeHashFlag == "" && !checkWorktreeDirtyFlag &&
+			checkSARIFFlag == "" && checkPRBriefFlag == "" && checkPRCommentFlag == "" &&
+			checkNotifySlackFlag == "" && checkNotifyTeamsFlag == "" &&
+			checkWitness != "" && !analyzer.CacheDisabled() {
+			checkKey = checkWitness
 			if raw, ok := talon.LoadCachedBytes("check", checkKey); ok {
-				if jsonErr := json.Unmarshal(raw, &decision); jsonErr == nil {
+				if jsonErr := json.Unmarshal(raw, &decision); jsonErr == nil &&
+					len(decision.EvidenceFailures) == 0 && checkKey == computeCheckKey() &&
+					talon.VerifyDocumentEvidence(ctx, st, tenantID, wsID, absDir) == nil {
 					decision.DurationMs = time.Since(start).Milliseconds()
 					if decision.BySeverity != nil {
 						sevMap = decision.BySeverity
@@ -275,6 +289,13 @@ var checkCmd = &cobra.Command{
 		}
 
 		if !checkCached {
+			var evidenceFailures []string
+			recordFailure := func(stage string, err error) {
+				if err != nil {
+					evidenceFailures = append(evidenceFailures, stage+": "+err.Error())
+				}
+			}
+			recordFailure("verify architectural documents", documentErr)
 			// 1. Blast Radius for target symbol(s) or union of diff-touched symbols
 			affectedCount := 0
 			targetDisplay := symbolStr
@@ -295,6 +316,9 @@ var checkCmd = &cobra.Command{
 
 			var blastResults []*impact.BlastRadiusResult
 			idx, idxErr := talon.BuildImpactIndexCached(ctx, st, tenantID, wsID)
+			if isDiffMode || symbolStr != "" {
+				recordFailure("read impact graph", idxErr)
+			}
 			if idxErr == nil && diffRes != nil && len(diffRes.TouchedEntities) > 0 {
 				seenAffected := make(map[string]impact.SeverityLevel)
 				for _, te := range diffRes.TouchedEntities {
@@ -318,11 +342,15 @@ var checkCmd = &cobra.Command{
 				}
 			} else if idxErr == nil && symbolStr != "" {
 				var entityIDStr string
-				_ = st.Pool().QueryRow(ctx, `
+				symbolErr := st.Pool().QueryRow(ctx, `
 				SELECT id::text FROM entities
 				WHERE workspace_id = $1 AND name = $2 AND kind != 'external'
 				ORDER BY is_exported DESC LIMIT 1
 			`, wsID, symbolStr).Scan(&entityIDStr)
+				if errors.Is(symbolErr, pgx.ErrNoRows) {
+					symbolErr = fmt.Errorf("no indexed evidence for symbol %q", symbolStr)
+				}
+				recordFailure("resolve check target", symbolErr)
 
 				if entityIDStr != "" {
 					br := impact.ComputeBlastRadius(idx, entityIDStr, impact.BlastRadiusConfig{
@@ -353,15 +381,19 @@ var checkCmd = &cobra.Command{
 			WHERE workspace_id = $1
 			GROUP BY status
 		`, wsID)
+			recordFailure("read runtime evidence", err)
 			if err == nil {
 				for rows.Next() {
 					var stName string
 					var cnt int64
-					if rows.Scan(&stName, &cnt) == nil {
-						evState[stName] = cnt
+					if err := rows.Scan(&stName, &cnt); err != nil {
+						recordFailure("decode runtime evidence", err)
+						break
 					}
+					evState[stName] = cnt
 				}
 				rows.Close()
+				recordFailure("iterate runtime evidence", rows.Err())
 			}
 
 			// Verify ADR document_claims against current AST
@@ -370,44 +402,65 @@ var checkCmd = &cobra.Command{
 			netNewClaims := map[uuid.UUID]bool{}
 			var baselineADRMessages []string
 			var adrViolations []string
-			ke := knowledge.NewEvaluator(st.Pool())
-			if isDiffMode && diffRes != nil {
-				// A rule already broken on the base commit is baseline: only a
-				// rule the diff itself breaks is net-new and blocks the change.
-				ke.WithDiffScope(diffScopeForRules(diffRes))
-			}
-			if kStats, _, kErr := ke.EvaluateWorkspace(ctx, tenantID, wsID); kErr == nil && kStats != nil {
-				adrContradictions = kStats.NetNewContradicted
-				adrBaseline = kStats.Contradicted - kStats.NetNewContradicted
-				netNewClaims = kStats.NetNewClaimIDs
-				evState["CONTRADICTED"] += int64(kStats.Contradicted)
-				evState["SUPPORTED"] += int64(kStats.Supported)
-			}
-			if adrContradictions+adrBaseline > 0 {
-				cRows, cErr := st.Pool().Query(ctx, `
+			checkADRs := func() {
+				ke := knowledge.NewEvaluator(st.Pool())
+				query := st.Pool().Query
+				if !checkSaveFlag {
+					tx, err := st.Pool().Begin(ctx)
+					if err != nil {
+						recordFailure("begin ADR preview", err)
+						return
+					}
+					defer tx.Rollback(context.WithoutCancel(ctx))
+					query = tx.Query
+					ke = knowledge.NewTransactionalEvaluator(tx)
+				}
+				if isDiffMode && diffRes != nil {
+					// A rule already broken on the base commit is baseline: only a
+					// rule the diff itself breaks is net-new and blocks the change.
+					ke.WithDiffScope(diffScopeForRules(diffRes))
+				}
+				kStats, _, kErr := ke.EvaluateWorkspace(ctx, tenantID, wsID)
+				recordFailure("evaluate ADRs", kErr)
+				if kStats != nil {
+					adrContradictions = kStats.NetNewContradicted
+					adrBaseline = kStats.Contradicted - kStats.NetNewContradicted
+					netNewClaims = kStats.NetNewClaimIDs
+					evState["CONTRADICTED"] += int64(kStats.Contradicted)
+					evState["SUPPORTED"] += int64(kStats.Supported)
+				}
+				if adrContradictions+adrBaseline > 0 {
+					cRows, cErr := query(ctx, `
 				SELECT id, COALESCE(document_title, 'ADR'), subject, modality, predicate, object, COALESCE(contradiction_reason, '')
 				FROM document_claims
 				WHERE tenant_id = $1 AND workspace_id = $2 AND status = 'CONTRADICTED'
 				ORDER BY document_path, line_start, id
 			`, tenantID, wsID)
-				if cErr == nil {
-					for cRows.Next() {
-						var id uuid.UUID
-						var doc, subj, mod, pred, obj, rsn string
-						if cRows.Scan(&id, &doc, &subj, &mod, &pred, &obj, &rsn) == nil {
-							if !netNewClaims[id] {
-								// Broken before this change; reported, but it does not block it.
-								baselineADRMessages = append(baselineADRMessages,
+					recordFailure("read ADR findings", cErr)
+					if cErr == nil {
+						for cRows.Next() {
+							var id uuid.UUID
+							var doc, subj, mod, pred, obj, rsn string
+							if err := cRows.Scan(&id, &doc, &subj, &mod, &pred, &obj, &rsn); err == nil {
+								if !netNewClaims[id] {
+									// Broken before this change; reported, but it does not block it.
+									baselineADRMessages = append(baselineADRMessages,
+										fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
+									continue
+								}
+								adrViolations = append(adrViolations,
 									fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
-								continue
+							} else {
+								recordFailure("decode ADR finding", err)
+								break
 							}
-							adrViolations = append(adrViolations,
-								fmt.Sprintf("[ADR:%s] %s %s %s %s — %s", doc, subj, mod, pred, obj, rsn))
 						}
+						cRows.Close()
+						recordFailure("iterate ADR findings", cRows.Err())
 					}
-					cRows.Close()
 				}
 			}
+			checkADRs()
 
 			// Protected paths ("Never edit `sdk/python/` directly"), checked
 			// against the changed files themselves.
@@ -415,7 +468,9 @@ var checkCmd = &cobra.Command{
 			var pathRepairs []string
 			advisoryPaths := 0
 			if covIn != nil && covIn.DiffError == nil && len(covIn.ChangedFiles) > 0 {
-				pathViolations, _ = knowledge.ProtectedPathViolations(ctx, st.Pool(), tenantID, wsID, covIn.ChangedFiles)
+				var pathErr error
+				pathViolations, pathErr = knowledge.ProtectedPathViolations(ctx, st.Pool(), tenantID, wsID, covIn.ChangedFiles)
+				recordFailure("verify protected paths", pathErr)
 				for _, v := range pathViolations {
 					adrViolations = append(adrViolations, v.Message())
 					if v.Advisory {
@@ -468,10 +523,6 @@ var checkCmd = &cobra.Command{
 				activeBuildCtx.ReceiptHash = activeBuildCtx.ComputeReceiptHash()
 			}
 
-			policyDir := checkPoliciesDirFlag
-			if policyDir == "" {
-				policyDir = filepath.Join(absDir, "policies")
-			}
 			eng := policy.NewEngine(st.Pool())
 			runRes, err := eng.Run(
 				ctx,
@@ -482,15 +533,20 @@ var checkCmd = &cobra.Command{
 				wsName,
 				"garuda-check-cli",
 				policy.RunOptions{
-					DryRun:       !checkSaveFlag,
-					DiffScope:    scopeFilter,
-					RepoDir:      absDir,
-					BuildTarget:  targetSpec,
-					BuildContext: activeBuildCtx,
+					DryRun:              !checkSaveFlag || len(evidenceFailures) > 0,
+					RequirePolicySource: true,
+					DiffScope:           scopeFilter,
+					RepoDir:             absDir,
+					BuildTarget:         targetSpec,
+					BuildContext:        activeBuildCtx,
+					VerifyEvidence: func() error {
+						return talon.VerifyDocumentEvidence(ctx, st, tenantID, wsID, absDir)
+					},
 				},
 			)
-			if err != nil {
-				return fmt.Errorf("policy evaluation failed: %w", err)
+			recordFailure("evaluate policies", err)
+			if runRes == nil {
+				runRes = &policy.RunResult{FinalDecision: policy.DecisionInconclusive, BuildContext: activeBuildCtx}
 			}
 
 			outcome := string(runRes.FinalDecision)
@@ -533,7 +589,8 @@ var checkCmd = &cobra.Command{
 
 			var matrixResults []talon.MatrixTargetVerdict
 			if checkMatrixFlag {
-				matrixResults, _ = talon.RunMatrixVerification(ctx, absDir, wsName, nil)
+				matrixResults, err = talon.RunMatrixVerification(ctx, absDir, wsName, nil)
+				recordFailure("verify requested build matrix", err)
 			}
 
 			decision = ChangeControlDecision{
@@ -619,6 +676,21 @@ var checkCmd = &cobra.Command{
 				}
 			}
 
+			if checkWitness != "" && checkWitness != computeCheckKey() {
+				recordFailure("verify governance evidence", fmt.Errorf("governance evidence changed during evaluation"))
+			}
+			if len(evidenceFailures) > 0 {
+				decision.EvidenceFailures = evidenceFailures
+				decision.GovernanceOutcome = string(policy.DecisionBlock)
+				if decision.EvidenceCoverage != nil {
+					decision.EvidenceCoverage.Verdict = talon.CoverageInconclusive
+					decision.EvidenceCoverage.Gaps = append(decision.EvidenceCoverage.Gaps, evidenceFailures...)
+					decision.CoverageGate.Raised = decision.PolicyOutcome != decision.GovernanceOutcome
+					decision.CoverageGate.EffectiveOutcome = decision.GovernanceOutcome
+					decision.CoverageGate.Reason = "mandatory governance evidence unavailable"
+				}
+			}
+
 			// Keep diff-mode decisions so the dashboard can show coverage and the
 			// code a change can affect. A failure here never changes the verdict.
 			if checkSaveFlag && covIn != nil {
@@ -626,7 +698,8 @@ var checkCmd = &cobra.Command{
 					fmt.Fprintf(os.Stderr, "warning: could not save this check for the dashboard: %v\n", err)
 				}
 			}
-			if checkKey != "" {
+			if checkKey != "" && len(evidenceFailures) == 0 &&
+				(decision.EvidenceCoverage == nil || decision.EvidenceCoverage.Verdict == talon.CoverageComplete) {
 				if raw, mErr := json.Marshal(&decision); mErr == nil {
 					talon.StoreCachedBytes("check", checkKey, raw)
 				}
@@ -721,7 +794,7 @@ var checkCmd = &cobra.Command{
 		if checkFailOnBlockFlag && decision.GovernanceOutcome == string(policy.DecisionBlock) {
 			os.Exit(2)
 		}
-		if checkFailOnReviewFlag && (decision.GovernanceOutcome == string(policy.DecisionBlock) || decision.GovernanceOutcome == string(policy.DecisionReview)) {
+		if checkFailOnReviewFlag && decision.GovernanceOutcome != string(policy.DecisionAllow) {
 			os.Exit(2)
 		}
 		return nil
@@ -758,8 +831,8 @@ func init() {
 	checkCmd.Flags().StringVar(&checkFilesFlag, "files", "", "Comma-separated list of modified files to target")
 	checkCmd.Flags().BoolVar(&checkNetNewOnlyFlag, "net-new-only", false, "Only block on net-new violations touching the active diff")
 	checkCmd.Flags().BoolVar(&checkAutoIndexFlag, "auto-index", true, "Automatically run incremental AST sync on dirty files before checking")
-	checkCmd.Flags().StringVar(&checkPoliciesDirFlag, "policies", "./policies", "Directory containing policy YAML files")
-	checkCmd.Flags().StringVar(&checkPoliciesDirFlag, "policy", "./policies", "Alias for --policies")
+	checkCmd.Flags().StringVar(&checkPoliciesDirFlag, "policies", "", "Directory containing policy YAML files")
+	checkCmd.Flags().StringVar(&checkPoliciesDirFlag, "policy", "", "Alias for --policies")
 	checkCmd.Flags().StringVarP(&checkWorkspaceFlag, "workspace", "w", "", "Workspace name")
 	checkCmd.Flags().StringVar(&checkWorkspaceFlag, "project", "", "Alias for --workspace")
 	checkCmd.Flags().BoolVarP(&checkSaveFlag, "save", "s", true, "Persist evaluations and seal RFC 6962 Merkle receipt")
