@@ -80,15 +80,20 @@ jobs:
         run: |
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
           ./bin/garuda$exe --version
-          printf '%s\n' \
-            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"native-smoke","version":"1"}}}' \
-            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-            | timeout 60 ./bin/garuda-mcp$exe > mcp.out
-          python - <<'EOF'
-          import json, sys
+          MCP_BIN="./bin/garuda-mcp$exe" python - <<'EOF'
+          import json, os, subprocess, sys
+          wire = "".join(json.dumps(m) + "\n" for m in [
+              {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                  "protocolVersion": "2025-06-18", "capabilities": {},
+                  "clientInfo": {"name": "native-smoke", "version": "1"}}},
+              {"jsonrpc": "2.0", "method": "notifications/initialized"},
+              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+          ])
+          # Python's timeout works on every runner (macOS has no `timeout` command).
+          out = subprocess.run([os.environ["MCP_BIN"]], input=wire, capture_output=True,
+                               text=True, encoding="utf-8", timeout=60).stdout
           got = {}
-          for line in open("mcp.out", encoding="utf-8"):
+          for line in out.splitlines():
               line = line.strip()
               if line.startswith("{"):
                   r = json.loads(line)
