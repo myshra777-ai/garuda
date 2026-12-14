@@ -1,6 +1,6 @@
 # What Garuda Can and Cannot Guarantee
 
-> Release scope: this page describes [Engine v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (15 December 2026). It supersedes the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. Teams and Harness commercial acceptance is separate; see the [research record](benchmarks/RESEARCH_RECORD.md).
+> Release scope: this page describes [Engine v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (published 14 December 2026). It supersedes the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. Teams and Harness commercial acceptance is separate; see the [research record](benchmarks/RESEARCH_RECORD.md).
 
 Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the technical boundaries of the open-source Garuda Engine (check your installed release), **Garuda Teams**, and **Garuda Harness**.
 

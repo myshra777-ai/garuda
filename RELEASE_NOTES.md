@@ -1,6 +1,6 @@
 # Garuda Engine v2.0.0
 
-**Release date:** 2026-12-15 · **License:** Apache-2.0 · [Changelog](CHANGELOG.md) · [Install guide](INSTALL.md) · [Limitations](docs/LIMITATIONS.md) · [Release history](docs/RELEASE_HISTORY.md)
+**GitHub publication:** 2026-12-14, 16:25 UTC · **Embedded release date:** 2026-12-15 · **License:** Apache-2.0 · [Changelog](CHANGELOG.md) · [Install guide](INSTALL.md) · [Limitations](docs/LIMITATIONS.md) · [Release history](docs/RELEASE_HISTORY.md)
 
 The exact source commit is shown on the [GitHub release](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0). The evidence in section 3 was recorded at `d1efaaa`. Between that commit and the tag, the only changes are documentation and the release-date metadata (`capabilities.json` and `internal/version/manifest.go`).
 

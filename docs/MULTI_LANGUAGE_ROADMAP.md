@@ -2,9 +2,9 @@
 
 **Status:** Active roadmap
 **Historical design ladder:** 2026-11-06; development evidence updated 2026-12-12
-**Current merged development evidence:** Go, Python, JavaScript and TypeScript are represented in the 64 known labeled architecture fixtures; Java remains beta. Supported syntax and resolution differ by language. The stable artifact is a separate baseline.
+**Current Engine language scope and recorded research:** Go, Python, JavaScript and TypeScript are represented in the 64 known labeled architecture fixtures; Java remains beta. Supported syntax and resolution differ by language. Engine v2.0.0 is published; research scores retain their own measured scope.
 
-The historical tier ladder below is a design framework, not a measured score for every project. The December candidate achieved 64/64 known architecture fixture classifications across four languages; unseen and matched rematch tests remain pending. JavaScript was added to the development analyzer after the earlier JS-only limitation; do not transfer these results to an older stable executable. See [current evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+The historical tier ladder below is a design framework, not a measured score for every project. The December candidate achieved 64/64 known architecture fixture classifications across four languages; unseen and matched rematch tests remain pending. Pure and mixed JavaScript support is included in Engine v2.0.0; the known-fixture results are not an unseen or release-binary benchmark. See [current evidence](benchmarks/DECEMBER_2026_UPDATE.md).
 
 ## The Core Problem
 

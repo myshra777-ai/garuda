@@ -4,9 +4,9 @@ Each Garuda release records user-visible capability boundaries, changes, verific
 
 ---
 
-## v2.0.0 — 2026-12-15 (JavaScript support, incremental analysis, integrity repairs, repository knowledge)
+## v2.0.0 — 2026-12-14 (GitHub publication) (JavaScript support, incremental analysis, integrity repairs, repository knowledge)
 
-This is the first stable Engine release since v1.9.16. It replaces the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md), and the changes are listed in the [changelog](../CHANGELOG.md#v200---2026-12-15--javascript-support-incremental-analysis-integrity-repairs-repository-knowledge).
+The signed/tagged distribution retains its declared release metadata date of 2026-12-15; GitHub published the release on 2026-12-14 at 16:25 UTC. This is the first stable Engine release since v1.9.16. It replaces the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md), and the changes are listed in the [changelog](../CHANGELOG.md#v200---2026-12-14--javascript-support-incremental-analysis-integrity-repairs-repository-knowledge).
 
 ### 1. What was broken
 - **Stale ALLOW.** A policy or graph change made during a write-mode evaluation could produce a stale ALLOW and seal a ledger entry for an invalid decision. This was found by the G2 boundary fixtures.

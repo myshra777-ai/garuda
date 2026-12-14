@@ -4,9 +4,9 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
-## [v2.0.0] - 2026-12-15 — JavaScript support, incremental analysis, integrity repairs, repository knowledge
+## [v2.0.0] - 2026-12-14 — JavaScript support, incremental analysis, integrity repairs, repository knowledge
 
-First stable Engine release since v1.9.16. It replaces the v2.0.0-rc.1 prerelease. Garuda Teams and Garuda Harness have separate release gates.
+Published on GitHub on 14 December 2026 (16:25 UTC); embedded release metadata retains the declared date of 15 December 2026. First stable Engine release since v1.9.16. It replaces the v2.0.0-rc.1 prerelease. Garuda Teams and Garuda Harness have separate release gates.
 
 ### Added
 - JavaScript analysis: `.js`, `.mjs`, `.cjs` and `.jsx` files, CommonJS, dynamic `import()` and `allowJs` (#190).

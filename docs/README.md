@@ -21,9 +21,14 @@ Garuda is an institutional software intelligence, knowledge and governance platf
 | Follow releases and direction | [Release history](RELEASE_HISTORY.md) · [Roadmap](../ROADMAP.md) · [Vision](../VISION.md) |
 | Contribute or report security issues | [Contribution guide](../CONTRIBUTING.md) · [Private security reporting](../SECURITY.md) |
 
+## Guides for humans and AI agents
+
+- [Garuda Prompt Guide](PROMPT_GUIDE.md): workflows, tool selection, composition and evidence interpretation.
+- [Native editor integration](IDE_INTEGRATION.md): implemented capabilities, prerequisites and packaging status.
+
 ## Release status
 
-The latest stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (15 December 2026); see the [release notes](../RELEASE_NOTES.md). Building `main` may give you newer development source. The [December evidence summary](benchmarks/DECEMBER_2026_UPDATE.md) records the candidate measurements that came before the release. Teams and Harness are commercial development tracks. Knowledge Base is a separately offered planned subscription.
+The latest stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (published 14 December 2026); see the [release notes](../RELEASE_NOTES.md). Building `main` may give you newer development source. The [December evidence summary](benchmarks/DECEMBER_2026_UPDATE.md) records the candidate measurements that came before the release. Teams and Harness are commercial development tracks. Knowledge Base is a separately offered planned subscription.
 
 ![Candidate progress](../assets/garuda-evidence-dec11.svg)
 

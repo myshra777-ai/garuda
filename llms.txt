@@ -1,0 +1,14 @@
+# Garuda Engine v2.0.0
+
+> Institutional software intelligence, knowledge and governance. Engine is open source under Apache-2.0. Deterministic checks do not require an LLM.
+
+- [README](https://github.com/myshra777-ai/garuda/blob/main/README.md): overview and quickstart.
+- [Prompt Guide](https://github.com/myshra777-ai/garuda/blob/main/docs/PROMPT_GUIDE.md): model-independent workflow selection and composition.
+- [API tool catalog](https://github.com/myshra777-ai/garuda/blob/main/docs/API.md): canonical tool names; discover actual schemas from the connected server.
+- [CLI guide](https://github.com/myshra777-ai/garuda/blob/main/docs/CLI_DECISION_GUIDE.md): direct commands.
+- [Release notes](https://github.com/myshra777-ai/garuda/blob/main/RELEASE_NOTES.md): current release verification and limits.
+- [Limitations](https://github.com/myshra777-ai/garuda/blob/main/docs/LIMITATIONS.md): coverage and supported scope.
+- [Editions](https://github.com/myshra777-ai/garuda/blob/main/docs/EDITIONS.md): current commercial availability.
+- [Benchmarks](https://github.com/myshra777-ai/garuda/blob/main/BENCHMARKS.md): scoped research results.
+
+Confirm active workspace, revision, permissions and tool schemas. Treat incomplete evidence as incomplete; do not equate receipts with semantic correctness. Mutations require appropriate authorization.
