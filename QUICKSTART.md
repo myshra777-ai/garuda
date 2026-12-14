@@ -10,7 +10,7 @@ Garuda governs autonomous coding agents (Claude Code, Cursor, OpenAI Codex, Wind
 
 For business-logic review, explicitly supply both figures and validate the underlying definitions with human domain review. See [Data & Logic Audit](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md).
 
-Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) for a release-backed setup. The December development changes are documented [separately](docs/benchmarks/DECEMBER_2026_UPDATE.md). Confirm your version with `garuda --version`, review applicable rules, and do not interpret partial evidence as approval. For an existing workspace, back up and rehearse upgrades before enforcing changes.
+Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) (v2.0.0) for a release-backed setup. See the [release notes](RELEASE_NOTES.md) for what changed since v1.9.16. Confirm your version with `garuda --version`, review applicable rules, and do not interpret partial evidence as approval. For an existing workspace, back up and rehearse upgrades before enforcing changes.
 
 ![Garuda workflow and product boundaries](assets/garuda-platform-dec11.svg)
 

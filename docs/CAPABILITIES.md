@@ -8,7 +8,7 @@
 
 ![Garuda capability boundaries](../assets/garuda-platform-dec11.svg)
 
-The cumulative December 11 Engine source is merged. The matrices below document historical supported behavior and verification tiers; recorded Engine scope and 100% fixture results are not universal production guarantees. Release artifacts and merged development source are distinct. Consult the [published stable release](https://github.com/myshra777-ai/garuda/releases/latest) and [current development evidence](benchmarks/DECEMBER_2026_UPDATE.md) separately.
+The current stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (15 December 2026), which includes the December 11 source changes. The matrices below document supported behavior and verification tiers. Recorded Engine scope and 100% known-fixture results are not universal production guarantees. Release verification is in the [release notes](../RELEASE_NOTES.md), and candidate research is in the [December evidence](benchmarks/DECEMBER_2026_UPDATE.md).
 
 | Merged development capability | Verified research scope |
 |---|---|

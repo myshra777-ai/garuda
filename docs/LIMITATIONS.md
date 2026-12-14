@@ -1,6 +1,6 @@
 # What Garuda Can and Cannot Guarantee
 
-> Release-specific caveat: [stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) and [RC1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) are distinct builds. RC1 includes policy lifecycle and installer corrections. The 11 December merged development revision is newer than these historical artifacts; commercial acceptance is separate; see [research record](benchmarks/RESEARCH_RECORD.md).
+> Release scope: this page describes [Engine v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (15 December 2026). It supersedes the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. Teams and Harness commercial acceptance is separate; see the [research record](benchmarks/RESEARCH_RECORD.md).
 
 Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the technical boundaries of the open-source Garuda Engine (check your installed release), **Garuda Teams**, and **Garuda Harness**.
 
@@ -14,6 +14,14 @@ Garuda is built around epistemic honesty: every check separates what was determi
 | **AI repairs & workarounds** | Supplies a grounded repair brief (affected symbols, rules, and violations) to your chosen LLM (Claude, Codex, Gemini, Cursor) and rechecks the resulting diff. | Garuda does not independently guarantee that an LLM-generated workaround preserves every business behavior; automated tests and human review remain required. |
 | **Agent enforcement** | Pre-edit and post-edit Talon hooks for Cursor, Claude Code, Codex, and Git. | Local developer/agent hooks can always be bypassed; required GitHub CI status checks are the actual merge enforcement boundary. |
 | **Cryptographic ledger** | Seals check receipts and revisions in a tamper-evident RFC 6962 Merkle tree. | Proves the integrity and reproducibility of recorded evidence—not the completeness or semantic perfection of the underlying analysis. |
+
+## v2.0.0 release boundaries
+
+- **Test files are not indexed by Talon.** Changes to `_test.go` files are reported as coverage gaps, not analysed. Test-aware evidence is tracked in [#208](https://github.com/myshra777-ai/garuda/issues/208). CI test runs remain the evidence for test code.
+- **Some languages are not analysed.** SQL, shell, Ruby and PowerShell files are reported as languages Garuda does not analyse yet. Java remains beta.
+- **One repository per workspace.** Multiple enabled repositories fail closed. General multi-repository support is not claimed.
+- **ADR-0004.** Two claims recovered from history have no established origin.
+- **The strict gate can return REVIEW for partial coverage.** It did so on Garuda's own `v1.9.16...v2.0.0` diff, with 0 net-new violations: 126 of 379 changed files were analysed, and most of the rest were test files, scripts and unsupported languages. Treat REVIEW on your repositories the same way, and inspect the coverage gaps before merging.
 
 ## Business logic and decision boundaries
 

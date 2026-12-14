@@ -14,7 +14,7 @@ const (
 	SemVer = "2.0.0"
 
 	// ReleaseDate is the canonical release date of Version.
-	ReleaseDate = "2026-12-08"
+	ReleaseDate = "2026-12-15"
 
 	// MCPProtocolVersion is the JSON-RPC 2.0 MCP protocol version negotiated on initialize.
 	MCPProtocolVersion = "2025-06-18"
