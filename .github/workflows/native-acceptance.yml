@@ -1,0 +1,105 @@
+name: Native Windows and macOS acceptance
+
+# Builds and tests Garuda natively on Windows and macOS: platform-specific
+# checkout identity (directoryIdentity), symlinks/junctions, the native
+# executables and MCP stdio. Database-backed suites run on Linux in
+# garuda-ci.yml; their SQL paths are platform-neutral.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native acceptance (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build native executables
+        run: |
+          mkdir -p bin
+          go build -o bin/ ./cmd/garuda ./cmd/garuda-mcp ./cmd/migrate
+          ls -la bin
+
+      - name: Vet platform-sensitive packages
+        run: go vet ./internal/talon/ ./internal/diff/ ./internal/policy/ ./internal/analyzer/... ./cmd/garuda/ ./cmd/garuda-mcp/
+
+      - name: Checkout identity (must run, not skip)
+        run: |
+          go test -count=1 -json -run 'TestResolveCheckout_' ./internal/talon/ > identity.json || true
+          python - <<'EOF'
+          import json, sys
+          state = {}
+          for line in open("identity.json"):
+              try:
+                  ev = json.loads(line)
+              except ValueError:
+                  continue
+              if ev.get("Test") and ev.get("Action") in ("pass", "fail", "skip"):
+                  state[ev["Test"]] = ev["Action"]
+          required = ["TestResolveCheckout_StableIdentityForTheSameCheckout",
+                      "TestResolveCheckout_LinkedWorktreeIsADistinctCheckout",
+                      "TestResolveCheckout_RejectsSubdirectory"]
+          bad = [t for t in required if state.get(t) != "pass"]
+          for t in required + ["TestResolveCheckout_SymlinkResolvesToTheSameCheckout"]:
+              print(f"{state.get(t, 'missing'):8} {t}")
+          if state.get("TestResolveCheckout_SymlinkResolvesToTheSameCheckout") == "fail":
+              bad.append("TestResolveCheckout_SymlinkResolvesToTheSameCheckout")
+          sys.exit(1 if bad else 0)
+          EOF
+
+      - name: Unit tests (database-free suites)
+        run: go test -count=1 ./internal/talon/ ./internal/diff/ ./internal/policy/ ./internal/analyzer/... ./cmd/garuda-mcp/
+
+      - name: Native executable and MCP stdio smoke
+        run: |
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          ./bin/garuda$exe --version
+          MCP_BIN="./bin/garuda-mcp$exe" python - <<'EOF'
+          import json, os, subprocess, sys
+          wire = "".join(json.dumps(m) + "\n" for m in [
+              {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                  "protocolVersion": "2025-06-18", "capabilities": {},
+                  "clientInfo": {"name": "native-smoke", "version": "1"}}},
+              {"jsonrpc": "2.0", "method": "notifications/initialized"},
+              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+          ])
+          # Python's timeout works on every runner (macOS has no `timeout` command).
+          out = subprocess.run([os.environ["MCP_BIN"]], input=wire, capture_output=True,
+                               text=True, encoding="utf-8", timeout=60).stdout
+          got = {}
+          for line in out.splitlines():
+              line = line.strip()
+              if line.startswith("{"):
+                  r = json.loads(line)
+                  got[r.get("id")] = r
+          info = got[1]["result"]["serverInfo"]
+          tools = got[2]["result"]["tools"]
+          print("MCP server:", info, "tools:", len(tools))
+          sys.exit(0 if info.get("name") == "garuda-mcp" and len(tools) == 60 else 1)
+          EOF

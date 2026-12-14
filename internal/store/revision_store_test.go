@@ -6,7 +6,6 @@ package store
 import (
 	"context"
 	"crypto/sha256"
-	"os"
 	"sync"
 	"testing"
 
@@ -14,27 +13,12 @@ import (
 	"github.com/myshra777-ai/garuda/internal/types"
 )
 
+// setupTestStore uses the package's disposable test database (testDB), so these
+// tests run wherever the other store integration tests run and can never target
+// a persistent database.
 func setupTestStore(t *testing.T) (*PostgresStore, func()) {
-	// Integration tests require a running Postgres instance. Enable by setting
-	// GARUDA_RUN_INT_TESTS=1 in the environment where tests should run.
-	if os.Getenv("GARUDA_RUN_INT_TESTS") != "1" {
-		t.Skip("integration tests disabled; set GARUDA_RUN_INT_TESTS=1 to enable")
-	}
-
-	dbURL := "postgres://test:test@localhost:5433/garuda_test?sslmode=disable"
-	store, err := NewPostgresStore(dbURL)
-	if err != nil {
-		t.Skip("database not available")
-	}
-	// Quick schema sanity check: ensure the decisions table has tenant_id column.
-	var exists bool
-	ctx := context.Background()
-	err = store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='decisions' AND column_name='tenant_id')`).Scan(&exists)
-	if err != nil || !exists {
-		store.Close()
-		t.Skip("database schema not available for tests")
-	}
-	return store, func() { store.Close() }
+	t.Helper()
+	return testDB(t)
 }
 
 // TestTransactionRollback verifies that if any part of the transaction fails, no state is committed.

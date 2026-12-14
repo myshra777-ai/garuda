@@ -623,12 +623,20 @@ func (e *Evaluator) WithDocumentVerificationRevision(revision uuid.UUID) *Evalua
 	return e
 }
 
+// updateClaim records a verification result only when it differs from the stored
+// one. Re-verifying with an identical result writes nothing, so it neither takes a
+// row lock nor changes the evidence that concurrent evaluations fingerprint.
 func (e *Evaluator) updateClaim(ctx context.Context, id uuid.UUID, entityID *uuid.UUID, status VerificationStatus, reason string) {
 	_, _ = e.pool.Exec(ctx, `
-		UPDATE document_claims 
+		UPDATE document_claims
 		SET status = $1, contradiction_reason = $2, matched_entity_id = $3, updated_at = NOW(),
 		    verification_graph_revision = CASE WHEN document_version_id IS NOT NULL THEN NULLIF($5, '00000000-0000-0000-0000-000000000000'::uuid) END
 		WHERE id = $4
+		  AND (status IS DISTINCT FROM $1
+		       OR contradiction_reason IS DISTINCT FROM $2
+		       OR matched_entity_id IS DISTINCT FROM $3
+		       OR verification_graph_revision IS DISTINCT FROM
+		          CASE WHEN document_version_id IS NOT NULL THEN NULLIF($5, '00000000-0000-0000-0000-000000000000'::uuid) END)
 	`, string(status), reason, entityID, id, e.verificationRevision)
 }
 
