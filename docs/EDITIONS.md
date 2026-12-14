@@ -8,7 +8,7 @@ Garuda Engine is free forever under Apache-2.0. Commercial products extend the E
 
 | Edition | Availability | Purpose |
 |---|---|---|
-| Engine | Released; historical RC1 evidence available | Local software intelligence and change control |
+| Engine | Released: v2.0.0 (15 December 2026) | Local software intelligence and change control |
 | Teams | Paid design-partner track; acceptance pending | Shared organizational governance |
 | Cloud Intelligence | Intended paid Teams module; AWS static MVP | Code-to-cloud impact and drift |
 | Harness | Paid development candidate | Bounded AI-agent execution |
@@ -19,7 +19,7 @@ Garuda Engine is free forever under Apache-2.0. Commercial products extend the E
 
 ## Free Engine
 
-Local graph analysis for Go, Python and TypeScript; Java beta. Expanded pure/mixed JavaScript support, local document retrieval and incremental indexing improvements are in the merged development source; verify availability in your installed release. Blast radius, 60 MCP tools (47 read-only, 13 mutating), 6 skills, local Talon and rulebook checks, local PR briefs, contract intelligence, supplied OTel reconciliation, local dashboard and detailed summary PDF, local Merkle receipts, CLI and GitHub Action. No subscription required for open-source functionality. Use required CI gates for merge enforcement. A receipt does not prove completeness.
+Local graph analysis for Go, Python, TypeScript and JavaScript; Java beta. Since v2.0.0 this includes pure and mixed JavaScript, local repository document retrieval and incremental indexing. Blast radius, 60 MCP tools (47 read-only, 13 mutating), 6 skills, local Talon and rulebook checks, local PR briefs, contract intelligence, supplied OTel reconciliation, local dashboard and detailed summary PDF, local Merkle receipts, CLI and GitHub Action. No subscription required for open-source functionality. Use required CI gates for merge enforcement. A receipt does not prove completeness.
 
 ## Paid commercial tracks
 

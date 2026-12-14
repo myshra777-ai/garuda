@@ -4,11 +4,38 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
-### Development source — 2026-12-11
-- Expanded supported language extraction, graph identity and local repository knowledge retrieval.
-- Improved incremental graph refresh, policy verification, portable MCP compatibility and CI reporting.
-- Recorded known-fixture architecture and retrieval regressions, responsiveness and local platform acceptance in the [December 11 evidence update](docs/benchmarks/DECEMBER_2026_UPDATE.md).
-- Merged [#195](https://github.com/myshra777-ai/garuda/pull/195); stable artifact acceptance and matched unseen validation remain separate. Review [practical limitations](docs/LIMITATIONS.md) before adoption.
+## [v2.0.0] - 2026-12-15 — JavaScript support, incremental analysis, integrity repairs, repository knowledge
+
+First stable Engine release since v1.9.16. It replaces the v2.0.0-rc.1 prerelease. Garuda Teams and Garuda Harness have separate release gates.
+
+### Added
+- JavaScript analysis: `.js`, `.mjs`, `.cjs` and `.jsx` files, CommonJS, dynamic `import()` and `allowJs` (#190).
+- Repository-local documentation indexing and token-bounded context retrieval (#197; migrations 109 and 111).
+- Continuity Envelope (r7.v1) contract validation, with secret hygiene, inspection that does not consume the envelope, and drift guards that fail closed (#199).
+- Per-workspace policy registry that preserves definitions and keeps tombstones for retired policies (migrations 106–107). `--reactivate` for retired policies (#188).
+- Portable MCP tool naming, giving 60 tools in each naming profile (#186).
+- Native Windows and macOS acceptance workflow (#216).
+
+### Changed
+- Incremental analysis: dependency-aware AST and disk caching, delta graph persistence, and a Talon governance cache (#198). Cached Go export data, parallel TypeScript parsing and batched database writes (#200).
+- Offline Go `replace` and `GOMODCACHE` dependencies are resolved, and unresolved imports are reported explicitly (#194).
+- A policy whose scope is absent now returns INCONCLUSIVE instead of passing (#188).
+- The starter policy's reason text now reads "Requires human review before merge". The earlier co-sign wording described a mechanism that did not exist; the predicate is unchanged.
+
+### Fixed
+- Stale authorization: a policy or graph change made during a write-mode evaluation can no longer yield a stale ALLOW or seal a ledger leaf for an invalid decision (#215).
+- Merkle genesis: two concurrent first appends no longer conflict (#215).
+- Knowledge is bound to its repository, evidence errors fail closed, and stale contracts are reported as inapplicable (#215).
+- Tenant and workspace isolation now fails closed across MCP tools and session resume, and the path filter is anchored (#186, #195).
+- TypeScript and JavaScript: literal, type-only and cross-extension imports are extracted (#196), including in the static (no-cgo) release parser (#217).
+- The dynamic-import diagnostic no longer reports false positives on strings and regexes (#192). Fixture filters match repository-relative paths only (#193).
+- Hygiene reports leave test suites out of duplicate and dead-symbol findings (#187).
+- `garuda doctor` detects Antigravity's portable MCP profile (#189).
+- Binary provenance is now reliable when built from a git worktree (#203). Native PostgreSQL installer provisioning is fixed (#167, #173).
+- Test tooling can no longer write to a non-disposable database (#202, #205, #207).
+
+### Upgrade
+- Migrations 106–111. Back up PostgreSQL first. The upgrade from the v1.9.16 schema, and a second run of it, were verified on PostgreSQL 16.
 
 ## [v1.9.15] - 2026-12-04 — PR Change Brief, P11 Change History, P12 Reports & Briefs, MCP OAuth 2.1 & Offline Access Keys
 

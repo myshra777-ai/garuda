@@ -41,7 +41,7 @@
 **Garuda is an institutional software intelligence, knowledge and governance platform.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
 
 - [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
-- [Release history](https://github.com/myshra777-ai/garuda/releases) — stable and historical prerelease downloads, including the December policy and distribution corrections.
+- [Release history](https://github.com/myshra777-ai/garuda/releases) — all stable releases and earlier prereleases. Read the [v2.0.0 release notes](RELEASE_NOTES.md) for what changed since v1.9.16.
 - [Documentation hub](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Quick start](QUICKSTART.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
 - [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Garuda progress over time](GARUDA_PROGRESS.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 
@@ -71,7 +71,7 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 | Edition | Availability | What it is for |
 |---|---|---|
-| **Engine — free, Apache-2.0** | Stable release; historical RC1 evidence available | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
+| **Engine — free, Apache-2.0** | Stable v2.0.0 (15 December 2026) | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
 | **Teams — paid** | Design-partner track; commercial acceptance pending | Organization-level ownership, GitHub App checks, approval and evidence management; AWS Cloud Intelligence in development/early access |
 | **Harness — paid** | Development candidate; commercial acceptance pending | Bounded agent execution, role and budget controls, manifests, recovery and Teams coordination |
 | **Knowledge Base — separate commercial subscription** | Planned; foundations implemented in Engine, Teams and Harness | Permission-aware, event-driven institutional memory linked to current software evidence; approval-based access |
@@ -85,7 +85,7 @@ Commercial features in a dashboard preview or repository do not imply production
 
 ![Measured engineering progress](assets/garuda-evidence-dec11.svg)
 
-**30 repositories. Eight competing tools. Four comparative languages.** The expanded programme includes 29 external repositories and Garuda itself. The repaired development candidate and published stable artifact remain distinct.
+**30 repositories. Eight competing tools. Four comparative languages.** The expanded programme includes 29 external repositories and Garuda itself. These figures were measured on development candidates before v2.0.0. They are regression and research results, not measurements of the v2.0.0 artifact.
 
 | Evidence | Recorded result |
 |---|---|

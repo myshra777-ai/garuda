@@ -4,11 +4,42 @@ Each Garuda release records user-visible capability boundaries, changes, verific
 
 ---
 
-## Development after v1.9.16 (not a stable release entry)
+## v2.0.0 — 2026-12-15 (JavaScript support, incremental analysis, integrity repairs, repository knowledge)
 
-[Garuda progress over time](../GARUDA_PROGRESS.md) documents RC1, subsequent research and merged AGY changes. The December 11 cumulative [#195](https://github.com/myshra777-ai/garuda/pull/195) source update is merged, with four successful PR workflows. It includes extraction, local knowledge retrieval, incremental indexing, policy and continuity improvements. This is not a new stable release entry. See [dated engineering evidence](benchmarks/DECEMBER_2026_UPDATE.md) and the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest).
+This is the first stable Engine release since v1.9.16. It replaces the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md), and the changes are listed in the [changelog](../CHANGELOG.md#v200---2026-12-15--javascript-support-incremental-analysis-integrity-repairs-repository-knowledge).
 
-On 12 December, [#202](https://github.com/myshra777-ai/garuda/pull/202) and [#203](https://github.com/myshra777-ai/garuda/pull/203) were merged, covering test/database safety and build provenance respectively. Merged source does not establish deployed or stable-artifact acceptance. The published stable release at this audit was 1.9.16; the current source version metadata names 2.0.0. Treat GitHub release status and artifact identity separately from source version metadata. No new stable release is announced here.
+### 1. What was broken
+- **Stale ALLOW.** A policy or graph change made during a write-mode evaluation could produce a stale ALLOW and seal a ledger entry for an invalid decision. This was found by the G2 boundary fixtures.
+- **Ledger genesis conflict.** Two concurrent first appends to a new Merkle ledger could collide on the genesis root.
+- **Ungated store tests.** Four legacy store tests were never run by CI.
+- **Unverified release parser.** The static (no-cgo) release parser had no evidence for type-only TypeScript imports.
+
+### 2. What changed
+- **Evaluation and publication.** Write-mode evaluation pins the selected policy and rechecks sources and evidence before staging and before commit. It seals the registry, the root, the leaves and the evaluation rows in one transaction (#215).
+- **Genesis root.** It is written with `ON CONFLICT DO NOTHING` and re-read `FOR UPDATE` (#215).
+- **Store tests.** The legacy store tests run against disposable databases, and a native Windows and macOS acceptance workflow was added (#216).
+- **Analysis and tooling.**
+  - Type-only imports are handled in the no-cgo parser (#217).
+  - Offline Go dependency resolution (#194).
+  - Policy scope and fixture-path corrections (#188, #193).
+  - Test-database safety (#202, #205, #207).
+
+### 3. New capability
+- JavaScript analysis (#190).
+- Repository documentation knowledge with token-bounded retrieval (#197).
+- Incremental analysis and caching (#198, #200).
+- Continuity Envelope validation (#199).
+- Portable MCP tool naming (#186).
+- Per-workspace policy registry.
+
+### 4. Verification and release status
+- **Strict release evaluation, `v1.9.16...d1efaaa`.**
+  - Run on six targets, in the shipped `CGO_ENABLED=0` configuration.
+  - Every target returned REVIEW, with 0 net-new violations and 13 of 13 policies ALLOW.
+  - Coverage was PARTIAL: 126 of 379 changed files analysed.
+- **Expected-test check.** 212 of 212 tests passed.
+- **Upgrade from the v1.9.16 schema.** Clean, and a second run was clean too.
+- **Limits.** Talon does not index test files (#208). SQL and shell files are not analysed. One repository per workspace.
 
 ## v1.9.16 — 2026-12-04 (P5 Contract Intelligence, P7 Runtime OTel Reconciliation, 60 MCP Tools & Truth Sync)
 

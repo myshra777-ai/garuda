@@ -20,7 +20,7 @@ Updated 11 December 2026. This matrix describes intended packaging and present a
 | Individual receipt-bound approvals and independent trust | Local evidence only | Candidate; security gates open | Teams integration | Planned |
 | Bounded role/budget execution and portable run manifests | MCP tools and hooks | Dispatch integration | Candidate | Planned |
 | Local recovery, leases and restart deduplication | — | — | Candidate; local controls tested | Planned |
-| Local repository document retrieval (expanded) | Merged development source | Uses Engine | Uses Engine | Uses Engine |
+| Local repository document retrieval (expanded) | Released in v2.0.0 | Uses Engine | Uses Engine | Uses Engine |
 | Versioned organizational directives | Local evidence only | Candidate | Teams integration | Planned |
 | Governed portable continuity | Local primitives | Teams integration | Candidate | Planned |
 | Knowledge Base, permission-aware decision memory | — | Separate planned subscription | Separate planned subscription | Separate planned subscription |
