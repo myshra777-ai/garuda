@@ -8,7 +8,7 @@
 
 ![Garuda capability boundaries](../assets/garuda-platform-dec11.svg)
 
-The current stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (15 December 2026), which includes the December 11 source changes. The matrices below document supported behavior and verification tiers. Recorded Engine scope and 100% known-fixture results are not universal production guarantees. Release verification is in the [release notes](../RELEASE_NOTES.md), and candidate research is in the [December evidence](benchmarks/DECEMBER_2026_UPDATE.md).
+The current stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (published 14 December 2026), which includes the December 11 source changes. The matrices below document supported behavior and verification tiers. Recorded Engine scope and 100% known-fixture results are not universal production guarantees. Release verification is in the [release notes](../RELEASE_NOTES.md), and candidate research is in the [December evidence](benchmarks/DECEMBER_2026_UPDATE.md).
 
 | Merged development capability | Verified research scope |
 |---|---|
@@ -34,7 +34,7 @@ The current stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/rel
 | **Python AST, Alias & Instance Call Graph** | **Recorded Engine scope** | `Multi-Repo Corpus + Alias/Receiver Tests` | Modules, classes, methods, functions, `import X as Y`, `from X import Y as Z`, and `self.attr.method()` / instance calls (`0.95` confidence) | `Deterministic SHA-1 UUID` |
 | **TypeScript Tree-Sitter & Pure-Go (`!cgo`) AST Graph** | **Recorded Engine scope** | `Tree-sitter (cgo) + Pure-Go Lexical/Scope (!cgo)` | Interfaces, classes, functions, named/namespace import aliases (`import { X as Y }`, `import * as NS`), `new Class()` instance calls (`0.95` confidence, zero C compiler needed) | `Deterministic SHA-1 UUID` |
 | **Java Pure-Go AST, Spring/Jakarta DI & Call Graph** | 🟢 **Beta** | `internal/ast/java + Maven/Gradle Tests` | Classes, interfaces, methods, annotations (`@Autowired`, `@Service`, `@Repository`), `JAVA_IMPORT` / `JVM_IMPORT` resolution, interface implementation, and constructor/field DI calls (`0.95` confidence, `CGO_ENABLED=0`) | `Deterministic SHA-1 UUID` |
-| **Cross-Repository Dependency Resolution** | **Recorded Engine scope** | `Postgres Workspace Symbol Cache` | Multi-repository module path and symbol bridge mapping within a workspace | `Workspace Isolation` |
+| **Cross-Repository Dependency Resolution** | **Not supported as a general v2.0.0 workspace feature** | Historical research only | One repository per workspace; multiple enabled repositories fail closed | `Workspace Isolation` |
 
 ---
 
