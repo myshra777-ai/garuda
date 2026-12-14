@@ -74,7 +74,7 @@ jobs:
           EOF
 
       - name: Unit tests (database-free suites)
-        run: go test -count=1 ./internal/talon/ ./internal/diff/ ./internal/policy/ ./internal/analyzer/... ./cmd/garuda-mcp/
+        run: go test -count=1 ./internal/talon/ ./internal/diff/ ./internal/policy/ ./internal/analyzer/... ./internal/ast/... ./cmd/garuda-mcp/
 
       - name: Native executable and MCP stdio smoke
         run: |
