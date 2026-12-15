@@ -4,6 +4,30 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+## [v2.1.0] - 2026-12-16 — Every language in a repository, Talon beyond Go, test-file evidence, release check in CI
+
+A correctness release: Engine now sees more of each repository, and release evidence is produced in CI.
+
+### Added
+- Every supported language present in a repository is analysed into one graph; detection uses source files and nested project markers, not only the root marker (#223).
+- Static test-file evidence: `talon guard`, `garuda check` and `garuda pr-brief` report each changed Go test file's build inclusion under the active GOOS/GOARCH/cgo/tags, its Test/Benchmark/Fuzz/Example identities and SHA-256 (#226, #233). Report-only; no gate reads it yet (#208).
+- CI test-evidence workflow: every pull request runs exactly the tests its changed Go test files define, uncached, and writes a receipt bound to the head commit and file hashes; a skipped, failed, missing or cached test fails the job (#227).
+- Release check in CI (`release-check.yml`, `release` label): strict evaluation on six targets in the shipped no-cgo configuration, expected tests since the last release, schema upgrade from the last release, and nine G2 boundary cases (#230).
+
+### Fixed
+- Talon publishes and guards graphs for repositories without Go; previously every guard on a TypeScript, Python or Java repository returned BLOCK with INCONCLUSIVE coverage (#224).
+- Entity rows for Go files record language `go` on every write path; the full save stored an empty value while incremental sync stored `go` (#231).
+
+### Changed
+- Documentation presents one repository per workspace as the Engine/Teams edition boundary (#225); limitations updated (#221).
+
+### Known limits
+- Test files remain coverage gaps in the strict gate until test-aware gate evidence ships (#208 phase 2).
+- Merged multi-language graphs collapse exact duplicate relationships (#232).
+
+### Upgrade
+- No new migrations. Back up PostgreSQL first; re-run `garuda analyze --save` to pick up newly analysed languages.
+
 ## [v2.0.0] - 2026-12-14 — JavaScript support, incremental analysis, integrity repairs, repository knowledge
 
 Published on GitHub on 14 December 2026 (16:25 UTC); embedded release metadata retains the declared date of 15 December 2026. First stable Engine release since v1.9.16. It replaces the v2.0.0-rc.1 prerelease. Garuda Teams and Garuda Harness have separate release gates.

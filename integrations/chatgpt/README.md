@@ -18,7 +18,7 @@ Require an explicit server-side allowlist on both discovery and execution, not m
 
 Existing .codex-plugin/plugin.json, .mcp.json and server.json are local/stdio distribution. Six desktop skills are present. HTTP transport and OAuth discovery, dynamic registration, PKCE and signed credentials exist. Current consent requires an instance administrator token; credential identity is a client/workspace rather than individually authenticated user. Authorization-code consumption is in process memory, and secret rotation revokes credentials collectively. Do not reuse this flow as public multi-user sign-in without durable replay protection, individual identity, token audience/issuer checks, revocation and cross-tenant acceptance. Read-only dispatch currently rejects classified mutations but tools/list exposes the complete registry.
 
-Engine v2.0.0 is the stable release this integration targets. Before hosting, verify the published artifact and its exact SHA against the [release](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0). No runtime tests executed in this audit.
+Engine v2.1.0 is the stable release this integration targets. Before hosting, verify the published artifact and its exact SHA against the [release](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0). No runtime tests executed in this audit.
 
 ## Public submission checklist
 

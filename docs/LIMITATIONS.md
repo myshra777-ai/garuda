@@ -1,6 +1,6 @@
 # What Garuda Can and Cannot Guarantee
 
-> Release scope: this page describes [Engine v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (published 14 December 2026). It supersedes the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. Teams and Harness commercial acceptance is separate; see the [research record](benchmarks/RESEARCH_RECORD.md).
+> Release scope: this page describes [Engine v2.1.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.1.0) (16 December 2026). Teams and Harness commercial acceptance is separate; see the [research record](benchmarks/RESEARCH_RECORD.md).
 
 Garuda is built around epistemic honesty: every check separates what was deterministically observed from what was inferred or could not be verified. This page documents the technical boundaries of the open-source Garuda Engine (check your installed release), **Garuda Teams**, and **Garuda Harness**.
 
@@ -15,11 +15,11 @@ Garuda is built around epistemic honesty: every check separates what was determi
 | **Agent enforcement** | Pre-edit and post-edit Talon hooks for Cursor, Claude Code, Codex, and Git. | Local developer/agent hooks can always be bypassed; required GitHub CI status checks are the actual merge enforcement boundary. |
 | **Cryptographic ledger** | Seals check receipts and revisions in a tamper-evident RFC 6962 Merkle tree. | Proves the integrity and reproducibility of recorded evidence—not the completeness or semantic perfection of the underlying analysis. |
 
-## v2.0.0 release boundaries
+## Current release boundaries
 
-- **Test files are not indexed by Talon.** Changes to `_test.go` files are reported as coverage gaps, not analysed. Test-aware evidence is tracked in [#208](https://github.com/myshra777-ai/garuda/issues/208). CI test runs remain the evidence for test code.
+- **Test files are reported, not yet used as gate evidence.** `talon guard`, `garuda check` and `garuda pr-brief` list each changed Go test file with its build inclusion and test identities, and CI runs exactly those tests and records a receipt. Test files still count as coverage gaps in the gate until test-aware gate evidence ships ([#208](https://github.com/myshra777-ai/garuda/issues/208)).
 - **Some languages are not analysed.** SQL, shell, Ruby and PowerShell files are reported as languages Garuda does not analyse yet. Java remains beta.
-- **Analysis covers one language per repository.** `garuda analyze` checks the repository root for a project marker, in this order: Go (`go.mod`), TypeScript or JavaScript, Python, Java. It analyses the first language it finds, so a Go repository's TypeScript or Python files are reported as unresolved coverage gaps. The one exception: a TypeScript or JavaScript project with Python files gets both analysed. This applies to v2.0.0. Analysis of every supported language in a repository is merged for the next release ([#223](https://github.com/myshra777-ai/garuda/pull/223)).
+- **Merged multi-language graphs collapse duplicate edges.** Every supported language in a repository is analysed into one graph. When several languages are merged, exact duplicate relationships (same source, target and type, e.g. one import on two lines) keep only one evidence line; single-language Python analyses keep both ([#232](https://github.com/myshra777-ai/garuda/issues/232)). No distinct dependency is lost.
 - **One repository per workspace.** Each Engine workspace analyses a single repository, and multiple enabled repositories fail closed. Cross-repository analysis and the organization-wide graph are part of [Garuda Teams](PAID_TIERS_AND_CAPABILITIES.md).
 - **ADR-0004.** Two claims recovered from history have no established origin.
 - **The strict gate can return REVIEW for partial coverage.** It did so on Garuda's own `v1.9.16...v2.0.0` diff, with 0 net-new violations: 126 of 379 changed files were analysed, and most of the rest were test files, scripts and unsupported languages. Treat REVIEW on your repositories the same way, and inspect the coverage gaps before merging.

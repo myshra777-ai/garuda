@@ -4,6 +4,32 @@ Each Garuda release records user-visible capability boundaries, changes, verific
 
 ---
 
+## v2.1.0 — 2026-12-16 (every language in a repository, Talon beyond Go, test-file evidence, release check in CI)
+
+The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md); the changes are listed in the [changelog](../CHANGELOG.md).
+
+### 1. What was broken
+- **One language per repository.** v2.0.0 analysed only the first language detected at the repository root, so a Go repository's TypeScript and Python files were coverage gaps.
+- **Talon on repositories without Go.** Talon could not publish a graph for TypeScript, Python or Java repositories, so every guard there returned BLOCK.
+- **Inconsistent language values.** Go entity rows were written with an empty language on full saves.
+
+### 2. What changed
+- Multi-language detection and merging (#223).
+- A language-neutral source digest (#224).
+- One rule for the stored entity language (#231).
+
+### 3. What new capability was introduced
+- Static test-file evidence in guard, check and the PR brief (#226, #233).
+- CI test-evidence receipts (#227).
+- The release check in CI (#230).
+
+### 4. Verification and release status
+- The release check ran in CI on the release pull request.
+- **Frozen-corpus A/B** (12 repositories, v2.0.0 vs main):
+  - fingerprints are identical wherever no language was added;
+  - main is deterministic, 3/3 runs;
+  - no entity or distinct relationship was lost.
+
 ## v2.0.0 — 2026-12-14 (GitHub publication) (JavaScript support, incremental analysis, integrity repairs, repository knowledge)
 
 The signed/tagged distribution retains its declared release metadata date of 2026-12-15; GitHub published the release on 2026-12-14 at 16:25 UTC. This is the first stable Engine release since v1.9.16. It replaces the [v2.0.0-rc.1](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0-rc.1) prerelease. The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md), and the changes are listed in the [changelog](../CHANGELOG.md#v200---2026-12-14--javascript-support-incremental-analysis-integrity-repairs-repository-knowledge).

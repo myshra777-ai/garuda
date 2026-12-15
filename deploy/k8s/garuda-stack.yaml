@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: garuda-api
-        image: ghcr.io/myshra777-ai/garuda:v2.0.0
+        image: ghcr.io/myshra777-ai/garuda:v2.1.0
         ports:
         - containerPort: 8080
         securityContext:
