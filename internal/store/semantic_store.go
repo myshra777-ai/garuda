@@ -196,7 +196,7 @@ func (s *PostgresStore) SaveEntities(
 			entity.Name, string(entity.Kind), entity.Package,
 			entity.PackagePath, entity.ModulePath, entity.ReceiverType,
 			entity.File, commitSHA, line, entity.LineStart, entity.LineEnd,
-			entity.Signature, fieldsJSON, methodsJSON, entity.Exported, entity.Language,
+			entity.Signature, fieldsJSON, methodsJSON, entity.Exported, storedEntityLanguage(entity.Language, entity.File),
 			entity.Generated || analyzer.IsGeneratedPath(entity.File),
 		)
 		if err != nil {
@@ -332,7 +332,7 @@ func (s *PostgresStore) SaveSemanticGraph(
 			entity.Name, string(entity.Kind), entity.Package,
 			entity.PackagePath, entity.ModulePath, entity.ReceiverType,
 			entity.File, commitSHA, line, entity.LineStart, entity.LineEnd,
-			entity.Signature, fieldsJSON, methodsJSON, entity.Exported, entity.Language,
+			entity.Signature, fieldsJSON, methodsJSON, entity.Exported, storedEntityLanguage(entity.Language, entity.File),
 			entity.Generated || analyzer.IsGeneratedPath(entity.File),
 		)
 
@@ -1307,7 +1307,7 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 			fieldsJSON:  fieldsJSON,
 			methodsJSON: methodsJSON,
 			isExported:  entity.Exported,
-			language:    entity.Language,
+			language:    storedEntityLanguage(entity.Language, entity.File),
 			isGenerated: entity.Generated || analyzer.IsGeneratedPath(entity.File),
 		}
 		if prevIdx, dup := entityIdxByID[entityID]; dup {
@@ -1497,4 +1497,16 @@ func (s *PostgresStore) SaveIncrementalSemanticGraph(
 		slog.Warn("Cross-repo detection failed during incremental sync", "error", err)
 	}
 	return stats, nil
+}
+
+// storedEntityLanguage is the language recorded for an entity row. The Go
+// analyzer leaves Entity.Language empty, which keeps Go graph fingerprints
+// unchanged; the row records "go" for .go files so every write path stores the
+// same value. Other files keep exactly what their analyzer reported, so an
+// empty language is never relabelled as Go.
+func storedEntityLanguage(language, file string) string {
+	if language == "" && strings.HasSuffix(file, ".go") {
+		return "go"
+	}
+	return language
 }
