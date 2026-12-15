@@ -138,6 +138,11 @@ func checkoutPaths(ctx context.Context, root string) ([]string, error) {
 			paths[string(name)] = true
 		}
 	}
+	if !hasGoWorkspaceMarker(root) {
+		// No Go workspace: Git's tracked and untracked, non-ignored files are
+		// every analyzer input, so they alone bind the digest.
+		return sortedPaths(paths), nil
+	}
 	ws, err := analyzer.DiscoverWorkspace(root)
 	if err != nil {
 		return nil, err
@@ -167,13 +172,27 @@ func checkoutPaths(ctx context.Context, root string) ([]string, error) {
 		}
 	}
 	paths["go.work"], paths["go.work.sum"] = true, true
+	return sortedPaths(paths), nil
+}
+
+// hasGoWorkspaceMarker reports whether root holds a go.mod or go.work. With
+// one, Go workspace discovery must succeed or the digest fails closed.
+func hasGoWorkspaceMarker(root string) bool {
+	for _, name := range []string{"go.mod", "go.work"} {
+		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func sortedPaths(paths map[string]bool) []string {
 	ordered := make([]string, 0, len(paths))
 	for path := range paths {
 		ordered = append(ordered, path)
 	}
 	sort.Strings(ordered)
-
-	return ordered, nil
+	return ordered
 }
 
 // compareGitContent hashes raw files rather than depending on the Git stat cache,
