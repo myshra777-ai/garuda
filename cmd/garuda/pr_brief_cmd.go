@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/briefing"
 	"github.com/myshra777-ai/garuda/internal/diff"
 	"github.com/myshra777-ai/garuda/internal/impact"
@@ -132,6 +133,7 @@ owners, and renders a concise Markdown or JSON PR Change Brief.`,
 				}
 			}
 			cov = talon.ComputeEvidenceCoverage(covIn)
+			cov.TestEvidence = talon.CollectTestEvidence(absDir, covIn.ChangedFiles, analyzer.ResolveBuildContext(absDir, "", wsName, nil))
 		}
 
 		cfg := impact.DefaultServiceTraceConfig()
@@ -169,6 +171,9 @@ owners, and renders a concise Markdown or JSON PR Change Brief.`,
 			ServiceTrace:     trace,
 			ReproduceCommand: fmt.Sprintf("garuda pr-brief --workspace %s", wsName),
 		})
+		if cov != nil && cov.TestEvidence != nil {
+			brief.TestEvidence = cov.TestEvidence
+		}
 
 		var outBytes []byte
 		if prBriefJSONFlag {
