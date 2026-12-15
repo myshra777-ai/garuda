@@ -42,7 +42,16 @@ v2.1.0 is a correctness release. Engine now analyses more of each repository, Ta
 
 ## 3. Verification
 
-**Release check (CI, release pull request):** see section 3a, recorded from the run on the release pull request.
+**Release check (CI, release pull request #235, head `579bea9`, against v2.0.0):**
+
+| Target | Outcome | Policy | Coverage | Analysed | Net-new |
+|---|---|---|---|---|---|
+| linux/amd64 · linux/arm64 · darwin/amd64 · darwin/arm64 · windows/amd64 · windows/arm64 | REVIEW | ALLOW (13/13) | PARTIAL | 21/70 | 0 |
+
+- **Strict evaluation:** every target was indexed fresh and evaluated in the shipped no-cgo configuration. REVIEW comes from partial coverage; there was no BLOCK and no net-new violation.
+- **Expected tests:** all 16 tests defined in Go test files changed since v2.0.0 passed, uncached. The receipt qualifies.
+- **Schema upgrade:** upgrading from the v2.0.0 migrator succeeded, a second run was clean, and the fixture was preserved.
+- **G2 boundary cases:** 9/9 passed. No stale ALLOW, and no ledger leaf was sealed for an invalid decision.
 
 **Frozen-corpus A/B, v2.0.0 vs main** (`e6f7fdb`; linux/amd64, `CGO_ENABLED=0`; corpus `docs/benchmarks/phase-eight-engine/corpus.json`; 1 run with v2.0.0, 3 with main):
 
