@@ -386,18 +386,21 @@ func handleAnalyze(path string) {
 		goModPresent = true
 	}
 
-	switch {
-	case goModPresent:
-		if saveFlag || workspaceFlag != "" || repoFlag != "" {
-			checkout, _ = talon.ResolveCheckout(ctx, absPath)
-			if checkout.Root != "" {
-				sourceDigest, err = talon.CheckoutSourceDigest(ctx, checkout.Root)
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "Cannot bind analysis inputs: %v\n", err)
-					os.Exit(1)
-				}
+	// Bind the checkout and its source digest before analysis for every
+	// language, so the Talon graph can be published for non-Go repositories too.
+	if saveFlag || workspaceFlag != "" || repoFlag != "" {
+		checkout, _ = talon.ResolveCheckout(ctx, absPath)
+		if checkout.Root != "" {
+			sourceDigest, err = talon.CheckoutSourceDigest(ctx, checkout.Root)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Cannot bind analysis inputs: %v\n", err)
+				os.Exit(1)
 			}
 		}
+	}
+
+	switch {
+	case goModPresent:
 		fmt.Printf("🔍 Analyzing Go workspace %s...\n", absPath)
 		wsMeta, err := analyzer.DiscoverWorkspace(absPath)
 		if err != nil {
