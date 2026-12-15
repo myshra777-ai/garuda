@@ -1,0 +1,226 @@
+name: Release check
+
+# Release-candidate evidence in CI (Engine roadmap E1d, issue #228). Runs on pull
+# requests labelled "release" and on demand. Against the previous stable tag it
+# runs:
+# - the strict evaluation on all six release targets, in the shipped
+#   CGO_ENABLED=0 configuration;
+# - the expected-test check for every changed Go test file;
+# - the schema upgrade from the previous release;
+# - the G2 boundary cases (no stale ALLOW, no leaf sealed for an invalid
+#   decision).
+# Each job uses its own job-scoped PostgreSQL database.
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened, labeled ]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Base ref (default: latest stable tag before HEAD)"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+  GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
+
+jobs:
+  base:
+    name: Resolve release base
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.base.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - id: base
+        run: |
+          ref="${{ inputs.base }}"
+          if [ -z "$ref" ]; then
+            ref=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' HEAD)
+          fi
+          git rev-parse --verify "$ref^{commit}" >/dev/null
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "Release base: \`$ref\`" >> "$GITHUB_STEP_SUMMARY"
+
+  strict:
+    name: Strict evaluation (6 targets, no-cgo)
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: garuda_test
+        ports: [ "5433:5432" ]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: true
+      - name: Build release binaries (CGO_ENABLED=0)
+        run: mkdir -p "$RUNNER_TEMP/bin" && for b in garuda migrate; do go build -o "$RUNNER_TEMP/bin/$b" "./cmd/$b"; done
+      - name: Create job-scoped database
+        run: |
+          echo "DATABASE_URL=postgres://test:test@localhost:5433/garuda_ci_${GITHUB_RUN_ID}_strict?sslmode=disable" >> "$GITHUB_ENV"
+          psql "postgres://test:test@localhost:5433/garuda_test?sslmode=disable" -X -q -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE \"garuda_ci_${GITHUB_RUN_ID}_strict\";"
+      - name: Strict evaluation
+        run: scripts/ci/release_check.sh strict "${{ needs.base.outputs.ref }}" "$RUNNER_TEMP/bin" "$RUNNER_TEMP/strict"
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/strict/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-check-strict
+          path: ${{ runner.temp }}/strict/
+          if-no-files-found: warn
+
+  expected-tests:
+    name: Expected tests since base
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: garuda_test
+        ports: [ "5433:5432" ]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: true
+      - name: Create job-scoped database
+        run: |
+          echo "GARUDA_CI_DB=garuda_ci_${GITHUB_RUN_ID}_tests" >> "$GITHUB_ENV"
+          psql "postgres://test:test@localhost:5433/garuda_test?sslmode=disable" -X -q -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE \"garuda_ci_${GITHUB_RUN_ID}_tests\";"
+      - name: Apply migrations
+        env:
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
+        run: go run ./cmd/migrate
+      - name: Plan and run expected tests
+        env:
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
+          GARUDA_TEST_DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
+        run: |
+          go run ./scripts/ci/testevidence plan -base "${{ needs.base.outputs.ref }}" -out "$RUNNER_TEMP/test-plan.json"
+          go run ./scripts/ci/testevidence run -plan "$RUNNER_TEMP/test-plan.json" \
+            -results "$RUNNER_TEMP/test-results.json" -out "$RUNNER_TEMP/test-receipt.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-check-expected-tests
+          path: |
+            ${{ runner.temp }}/test-plan.json
+            ${{ runner.temp }}/test-results.json
+            ${{ runner.temp }}/test-receipt.json
+          if-no-files-found: warn
+
+  upgrade:
+    name: Schema upgrade from base
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: garuda_test
+        ports: [ "5433:5432" ]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: true
+      - name: Build current migrator
+        run: mkdir -p "$RUNNER_TEMP/bin" && go build -o "$RUNNER_TEMP/bin/migrate" ./cmd/migrate
+      - name: Create job-scoped database
+        run: |
+          echo "DATABASE_URL=postgres://test:test@localhost:5433/garuda_ci_${GITHUB_RUN_ID}_upgrade?sslmode=disable" >> "$GITHUB_ENV"
+          psql "postgres://test:test@localhost:5433/garuda_test?sslmode=disable" -X -q -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE \"garuda_ci_${GITHUB_RUN_ID}_upgrade\";"
+      - name: Upgrade
+        run: scripts/ci/release_check.sh upgrade "${{ needs.base.outputs.ref }}" "$RUNNER_TEMP/bin" "$RUNNER_TEMP/upgrade"
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/upgrade/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  g2-boundaries:
+    name: G2 boundary (${{ matrix.case }})
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [ evaluation-document, policy-after-read, graph-same-count, receipt-publication,
+                cached-adr, concurrent-retirement, multi-repository, stale-contract, interrupted-publication ]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: garuda_test
+        ports: [ "5433:5432" ]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: true
+      - name: Build binaries (CGO_ENABLED=0)
+        run: mkdir -p "$RUNNER_TEMP/bin" && for b in garuda garuda-mcp migrate; do go build -o "$RUNNER_TEMP/bin/$b" "./cmd/$b"; done
+      - name: Create job-scoped database
+        run: |
+          label=$(echo "${{ matrix.case }}" | tr '-' '_')
+          echo "DATABASE_URL=postgres://test:test@localhost:5433/garuda_ci_${GITHUB_RUN_ID}_g2_${label}?sslmode=disable&connect_timeout=3" >> "$GITHUB_ENV"
+          psql "postgres://test:test@localhost:5433/garuda_test?sslmode=disable" -X -q -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE \"garuda_ci_${GITHUB_RUN_ID}_g2_${label}\";"
+      - name: Migrate
+        run: '"$RUNNER_TEMP/bin/migrate"'
+      - name: Run boundary case
+        run: |
+          mkdir -p "$RUNNER_TEMP/g2"
+          python3 test/g2/boundaries.py "$RUNNER_TEMP/bin" "$RUNNER_TEMP/g2" "${{ matrix.case }}" | tee "$RUNNER_TEMP/g2-result.json"
+          grep -q '"status": "ORACLE_PASSED"' "$RUNNER_TEMP/g2-result.json"
