@@ -34,7 +34,7 @@ The current stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/rel
 | **Python AST, Alias & Instance Call Graph** | **Recorded Engine scope** | `Multi-Repo Corpus + Alias/Receiver Tests` | Modules, classes, methods, functions, `import X as Y`, `from X import Y as Z`, and `self.attr.method()` / instance calls (`0.95` confidence) | `Deterministic SHA-1 UUID` |
 | **TypeScript Tree-Sitter & Pure-Go (`!cgo`) AST Graph** | **Recorded Engine scope** | `Tree-sitter (cgo) + Pure-Go Lexical/Scope (!cgo)` | Interfaces, classes, functions, named/namespace import aliases (`import { X as Y }`, `import * as NS`), `new Class()` instance calls (`0.95` confidence, zero C compiler needed) | `Deterministic SHA-1 UUID` |
 | **Java Pure-Go AST, Spring/Jakarta DI & Call Graph** | 🟢 **Beta** | `internal/ast/java + Maven/Gradle Tests` | Classes, interfaces, methods, annotations (`@Autowired`, `@Service`, `@Repository`), `JAVA_IMPORT` / `JVM_IMPORT` resolution, interface implementation, and constructor/field DI calls (`0.95` confidence, `CGO_ENABLED=0`) | `Deterministic SHA-1 UUID` |
-| **Cross-Repository Dependency Resolution** | **Not supported as a general v2.0.0 workspace feature** | Historical research only | One repository per workspace; multiple enabled repositories fail closed | `Workspace Isolation` |
+| **Cross-Repository Dependency Resolution** | **Garuda Teams capability; not in Engine** | Historical research only | Engine: one repository per workspace, and multiple enabled repositories fail closed. See [editions](PAID_TIERS_AND_CAPABILITIES.md). | `Workspace Isolation` |
 
 ---
 

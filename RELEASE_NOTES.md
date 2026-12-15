@@ -48,7 +48,7 @@ This is the first stable Engine release since v1.9.16. It replaces the v2.0.0-rc
 
 - **Test files are not indexed by Talon.** Changes to `_test.go` files are shown as coverage gaps, not analysed. Test-aware evidence is tracked in #208. CI test runs remain the evidence for test code.
 - **Some languages are not analysed.** SQL, shell, Ruby and PowerShell files are listed as "languages Garuda does not analyze yet". Java remains beta.
-- **One repository per workspace.** Multiple enabled repositories fail closed. General multi-repository support is not claimed.
+- **One repository per workspace.** Each Engine workspace analyses a single repository, and multiple enabled repositories fail closed. Cross-repository analysis and the organization-wide graph are part of [Garuda Teams](docs/PAID_TIERS_AND_CAPABILITIES.md).
 - **ADR-0004.** Two claims recovered from history have no established origin.
 - **A partial-coverage result is not a pass.** Garuda's strict gate on its own `v1.9.16...v2.0.0` diff returns **REVIEW**:
   - 0 net-new violations;
