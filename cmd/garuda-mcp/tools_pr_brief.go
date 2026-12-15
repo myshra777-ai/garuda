@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/myshra777-ai/garuda/internal/analyzer"
 	"github.com/myshra777-ai/garuda/internal/briefing"
 	"github.com/myshra777-ai/garuda/internal/diff"
 	"github.com/myshra777-ai/garuda/internal/impact"
@@ -211,6 +212,7 @@ func (s *MCPServer) handlePRBrief(args map[string]interface{}) (interface{}, err
 			}
 		}
 		cov = talon.ComputeEvidenceCoverage(covIn)
+		cov.TestEvidence = talon.CollectTestEvidence(repoDir, covIn.ChangedFiles, analyzer.ResolveBuildContext(repoDir, "", wsName, nil))
 	}
 
 	cfg := impact.DefaultServiceTraceConfig()
@@ -259,6 +261,9 @@ func (s *MCPServer) handlePRBrief(args map[string]interface{}) (interface{}, err
 		ServiceTrace:     trace,
 		ReproduceCommand: repro,
 	})
+	if cov != nil && cov.TestEvidence != nil {
+		brief.TestEvidence = cov.TestEvidence
+	}
 
 	format, _ := args["format"].(string)
 	format = strings.ToLower(strings.TrimSpace(format))

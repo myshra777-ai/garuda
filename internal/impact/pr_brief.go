@@ -32,6 +32,9 @@ type PRChangeBrief struct {
 	MerkleBlockHeight  *int64               `json:"merkle_block_height,omitempty"`
 	ReproduceCommand   string               `json:"reproduce_command,omitempty"`
 	GeneratedAt        string               `json:"generated_at"`
+	// TestEvidence is Talon's static, report-only evidence for changed Go test
+	// files (talon.TestEvidence; untyped here because talon imports impact).
+	TestEvidence any `json:"test_evidence,omitempty"`
 }
 
 // PRChangeBriefInput collects the inputs needed to build a PRChangeBrief.
