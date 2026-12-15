@@ -39,7 +39,7 @@ The signed/tagged distribution retains its declared release metadata date of 202
   - Coverage was PARTIAL: 126 of 379 changed files analysed.
 - **Expected-test check.** 212 of 212 tests passed.
 - **Upgrade from the v1.9.16 schema.** Clean, and a second run was clean too.
-- **Limits.** Talon does not index test files (#208). SQL and shell files are not analysed. One repository per workspace.
+- **Limits.** Talon does not index test files (#208). SQL and shell files are not analysed. Engine workspaces hold one repository; cross-repository analysis is a Garuda Teams capability.
 
 ## v1.9.16 — 2026-12-04 (P5 Contract Intelligence, P7 Runtime OTel Reconciliation, 60 MCP Tools & Truth Sync)
 

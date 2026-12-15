@@ -151,7 +151,7 @@ Rulebooks are first-class policy artifacts that live in Git alongside your code:
 
 ## 🏢 Monorepo setup (one repository per workspace)
 
-Engine v2.0.0 supports one repository per workspace; general cross-repository analysis is not available. For a single monorepo with 10+ microservices (`services/payments`, `services/orders`, `packages/core`), run:
+An Engine workspace holds one repository. Cross-repository analysis across an organization is part of [Garuda Teams](docs/PAID_TIERS_AND_CAPABILITIES.md). For a single monorepo with 10+ microservices (`services/payments`, `services/orders`, `packages/core`), run:
 
 ```bash
 ./bin/garuda monorepo init .
