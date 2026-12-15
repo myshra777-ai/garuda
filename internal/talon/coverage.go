@@ -37,6 +37,9 @@ type EvidenceCoverage struct {
 	PolicyDecisions      map[string]int      `json:"policy_decisions"`
 	Verdict              string              `json:"verdict"`
 	Gaps                 []string            `json:"gaps"`
+	// TestEvidence is static, report-only evidence for changed Go test files
+	// (#208 phase 1). Verdict and the coverage gate never read it.
+	TestEvidence *TestEvidence `json:"test_evidence,omitempty"`
 }
 
 // CoverageInputs is everything ComputeEvidenceCoverage needs, as plain

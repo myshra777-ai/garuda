@@ -1383,6 +1383,7 @@ func RunGuard(
 		covIn.PolicyDecisions = append(covIn.PolicyDecisions, string(ev.Decision))
 	}
 	verdict.EvidenceCoverage = ComputeEvidenceCoverage(covIn)
+	verdict.EvidenceCoverage.TestEvidence = CollectTestEvidence(absRepo, covIn.ChangedFiles, active)
 
 	// The effective decision accounts for what Garuda could not see: an
 	// ALLOW on a change it could not analyze is not passed through.
