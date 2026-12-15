@@ -377,6 +377,10 @@ func handleAnalyze(path string) {
 	var checkout store.TalonCheckout
 	var sourceDigest string
 
+	// covered records the language groups the primary branch below has already
+	// analysed; analyzer.MergeAdditionalLanguages adds every other one detected.
+	covered := map[string]bool{}
+
 	goModPresent := false
 	if _, err := os.Stat(filepath.Join(absPath, "go.mod")); err == nil {
 		goModPresent = true
@@ -429,6 +433,7 @@ func handleAnalyze(path string) {
 		}
 		result = goResult
 		language = "go"
+		covered[analyzer.LanguageGroupGo] = true
 
 	case analyzer.IsTypeScriptProject(absPath):
 		fmt.Printf("🟦 Analyzing TypeScript/JavaScript project %s...\n", absPath)
@@ -443,6 +448,7 @@ func handleAnalyze(path string) {
 		}
 		result = tsResult
 		language = "typescript"
+		covered[analyzer.LanguageGroupTypeScript] = true
 		if result.BuildContext != nil && result.BuildContext.Language == "javascript" {
 			language = "javascript"
 		}
@@ -450,6 +456,7 @@ func handleAnalyze(path string) {
 			len(result.Entities), len(result.Relationships))
 		// A TypeScript monorepo can keep its backend in Python (server/).
 		if analyzer.IsPythonProject(absPath) {
+			covered[analyzer.LanguageGroupPython] = true
 			if pyResult, err := analyzer.AnalyzePythonWorkspace(ctx, absPath); err == nil && len(pyResult.Entities) > 0 {
 				fmt.Printf("🐍 Also analysed Python code: %d entities, %d relationships\n", len(pyResult.Entities), len(pyResult.Relationships))
 				if len(pyResult.Entities) > len(tsResult.Entities) {
@@ -472,10 +479,12 @@ func handleAnalyze(path string) {
 		}
 		result = pyResult
 		language = "python"
+		covered[analyzer.LanguageGroupPython] = true
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
 		// A Python project can ship its frontend in the same repository.
 		if analyzer.IsTypeScriptProject(absPath) {
+			covered[analyzer.LanguageGroupTypeScript] = true
 			if tsResult, err := analyzer.AnalyzeTypeScriptWorkspace(ctx, absPath); err == nil && len(tsResult.Entities) > 0 {
 				fmt.Printf("🟦 Also analysed TypeScript code: %d entities, %d relationships\n", len(tsResult.Entities), len(tsResult.Relationships))
 				result = analyzer.MergeResults(result, tsResult)
@@ -495,6 +504,7 @@ func handleAnalyze(path string) {
 		}
 		result = javaResult
 		language = "java"
+		covered[analyzer.LanguageGroupJava] = true
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
 
@@ -511,6 +521,7 @@ func handleAnalyze(path string) {
 		}
 		result = jsResult
 		language = "javascript"
+		covered[analyzer.LanguageGroupTypeScript] = true
 		fmt.Printf("✓ %d entities, %d relationships extracted\n",
 			len(result.Entities), len(result.Relationships))
 
@@ -519,6 +530,21 @@ func handleAnalyze(path string) {
 		fmt.Fprintf(os.Stderr, "   Expected one of: go.mod, tsconfig.json, jsconfig.json, package.json (with TS/JS sources), pyproject.toml, setup.py, pom.xml, build.gradle, build.gradle.kts\n")
 		fmt.Fprintf(os.Stderr, "   (requirements.txt alone is not sufficient — it can appear in non-Python projects.)\n")
 		os.Exit(1)
+	}
+
+	// Every other supported language in the repository joins the same graph;
+	// otherwise its files would be reported as unresolved coverage gaps.
+	var languageReports []analyzer.LanguageGroupReport
+	result, languageReports = analyzer.MergeAdditionalLanguages(ctx, absPath, covered, result)
+	for _, r := range languageReports {
+		switch {
+		case r.Err != nil:
+			fmt.Fprintf(os.Stderr, "⚠️  %s analysis failed; its files stay unresolved coverage gaps: %v\n", r.Group, r.Err)
+		case r.Entities == 0:
+			fmt.Printf("   %s sources found but no entities extracted\n", r.Group)
+		default:
+			fmt.Printf("   ➕ Also analysed %s code: %d entities, %d relationships\n", r.Group, r.Entities, r.Relationships)
+		}
 	}
 
 	if n := analyzer.MarkLinguistGenerated(absPath, result); n > 0 {

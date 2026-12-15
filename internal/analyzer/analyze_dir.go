@@ -30,25 +30,45 @@ import (
 // caller that needs a *Result from a directory should use this function
 // and pass a context.
 func AnalyzeDirectory(ctx context.Context, path string) (*Result, error) {
+	res, primary, err := analyzePrimaryLanguage(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	// Every other supported language in the directory joins the same graph.
+	res, _ = MergeAdditionalLanguages(ctx, path, map[string]bool{primary: true}, res)
+	return res, nil
+}
+
+// analyzePrimaryLanguage analyses the directory's primary language, chosen by
+// project marker in the order Go, TypeScript/JavaScript, Python, Java.
+func analyzePrimaryLanguage(ctx context.Context, path string) (*Result, string, error) {
 	ws, err := DiscoverWorkspace(path)
 	if err == nil {
-		return AnalyzeWorkspaceWithOptions(ctx, ws, WorkspaceAnalysisOptions{
+		res, aerr := AnalyzeWorkspaceWithOptions(ctx, ws, WorkspaceAnalysisOptions{
 			Cache: NewMemoryPackageCache(),
 		})
+		return res, LanguageGroupGo, aerr
 	}
-	if IsTypeScriptProject(path) {
-		return AnalyzeTypeScriptWorkspace(ctx, path)
+	var res *Result
+	var group string
+	var aerr error
+	switch {
+	case IsTypeScriptProject(path):
+		res, aerr = AnalyzeTypeScriptWorkspace(ctx, path)
+		group = LanguageGroupTypeScript
+	case IsPythonProject(path):
+		res, aerr = AnalyzePythonWorkspace(ctx, path)
+		group = LanguageGroupPython
+	case IsJavaProject(path):
+		res, aerr = AnalyzeJavaWorkspace(ctx, path)
+		group = LanguageGroupJava
+	case IsJavaScriptProject(path):
+		res, aerr = AnalyzeTypeScriptWorkspace(ctx, path)
+		group = LanguageGroupTypeScript
+	default:
+		return nil, "", fmt.Errorf("discover workspace: %w", err)
 	}
-	if IsPythonProject(path) {
-		return AnalyzePythonWorkspace(ctx, path)
-	}
-	if IsJavaProject(path) {
-		return AnalyzeJavaWorkspace(ctx, path)
-	}
-	if IsJavaScriptProject(path) {
-		return AnalyzeTypeScriptWorkspace(ctx, path)
-	}
-	return nil, fmt.Errorf("discover workspace: %w", err)
+	return res, group, aerr
 }
 
 // Analyze is a backward-compatible wrapper around AnalyzeDirectory.
