@@ -142,7 +142,7 @@ func flushEntityChunks(ctx context.Context, tx pgx.Tx, rows []entityUpsertRow) e
 				u.id, u.tenant_id, u.workspace_id, u.repository_id, u.analysis_id,
 				u.name, u.kind, u.package, u.package_path, u.module_path, u.receiver_type,
 				u.file_path, u.commit_sha, u.line, u.line_start, u.line_end,
-				u.signature, u.fields, u.methods, u.is_exported, COALESCE(NULLIF(u.language, ''), 'go'), u.is_generated,
+				u.signature, u.fields, u.methods, u.is_exported, u.language, u.is_generated,
 				NOW(), NOW()
 			FROM UNNEST(
 				$1::uuid[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[],
