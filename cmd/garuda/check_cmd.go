@@ -666,6 +666,7 @@ var checkCmd = &cobra.Command{
 					covIn.PolicyDecisions = append(covIn.PolicyDecisions, string(ev.Decision))
 				}
 				decision.EvidenceCoverage = talon.ComputeEvidenceCoverage(*covIn)
+				decision.EvidenceCoverage.TestEvidence = talon.CollectTestEvidence(absDir, covIn.ChangedFiles, activeBuildCtx)
 				decision.PolicyOutcome = decision.GovernanceOutcome
 				effective, gate := talon.ApplyCoverageGate(decision.GovernanceOutcome, decision.EvidenceCoverage, talon.CoverageGateMode(checkCoverageGateFlag))
 				decision.CoverageGate = gate

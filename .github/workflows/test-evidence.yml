@@ -1,0 +1,89 @@
+name: Test evidence (changed Go test files)
+
+# Runs every top-level test that the pull request's changed Go test files define,
+# without the test cache, and records a receipt bound to the head commit and the
+# files' SHA-256 (issue #208 phase 1b, scripts/ci/testevidence). The job fails
+# when any expected test skips, fails or never runs. No gate consumes the
+# receipt yet; that is #208 phase 2, after security review.
+
+on:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test-evidence:
+    name: Test evidence receipt
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: garuda_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+          cache: true
+
+      - name: Create job-scoped database
+        run: |
+          # garuda_ci_<run id>_<label>: internal/testsafety accepts it only in
+          # this job (the embedded run id must equal GITHUB_RUN_ID).
+          echo "GARUDA_CI_DB=garuda_ci_${GITHUB_RUN_ID}_evidence" >> "$GITHUB_ENV"
+          psql "postgres://test:test@localhost:5433/garuda_test?sslmode=disable" \
+            -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"garuda_ci_${GITHUB_RUN_ID}_evidence\";"
+
+      - name: Apply migrations
+        env:
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
+        run: go run ./cmd/migrate
+
+      - name: Plan the expected tests
+        run: |
+          go run ./scripts/ci/testevidence plan \
+            -base "${{ github.event.pull_request.base.sha }}" \
+            -out "$RUNNER_TEMP/test-plan.json"
+
+      - name: Run the expected tests and write the receipt
+        env:
+          DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
+          GARUDA_TEST_DATABASE_URL: "postgres://test:test@localhost:5433/${{ env.GARUDA_CI_DB }}?sslmode=disable"
+          GARUDA_TENANT_ID: "00000000-0000-0000-0000-000000000001"
+        run: |
+          go run ./scripts/ci/testevidence run \
+            -plan "$RUNNER_TEMP/test-plan.json" \
+            -results "$RUNNER_TEMP/test-results.json" \
+            -out "$RUNNER_TEMP/test-receipt.json"
+
+      - name: Upload the plan, raw results and receipt
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-evidence-${{ github.event.pull_request.head.sha }}
+          path: |
+            ${{ runner.temp }}/test-plan.json
+            ${{ runner.temp }}/test-results.json
+            ${{ runner.temp }}/test-receipt.json
+          if-no-files-found: warn
