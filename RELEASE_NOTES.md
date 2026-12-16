@@ -32,15 +32,22 @@ v2.1.0 is a correctness release. Engine now analyses more of each repository, Ta
 
 **Fixes**
 - Go entity rows record language `go` on every write path (#231).
+- **Policies with package-qualified names now fire (#237).** `claim_exists` compared patterns with an entity's short name only, so patterns such as `^fmt\.Printf$` silently matched nothing and returned ALLOW. They now match the short name or `package.name`; short-name policies are unchanged. Found by replaying a documented architecture rule from a public Go repository offline: v2.0.0 allowed a local change that broke the rule; v2.1.0 blocks it at the exact line and leaves the real commit alone.
+- Slice and array literals of a type now reference that type (#237).
+- An explicit `--cgo=false` is kept when `check` or `talon` re-index; previously the verdict reported a false CRITICAL CGO drift (#237).
+- A newer installed Go no longer crashes analysis; the affected imports fail closed with an actionable error (#236).
 
 ## 2. Limits to know before adopting
 - **Test files are not yet gate evidence** (#208 phase 2).
+- **`transitive_claim_exists` matches short names only**, and policy evidence (including baseline counts) is capped at 25 per predicate by default.
 - **Merged multi-language graphs collapse exact duplicate relationships** (#232). No distinct dependency is lost.
 - **Not analysed:** SQL, shell, Ruby and PowerShell. Java remains beta.
 - **One repository per workspace.** Cross-repository analysis is part of Garuda Teams.
 - All boundaries in [LIMITATIONS.md](docs/LIMITATIONS.md) apply.
 
 ## 3. Verification
+
+**Release check on main `e25dd2b`** (workflow run 49721781166, against v2.0.0; the tagged commit adds only these notes): all 13 jobs passed: schema upgrade, expected tests, strict evaluation on 6 targets, and 9/9 G2 boundary cases.
 
 **Release check (CI, release pull request #235, head `579bea9`, against v2.0.0):**
 
