@@ -74,8 +74,15 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 	rawHashes := make(map[string][]byte, len(sortedPkgPaths))
 	rawImports := make(map[string][]string, len(sortedPkgPaths))
 	manifestDigest := computeWorkspaceManifestHash(ws)
-	buildSuffix := fmt.Sprintf("|%s|%s/%s|cgo=%t|tags=%s",
-		filepath.Clean(ws.RootPath), buildCtx.TargetOS, buildCtx.TargetArch, buildCtx.CGOEnabled, strings.Join(buildCtx.BuildTags, ","))
+	buildSuffix := fmt.Sprintf("|%s/%s|cgo=%t|tags=%s",
+		buildCtx.TargetOS, buildCtx.TargetArch, buildCtx.CGOEnabled, strings.Join(buildCtx.BuildTags, ","))
+	// Cached package data carries absolute file paths, so cache entries stay
+	// bound to this checkout's root; the graph fingerprint must not be.
+	rootSalt := []byte("|root=" + filepath.Clean(ws.RootPath))
+	packageCacheKey := func(compositeHash []byte) []byte {
+		sum := sha256.Sum256(append(append([]byte(nil), compositeHash...), rootSalt...))
+		return sum[:]
+	}
 
 	for _, pkgPath := range sortedPkgPaths {
 		dirPath := ws.PackageRoots[pkgPath]
@@ -147,7 +154,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 
 		var cacheHit bool
 		if opts.Cache != nil {
-			cached, hit, err := opts.Cache.GetPackage(ctx, opts.TenantID, pkgPath, treeHash)
+			cached, hit, err := opts.Cache.GetPackage(ctx, opts.TenantID, pkgPath, packageCacheKey(treeHash))
 			if err == nil && hit && cached != nil && cached.ActiveFiles > 0 {
 				cachedPackages++
 				cachedActiveFiles += cached.ActiveFiles
@@ -331,7 +338,7 @@ func AnalyzeWorkspaceWithOptions(ctx context.Context, ws *WorkspaceContext, opts
 					genList = append(genList, fname)
 				}
 			}
-			_ = opts.Cache.PutPackage(ctx, opts.TenantID, cp.pkgPath, packageHashes[cp.pkgPath], CachedPackageData{
+			_ = opts.Cache.PutPackage(ctx, opts.TenantID, cp.pkgPath, packageCacheKey(packageHashes[cp.pkgPath]), CachedPackageData{
 				ActiveFiles:     len(cp.files),
 				Entities:        cp.entities,
 				Relationships:   pkgRels,
