@@ -19,10 +19,15 @@ jobs:
     name: Native acceptance (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # GitHub's macOS arm64 pool often cannot acquire a runner and cancels the
+    # job after ~15 minutes. macOS coverage therefore comes from Intel
+    # (macos-15-intel, also used by release.yml); arm64 stays as a non-blocking
+    # extra. release.yml installs the arm64 archive natively before every release.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel, macos-latest]
     defaults:
       run:
         shell: bash
