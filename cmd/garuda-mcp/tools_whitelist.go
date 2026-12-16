@@ -3,6 +3,11 @@
 
 package main
 
+import (
+	"sort"
+	"sync"
+)
+
 var toolArgWhitelist = map[string][]string{
 	"garuda.briefing":                    {"workspace", "tenant_id", "agent_id"},
 	"garuda.entities":                    {"workspace", "package", "kind", "limit", "cursor", "offset", "include_fixtures", "scope", "tenant_id"},
@@ -26,7 +31,7 @@ var toolArgWhitelist = map[string][]string{
 	"garuda.propose_decision":            {"scope_domain", "scope_system", "workspace", "tenant_id"},
 	"garuda.create_task":                 {"workspace", "title", "description", "priority", "owner_agent_id", "target_agent_id", "agent_id", "task_id", "scope_domain", "scope_system", "tenant_id"},
 	"garuda.handoff":                     {"task_id", "source_agent_id", "target_agent_id", "reason", "checkpoint_digest", "workspace", "tenant_id"},
-	"garuda.resume":                      {"agent_id", "checkpoint_id", "workspace", "tenant_id", "inspect_only", "current_revision", "current_policy_digest", "current_graph_fingerprint"},
+	"garuda.resume":                      {"agent_id", "checkpoint_id", "workspace", "tenant_id", "inspect_only", "current_revision", "current_policy_digest", "current_graph_fingerprint", "acknowledge_drift"},
 	"garuda.talon_pre_edit":              {"workspace", "target", "symbol", "file", "include_fixtures", "tenant_id"},
 	"garuda.talon_verify_edit":           {"workspace", "repo_dir", "staged", "diff", "files", "save_ledger", "save_to_ledger", "tenant_id"},
 	"garuda.disambiguate_logic":          {"workspace", "team", "concept", "include_fixtures", "tenant_id"},
@@ -78,4 +83,52 @@ func filterArgs(toolName string, args map[string]interface{}) map[string]interfa
 		}
 	}
 	return out
+}
+
+var (
+	acceptedArgsOnce sync.Once
+	acceptedArgs     map[string]map[string]bool
+)
+
+// unknownToolArgs reports arguments a tool neither declares in its schema nor
+// reads (toolArgWhitelist lists the undeclared ones handlers accept). Unknown
+// arguments used to be dropped silently, so a guessed name such as "query"
+// on find_entity returned the workspace's top hubs instead of an error.
+func unknownToolArgs(toolName string, args map[string]interface{}) (unknown, accepted []string) {
+	acceptedArgsOnce.Do(func() {
+		acceptedArgs = make(map[string]map[string]bool, len(allTools))
+		for _, tool := range allTools {
+			name, _ := tool["name"].(string)
+			set := map[string]bool{"agent_id": true}
+			if schema, ok := tool["inputSchema"].(map[string]interface{}); ok {
+				if props, ok := schema["properties"].(map[string]interface{}); ok {
+					for k := range props {
+						set[k] = true
+					}
+				}
+			}
+			for _, k := range toolArgWhitelist[name] {
+				set[k] = true
+			}
+			acceptedArgs[name] = set
+		}
+	})
+	set, ok := acceptedArgs[toolName]
+	if !ok {
+		return nil, nil
+	}
+	for k := range args {
+		if !set[k] {
+			unknown = append(unknown, k)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil, nil
+	}
+	for k := range set {
+		accepted = append(accepted, k)
+	}
+	sort.Strings(unknown)
+	sort.Strings(accepted)
+	return unknown, accepted
 }

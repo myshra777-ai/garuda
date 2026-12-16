@@ -1770,6 +1770,10 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 	if args == nil {
 		args = map[string]interface{}{}
 	}
+	if unknown, accepted := unknownToolArgs(toolName, args); len(unknown) > 0 {
+		return s.errorResponse(req.ID, -32602, fmt.Sprintf("%s does not accept %s; accepted arguments: %s",
+			requestedName, strings.Join(unknown, ", "), strings.Join(accepted, ", ")))
+	}
 	if err := s.scope.apply(args); err != nil {
 		return s.errorResponse(req.ID, -32602, err.Error())
 	}
