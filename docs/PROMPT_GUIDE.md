@@ -1,4 +1,4 @@
-# Garuda Prompt Guide — Engine v2.0.0
+# Garuda Prompt Guide — Engine v2.1.0
 
 A model-independent operational handbook for humans and compatible coding assistants. Use this with an installed, indexed Garuda Engine and an authorized MCP connection. For setup see [Quickstart](../QUICKSTART.md), [MCP HTTP](MCP_HTTP.md), [CLI decision guide](CLI_DECISION_GUIDE.md) and [editor integration](IDE_INTEGRATION.md).
 

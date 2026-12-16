@@ -41,7 +41,7 @@
 **Garuda is an institutional software intelligence, knowledge and governance platform.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
 
 - [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
-- [Release history](https://github.com/myshra777-ai/garuda/releases) — all stable releases and earlier prereleases. Read the [v2.0.0 release notes](RELEASE_NOTES.md) for the published release scope.
+- [Release history](https://github.com/myshra777-ai/garuda/releases) — all stable releases and earlier prereleases. Read the [v2.1.0 release notes](RELEASE_NOTES.md) for the published release scope.
 - [Documentation hub](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Quick start](QUICKSTART.md) · [Prompt Guide](docs/PROMPT_GUIDE.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
 - [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Garuda progress over time](GARUDA_PROGRESS.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 
@@ -115,7 +115,7 @@ Your software. Your rules. Any compatible AI agent. Garuda is building model-ind
 
 | Edition | Availability | What it is for |
 |---|---|---|
-| **Engine — free, Apache-2.0** | Stable v2.0.0 (published 14 December 2026) | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
+| **Engine — free, Apache-2.0** | Stable v2.1.0 (16 December 2026) | Local AST graph, blast radius, 60 MCP tools (47 read-only, 13 mutating), Talon, rulebook, contracts, supplied runtime trace reconciliation, local dashboard and receipts, local PR briefs and CI gates |
 | **Teams — paid** | Design-partner track; commercial acceptance pending | Organization-level ownership, GitHub App checks, approval and evidence management; AWS Cloud Intelligence in development/early access |
 | **Harness — paid** | Development candidate; commercial acceptance pending | Bounded agent execution, role and budget controls, manifests, recovery and Teams coordination |
 | **Knowledge Base — separate commercial subscription** | Planned; foundations implemented in Engine, Teams and Harness | Permission-aware, event-driven institutional memory linked to current software evidence; approval-based access |
@@ -143,7 +143,7 @@ Commercial features in a dashboard preview or repository do not imply production
 
 Comparative research includes Graphify, Semgrep CE, CodeQL, dependency-cruiser, Import Linter, Wingbox, Graph-It-Live and ArchRadar. These are scoped December research measurements, not a fresh head-to-head leaderboard, unseen-corpus results or measurements of the published binary. Complete configurations, denominators, coverage, earlier results and available reproduction artifacts are in the [comparative register](docs/benchmarks/COMPETITOR_REGISTER.md) and [benchmark report](BENCHMARKS.md).
 
-**Engine v2.0.0 release verification:** 212/212 expected changed-file tests passed at the documented release-candidate revision, six static target evaluations completed, 13/13 policies ALLOW per target, zero net-new violations detected. Strict gate: REVIEW (126/379 changed files analyzed); database upgrade and repeat migration succeeded. [Release verification and limits](RELEASE_NOTES.md#3-verification).
+**Engine v2.1.0 release verification:** run in CI by the release check on the release pull request: strict evaluation on six targets in the shipped no-cgo configuration, expected tests for every changed test file, schema upgrade from the previous release, and nine G2 boundary cases. [Results and limits](RELEASE_NOTES.md).
 
 > [!TIP]
 > Reproduce the supported experiments rather than relying on a headline score. See the [research protocol](docs/benchmarks/RESEARCH_RECORD.md), [selected metrics and methodology](docs/benchmarks/DECEMBER_2026_UPDATE.md) and [public reproduction corpus](docs/benchmarks/phase-eight-engine/README.md).
@@ -279,7 +279,7 @@ Garuda works alongside architecture tests, linters, static analysers and AI code
 
 ## Languages and limits
 
-Engine v2.0.0 supports pure and mixed JavaScript (.js/.mjs/.cjs/.jsx, CommonJS and statically resolvable dynamic imports), Go, Python and TypeScript; Java remains beta. See [limitations](docs/LIMITATIONS.md).
+Engine v2.1.0 supports pure and mixed JavaScript (.js/.mjs/.cjs/.jsx, CommonJS and statically resolvable dynamic imports), Go, Python and TypeScript, and analyses every supported language present in a repository; Java remains beta. See [limitations](docs/LIMITATIONS.md).
 
 - **Go** uses the compiler's type checker; structural analysis varies by language. A workspace covers one repository; unsupported or unresolved inputs are reported as coverage gaps.
 - Calls made through dependency injection, reflection or framework hooks may not appear in a static graph, so some counts are a floor. Runtime traces can be added to close the gap.
@@ -298,7 +298,7 @@ Paid pilots are subject to commercial security and recovery acceptance. An offli
 
 ## What's new
 
-**Engine v2.0.0 is published:** JavaScript analysis, improved extraction and incremental indexing, local document retrieval, portable MCP naming, integrity repairs and installer improvements. [Download the stable release](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0).
+**Engine v2.1.0 is published:** every supported language in a repository is analysed into one graph, Talon guards repositories without Go, changed Go test files are reported with their tests, and the release check runs in CI. [Download the stable release](https://github.com/myshra777-ai/garuda/releases/tag/v2.1.0).
 
 - **Coverage decides**: coverage-aware gates are designed to distinguish incomplete evidence from clean supported checks; review the selected gate mode (`--coverage-gate standard|strict|report`).
 - **Connect by URL**: `garuda-mcp --http` serves every tool at `http://127.0.0.1:8096/mcp`, local-only by default and token-protected on any other address.

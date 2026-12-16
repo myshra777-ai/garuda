@@ -1,6 +1,6 @@
 # Installing Garuda
 
-> **Release selection:** Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) (v2.0.0) when release-backed behavior is required. Building `main` gives you development source, which may be ahead of the latest release and is not a substitute for stable artifact acceptance. Upgrading from the previous stable release applies migrations 106–111; see the [release notes](RELEASE_NOTES.md#4-availability-and-upgrade). Before upgrading, complete a fresh backup, verify recoverability on a disposable database, retain previous binaries, rehearse on an isolated copy and verify representative policy decisions. Finish backup before running migrations or restarting services; archive TOC parsing alone is not a full restore test. See [release history](docs/RELEASE_HISTORY.md) and [current evidence](docs/benchmarks/DECEMBER_2026_UPDATE.md).
+> **Release selection:** Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) (v2.1.0) when release-backed behavior is required. Building `main` gives you development source, which may be ahead of the latest release and is not a substitute for stable artifact acceptance. Upgrading from the previous stable release applies migrations 106–111; see the [release notes](RELEASE_NOTES.md#4-availability-and-upgrade). Before upgrading, complete a fresh backup, verify recoverability on a disposable database, retain previous binaries, rehearse on an isolated copy and verify representative policy decisions. Finish backup before running migrations or restarting services; archive TOC parsing alone is not a full restore test. See [release history](docs/RELEASE_HISTORY.md) and [current evidence](docs/benchmarks/DECEMBER_2026_UPDATE.md).
 
 Garuda targets **Windows 10/11, macOS, Linux, ChromeOS (Linux container) and Android (Termux)**. Installer maturity differs by target; consult the native acceptance table below. The default setup attempts to provision components into your home folder. No `sudo` for the default path, and no administrator rights, except that on a Windows PC without the Microsoft Visual C++ runtime, Windows asks once for permission to install it.
 
@@ -289,7 +289,7 @@ Still stuck? Open an issue at <https://github.com/myshra777-ai/garuda/issues> wi
 
 ## What has been tested
 
-Build and native runtime acceptance are separate. Do not infer a successful installation from cross-compilation or script parsing. For v2.0.0, `release.yml` installs the verified archive on Ubuntu (amd64 and arm64), macOS (Intel and Apple Silicon) and Windows (x64 and ARM64) before publication. FreeBSD and Android Termux archives are cross-built only. The installer rows below describe the setup scripts, which are a separate path.
+Build and native runtime acceptance are separate. Do not infer a successful installation from cross-compilation or script parsing. For v2.1.0, `release.yml` installs the verified archive on Ubuntu (amd64 and arm64), macOS (Intel and Apple Silicon) and Windows (x64 and ARM64) before publication. FreeBSD and Android Termux archives are cross-built only. The installer rows below describe the setup scripts, which are a separate path.
 
 Being upfront about what is and is not covered by automated or manual runs:
 

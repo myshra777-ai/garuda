@@ -16,6 +16,6 @@ The source connects through local MCP/CLI processes and database configuration. 
 
 ## Installation status
 
-The current tracked extension directory contains TypeScript and compiled JavaScript but lacks a tracked `package.json` manifest. No VSIX is included in the v2.0.0 release assets inspected for this documentation update. Standard extension packaging, fresh installation, current MCP contract compatibility, workspace selection and VS Code/Cursor/Windsurf extension acceptance need verification before publishing installation steps or claiming native compatibility across editors.
+The current tracked extension directory contains TypeScript and compiled JavaScript but lacks a tracked `package.json` manifest. No VSIX is included in the release assets inspected for this documentation update. Standard extension packaging, fresh installation, current MCP contract compatibility, workspace selection and VS Code/Cursor/Windsurf extension acceptance need verification before publishing installation steps or claiming native compatibility across editors.
 
 For compatible assistants inside editors use the separate [MCP setup](MCP_HTTP.md) today. Use the [Prompt Guide](PROMPT_GUIDE.md), [Talon](TALON.md), [CLI guide](CLI_DECISION_GUIDE.md) and [dashboard](DASHBOARD_WALKTHROUGH.md) for workflows independent of native extension packaging.
