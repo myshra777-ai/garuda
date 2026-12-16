@@ -204,7 +204,7 @@ var checkCmd = &cobra.Command{
 		needsSync := entCount == 0 || !revSynced || wtDirty || (isDiffMode && srcDeltas) || staleDirty
 
 		if checkAutoIndexFlag && needsSync && candidateMismatch == nil {
-			runAnalyzeForCheck(absDir, wsName, platformStr, checkTagsFlag, cgoVal, checkJSONFlag)
+			runAnalyzeForCheck(absDir, wsName, platformStr, checkTagsFlag, cgoChanged, cgoVal, checkJSONFlag)
 			revSynced = workspaceCommitMatchesCandidate(ctx, st.Pool(), wsID, expectedCommit)
 		}
 
@@ -868,13 +868,11 @@ func saveCheckDecision(ctx context.Context, st *store.PostgresStore, tenantID, w
 	return err
 }
 
-func runAnalyzeForCheck(absDir, wsName, platformStr, tags string, cgoVal, quietStdout bool) {
+func runAnalyzeForCheck(absDir, wsName, platformStr, tags string, cgoChanged, cgoVal, quietStdout bool) {
 	workspaceFlag = wsName
 	incrementalFlag = false
 	saveFlag = true
-	analyzeTargetFlag = platformStr
-	analyzeTagsFlag = tags
-	analyzeCGOFlag = cgoVal
+	setAnalyzeBuildFlags(platformStr, tags, cgoChanged, cgoVal)
 	if quietStdout {
 		origStdout := os.Stdout
 		os.Stdout = os.Stderr

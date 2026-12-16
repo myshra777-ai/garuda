@@ -312,6 +312,27 @@ func buildTargetFromFlags(targetFlag, tagsFlag string, cgoChanged, cgoVal bool) 
 	return spec
 }
 
+// analyzeTargetSpec resolves the build target from the analyze flags and
+// CGO_ENABLED.
+func analyzeTargetSpec() *analyzer.BuildTargetSpec {
+	cgoChanged := analyzeCGOExplicit || os.Getenv("CGO_ENABLED") != ""
+	cgoVal := analyzeCGOFlag
+	if !analyzeCGOExplicit && os.Getenv("CGO_ENABLED") != "" {
+		cgoVal = os.Getenv("CGO_ENABLED") == "1" || strings.EqualFold(os.Getenv("CGO_ENABLED"), "true")
+	}
+	return buildTargetFromFlags(analyzeTargetFlag, analyzeTagsFlag, cgoChanged, cgoVal)
+}
+
+// setAnalyzeBuildFlags hands a caller's resolved build target to
+// handleAnalyze. cgoChanged must travel with cgoVal: without it an explicit
+// --cgo=false is dropped and the graph is rebuilt with the default CGO.
+func setAnalyzeBuildFlags(platform, tags string, cgoChanged, cgoVal bool) {
+	analyzeTargetFlag = platform
+	analyzeTagsFlag = tags
+	analyzeCGOFlag = cgoVal
+	analyzeCGOExplicit = cgoChanged
+}
+
 func handleAnalyze(path string) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -362,12 +383,7 @@ func handleAnalyze(path string) {
 	}
 
 	ctx := context.Background()
-	cgoChanged := analyzeCGOExplicit || os.Getenv("CGO_ENABLED") != ""
-	cgoVal := analyzeCGOFlag
-	if !analyzeCGOExplicit && os.Getenv("CGO_ENABLED") != "" {
-		cgoVal = os.Getenv("CGO_ENABLED") == "1" || strings.EqualFold(os.Getenv("CGO_ENABLED"), "true")
-	}
-	targetSpec := buildTargetFromFlags(analyzeTargetFlag, analyzeTagsFlag, cgoChanged, cgoVal)
+	targetSpec := analyzeTargetSpec()
 
 	// ─────────────────────────────────────────────────────────────
 	// Language dispatch: Go vs TypeScript vs Python

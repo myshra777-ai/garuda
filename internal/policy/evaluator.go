@@ -576,7 +576,10 @@ func (e *Evaluator) evalClaimExists(
 		if _, err := regexp.Compile(fromPat); err != nil {
 			return false, Evidence{}, fmt.Errorf("invalid from_name_pattern: %w", err)
 		}
-		q += fmt.Sprintf(" AND e1.name ~ $%d", argPos)
+		// Entities store the short name and the package apart ("Errorf",
+		// "fmt"), so match either the short name or the package-qualified
+		// name ("fmt.Errorf"), as the documented examples are written.
+		q += fmt.Sprintf(" AND (e1.name ~ $%d OR (COALESCE(e1.package, '') || '.' || e1.name) ~ $%d)", argPos, argPos)
 		args = append(args, fromPat)
 		argPos++
 	}
@@ -584,7 +587,7 @@ func (e *Evaluator) evalClaimExists(
 		if _, err := regexp.Compile(toPat); err != nil {
 			return false, Evidence{}, fmt.Errorf("invalid to_name_pattern: %w", err)
 		}
-		q += fmt.Sprintf(" AND e2.name ~ $%d", argPos)
+		q += fmt.Sprintf(" AND (e2.name ~ $%d OR (COALESCE(e2.package, '') || '.' || e2.name) ~ $%d)", argPos, argPos)
 		args = append(args, toPat)
 		argPos++
 	}
