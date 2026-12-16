@@ -1504,6 +1504,13 @@ func extractCompositeLitTypeName(expr ast.Expr, info *types.Info) string {
 		return ""
 	}
 	t := tv.Type
+	// []T{...} and [n]T{...} construct values of T.
+	switch c := t.(type) {
+	case *types.Slice:
+		t = c.Elem()
+	case *types.Array:
+		t = c.Elem()
+	}
 	if ptr, ok := t.(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
