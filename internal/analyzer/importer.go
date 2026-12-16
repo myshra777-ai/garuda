@@ -13,6 +13,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -166,7 +167,7 @@ func (imp *MultiModuleImporter) ImportFrom(path, srcDir string, mode types.Impor
 	if !found {
 		imp.mu.Unlock()
 		// Fallback to stdlib / installed toolchain packages
-		pkg, err := imp.fallback.Import(path)
+		pkg, err := importFallbackSafely(imp.fallback, path)
 		if err != nil {
 			imp.mu.Lock()
 			imp.unresolved[path] = err.Error()
@@ -316,4 +317,20 @@ func (imp *MultiModuleImporter) parseWorkspacePackageFiles(dirPath string) ([]*a
 	}
 
 	return files, detectedPkgName, nil
+}
+
+// importFallbackSafely calls the standard-library importer and converts a
+// decoder panic into an error. The gc importer panics when the export data was
+// written by a newer Go toolchain than the one Garuda was built with (for
+// example a repository whose go.mod requires a newer Go). Analysis must fail
+// closed for that package, not crash the whole run.
+func importFallbackSafely(fallback types.Importer, path string) (pkg *types.Package, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			pkg = nil
+			err = fmt.Errorf("cannot load %q from the Go toolchain: %v (Garuda was built with %s; "+
+				"build Garuda with the Go version this repository requires)", path, r, runtime.Version())
+		}
+	}()
+	return fallback.Import(path)
 }
