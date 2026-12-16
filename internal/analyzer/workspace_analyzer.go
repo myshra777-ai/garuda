@@ -959,9 +959,27 @@ func extractWorkspaceRelationships(fset *token.FileSet, pkgPath string, files []
 	// ─── 2. CALLS edges ───
 	for _, file := range files {
 		var currentCaller string
+		topLevel := make(map[ast.Decl]bool, len(file.Decls))
+		for _, d := range file.Decls {
+			topLevel[d] = true
+		}
 
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch node := n.(type) {
+			case *ast.GenDecl:
+				// A call inside a package-level var or const initializer
+				// (cobra's `var cmd = &cobra.Command{RunE: func(...) {...}}`)
+				// belongs to the package, as its REFERENCES do. Without this
+				// reset such calls were dropped before the first function in
+				// the file and credited to the preceding function after it.
+				if topLevel[node] {
+					currentCaller = ""
+					if node.Tok == token.VAR || node.Tok == token.CONST {
+						currentCaller = pkgPath
+					}
+				}
+				return true
+
 			case *ast.FuncDecl:
 				if node.Recv != nil && len(node.Recv.List) > 0 {
 					recv := types.ExprString(node.Recv.List[0].Type)
