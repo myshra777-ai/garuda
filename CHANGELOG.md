@@ -17,11 +17,17 @@ A correctness release: Engine now sees more of each repository, and release evid
 ### Fixed
 - Talon publishes and guards graphs for repositories without Go; previously every guard on a TypeScript, Python or Java repository returned BLOCK with INCONCLUSIVE coverage (#224).
 - Entity rows for Go files record language `go` on every write path; the full save stored an empty value while incremental sync stored `go` (#231).
+- `claim_exists` matched `from_name_pattern` and `to_name_pattern` only against an entity's short name, so the package-qualified patterns used in the docs and shipped policies (`^fmt\.Printf$`, `^(database/sql|github.com/jackc/pgx.*)$`) never matched, and the policy returned ALLOW. Patterns now match the short name or `package.name` (#237).
+- Slice and array composite literals (`[]tls.CurveID{...}`) now record a REFERENCES edge to their element type, as struct literals already did (#237).
+- `check` and `talon` keep an explicit `--cgo` when they re-index before a verdict. `--cgo=false` was dropped, the graph was rebuilt with CGO on, and the verdict reported a false CRITICAL CGO drift (#237).
+- Loading standard-library export data written by a newer Go toolchain no longer panics. The import fails closed with an error naming the Go version, and the analysis is marked incomplete (#236).
 
 ### Changed
 - Documentation presents one repository per workspace as the Engine/Teams edition boundary (#225); limitations updated (#221).
 
 ### Known limits
+- `transitive_claim_exists` still matches short names only, and `claim_exists` evidence (and so baseline counts) is capped by `limit` (default 25).
+- A Garuda binary built with an older Go cannot load export data from a newer installed Go; such imports are reported unresolved (#236). Build Garuda with the Go version the repository requires.
 - Test files remain coverage gaps in the strict gate until test-aware gate evidence ships (#208 phase 2).
 - Merged multi-language graphs collapse exact duplicate relationships (#232).
 
