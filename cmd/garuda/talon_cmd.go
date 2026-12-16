@@ -311,9 +311,7 @@ var talonGuardCmd = &cobra.Command{
 				workspaceFlag = wsName
 				incrementalFlag = true
 				saveFlag = true
-				analyzeTargetFlag = talonPlatformFlag
-				analyzeTagsFlag = talonTagsFlag
-				analyzeCGOFlag = cgoVal
+				setAnalyzeBuildFlags(talonPlatformFlag, talonTagsFlag, cgoChanged, cgoVal)
 				origStdout := os.Stdout
 				if talonJSONFlag || talonHookFlag {
 					os.Stdout = os.Stderr
