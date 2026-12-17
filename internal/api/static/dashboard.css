@@ -1383,3 +1383,15 @@ main section[id^="view-"] { transition: opacity 0.15s ease; will-change: opacity
 .cloud-legend-list li { display: flex; align-items: flex-start; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border, #e2e2da); }
 .cloud-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
 @media (max-width: 1120px) { .cloud-workspace-split { grid-template-columns: 1fr; } }
+
+
+/* Developer-first workspace task cards — reuse existing theme tokens. */
+.developer-start-grid { margin-bottom: 16px; }
+.developer-start-card { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 18px 20px; text-align: left; color: var(--text); font: inherit; min-width: 0; }
+.developer-start-card strong { font-size: 16px; font-weight: 680; letter-spacing: -.02em; }
+.developer-start-card > span { color: var(--text-2); font-size: 12px; }
+.developer-start-card .developer-start-link { margin-top: 4px; color: var(--brand-accent-ink); font-weight: 650; }
+.developer-start-card:hover { border-color: var(--border-strong); }
+.developer-start-card:focus-visible { outline: 2px solid var(--brand-accent-border); outline-offset: 3px; }
+.sidebar-nav .nav-num { display: none; }
+@media (max-width: 640px) { .developer-start-grid { grid-template-columns: 1fr; } }
