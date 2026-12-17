@@ -255,21 +255,24 @@ func TestNewTools_TenantIsolation_ReadOnly_HumanApproval_ReceiptHandling(t *test
 		"garuda.preflight_bundle",
 	}
 
+	// Send each tool only the arguments it accepts; unknown arguments are rejected.
+	argsFor := func(toolName, tenant string) map[string]interface{} {
+		args := map[string]interface{}{
+			"tenant_id": tenant,
+			"workspace": "isolated-tenant-ws",
+			"name":      "Engine",
+			"target":    "Engine",
+			"claim_id":  "claim-1",
+		}
+		unknown, _ := unknownToolArgs(toolName, args)
+		for _, k := range unknown {
+			delete(args, k)
+		}
+		return args
+	}
 	for _, toolName := range newTools {
-		_, payA := callToolJSON(t, srv, toolName, map[string]interface{}{
-			"tenant_id": tenantA,
-			"workspace": "isolated-tenant-ws",
-			"name":      "Engine",
-			"target":    "Engine",
-			"claim_id":  "claim-1",
-		})
-		_, payB := callToolJSON(t, srv, toolName, map[string]interface{}{
-			"tenant_id": tenantB,
-			"workspace": "isolated-tenant-ws",
-			"name":      "Engine",
-			"target":    "Engine",
-			"claim_id":  "claim-1",
-		})
+		_, payA := callToolJSON(t, srv, toolName, argsFor(toolName, tenantA))
+		_, payB := callToolJSON(t, srv, toolName, argsFor(toolName, tenantB))
 		if payA["tenant_id"] != tenantA {
 			t.Errorf("%s: expected tenant_id=%s for Tenant A, got %v", toolName, tenantA, payA["tenant_id"])
 		}
