@@ -47,6 +47,7 @@ type MCPServer struct {
 	// scope pins HTTP sessions to a tenant and workspaces (nil over stdio).
 	scope         *mcpScope
 	namingProfile toolNamingProfile
+	toolset       toolset
 }
 
 func main() {
@@ -58,20 +59,38 @@ func main() {
 		switch arg {
 		case "--help", "-h", "help":
 			fmt.Println(version.MCPHelpBanner())
-			fmt.Println("Usage: garuda-mcp [--http [addr]] [--tool-naming canonical|portable] [--version | --help]")
+			fmt.Println("Usage: garuda-mcp [--http [addr]] [--tool-naming canonical|portable] [--toolset full|core] [--schema-costs] [--version | --help]")
 			fmt.Println("       garuda-mcp keys create --workspace <name> [--days N] [--name label]")
 			fmt.Println("       garuda-mcp oauth-client create --redirect-uri <url> [--name label] [--public]")
 			fmt.Println("  (no flag)        MCP over stdio, for clients that launch a local command")
 			fmt.Println("  --http [addr]    MCP over HTTP at http://addr/mcp, for clients that add a server by URL")
 			fmt.Println("                   (default 127.0.0.1:8096, or GARUDA_MCP_HTTP_ADDR)")
 			fmt.Println("  --tool-naming    Tool naming profile: canonical (garuda.*, default) or portable (garuda_*)")
+			fmt.Println("  --toolset        Tools advertised: full (all tools, default) or core (13 code-graph, Talon and handoff tools)")
+			fmt.Println("  --schema-costs   Print each advertised tool's schema size (largest first) and exit")
 			fmt.Println("Environment Controls:")
 			fmt.Println("  GARUDA_MCP_HTTP_TOKEN=<secret>  Bearer token for --http; required unless listening on a loopback address")
 			fmt.Println("  GARUDA_MCP_HTTP_ALLOWED_ORIGINS=https://a,https://b  Browser origins allowed besides localhost")
+			fmt.Println("  GARUDA_MCP_TOOLSET=core         Advertise only the core tools, so coding agents choose among fewer")
 			fmt.Println("  GARUDA_MCP_TOOL_NAMING=portable Expose ^[a-zA-Z0-9_-]{1,64}$ tool names (garuda_*) for strict MCP clients")
 			fmt.Println("  GARUDA_MCP_READ_ONLY=true       Reject all 13 mutating tools (fail-closed read-only mode)")
 			fmt.Println("  GARUDA_MCP_APPROVER=<email>     Cryptographically attest human stakeholder identity for co-signed decisions")
 			fmt.Println("  GARUDA_TALON_ENFORCE=true       Attach active Talon contract metadata on initial unoriented tool call")
+			return
+		case "--schema-costs":
+			srv := &MCPServer{}
+			if np, err := resolveToolNamingProfile(os.Args[1:]); err == nil {
+				srv.namingProfile = np
+			}
+			if ts, err := resolveToolset(os.Args[1:]); err == nil {
+				srv.toolset = ts
+			}
+			tools := srv.toolsForClient()
+			out, _ := json.MarshalIndent(map[string]interface{}{
+				"toolset": srv.activeToolset(), "tools": len(tools), "total_chars": toolListChars(tools),
+				"est_tokens": (toolListChars(tools) + 3) / 4, "per_tool": toolSchemaCosts(tools),
+			}, "", "  ")
+			fmt.Println(string(out))
 			return
 		case "--version", "-v", "version":
 			fmt.Println(version.MCPVersionBanner())
@@ -87,6 +106,10 @@ func main() {
 	enc := json.NewEncoder(os.Stdout)
 
 	namingProfile, npErr := resolveToolNamingProfile(os.Args[1:])
+	activeToolset, tsErr := resolveToolset(os.Args[1:])
+	if npErr == nil && tsErr != nil {
+		npErr = tsErr
+	}
 	if npErr != nil {
 		_ = enc.Encode(MCPResponse{
 			JSONRPC: "2.0",
@@ -150,6 +173,7 @@ func main() {
 		instanceHash:        computeInstanceHash(),
 		scope:               scopeFromEnv(),
 		namingProfile:       namingProfile,
+		toolset:             activeToolset,
 	}
 
 	slog.Info("Garuda MCP Server ready",
@@ -180,6 +204,7 @@ func main() {
 				instanceHash:        server.instanceHash,
 				scope:               sc,
 				namingProfile:       namingProfile,
+				toolset:             activeToolset,
 			}
 		}
 		if err := serveMCPHTTP(ctx, addr, newSession); err != nil {
@@ -1764,6 +1789,9 @@ func (s *MCPServer) handleToolsCall(req MCPRequest) MCPResponse {
 	toolName, ok := s.resolveToolName(requestedName)
 	if !ok {
 		return s.errorResponse(req.ID, -32601, "Tool not found: "+requestedName)
+	}
+	if !s.toolAdvertised(toolName) {
+		return s.errorResponse(req.ID, -32601, requestedName+" is not in the core toolset; start garuda-mcp with GARUDA_MCP_TOOLSET=full to use it")
 	}
 
 	args, _ := req.Params["arguments"].(map[string]interface{})

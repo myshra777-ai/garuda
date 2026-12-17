@@ -154,6 +154,8 @@ Antigravity CLI 1.5.25 was tested on development builds using the opt-in portabl
 
 Add Garuda as a plugin, as a local command, or by URL.
 
+For coding agents, `GARUDA_MCP_TOOLSET=core` (or `--toolset core`) advertises 13 tools instead of 60: code-graph lookups, impact, Talon pre/post-edit checks and task handoff. Their schemas are about 2.3k tokens instead of 9.1k. The default stays `full`. `garuda-mcp --schema-costs` lists each tool's schema size.
+
 | Tool | How |
 | :--- | :--- |
 | **Claude Code** | `/plugin marketplace add myshra777-ai/garuda` then `/plugin install garuda@garuda` |
