@@ -396,20 +396,20 @@ var viewToSection = {
 };
 
 var surfaceLabels = {
-    about:      "00 — About Garuda",
-    workspace:  "01 — Overview",
-    search:     "02 — Explore Index",
-    graph:      "03 — Architecture Map",
-    docsgraph:  "04 — Docs & Base Rulebook",
-    talon:      "05 — Talon, Criticality & Risk Hub",
-    review:     "06 — Human-in-the-Loop Change Review",
-    governance: "07 — Evidence & Ledger",
-    agents:     "08 — Agents & Sessions",
-    audit:      "09 — Data & Logic Audit Ledger (0.0–1.0 Weights)",
-    decisions:  "ADR — Decision Lineage",
-    teams:      "Garuda Teams",
-    harness:    "Garuda Harness",
-    plans:      "Compare plans"
+    about:      "About Garuda",
+    workspace:  "Overview",
+    search:     "Explore code",
+    graph:      "Code map",
+    docsgraph:  "Docs & rules",
+    talon:      "Run checks",
+    review:     "Review a change",
+    governance: "Evidence",
+    agents:     "AI sessions",
+    audit:      "Data & Logic Audit",
+    decisions:  "Decisions",
+    teams:      "Teams",
+    harness:    "Harness",
+    plans:      "Plans & access"
 };
 
 // Plans data (used by the Teams, Harness and Compare plans views; defined
@@ -449,7 +449,7 @@ function initialView() {
     var params = new URLSearchParams(window.location.search);
     var tab = params.get("tab");
     if (viewToSection[tab]) return tab;
-    return "about";
+    return "workspace";
 }
 
 var state = {
@@ -458,7 +458,7 @@ var state = {
     latestCheck: null,
     docsGraphData: null,
     talonHubData: null,
-    currentView: "about",
+    currentView: "workspace",
     currentLevel: "entity",
     currentFocus: "",
     hopDepth: 1,
@@ -961,7 +961,7 @@ function showView(view) {
         el.classList.toggle("active", isActive);
     });
 
-    setText("topbar-surface-name", surfaceLabels[view] || "00 — About Garuda");
+    setText("topbar-surface-name", surfaceLabels[view] || "Overview");
     if (document.body) {
         document.body.classList.toggle("about-mode", view === "about");
     }
