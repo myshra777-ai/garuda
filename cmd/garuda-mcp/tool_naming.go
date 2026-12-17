@@ -136,9 +136,17 @@ func (s *MCPServer) activeNamingProfile() toolNamingProfile {
 
 func (s *MCPServer) toolsForClient() []map[string]interface{} {
 	if s.activeNamingProfile() == namingProfilePortable {
-		return defaultToolRegistry.portableTools
+		if s.activeToolset() == toolsetFull {
+			return defaultToolRegistry.portableTools
+		}
+		return filterToolset(defaultToolRegistry.portableTools, func(name string) bool {
+			return s.toolAdvertised(defaultToolRegistry.portableToCanonical[name])
+		})
 	}
-	return defaultToolRegistry.canonicalTools
+	if s.activeToolset() == toolsetFull {
+		return defaultToolRegistry.canonicalTools
+	}
+	return filterToolset(defaultToolRegistry.canonicalTools, s.toolAdvertised)
 }
 
 func (s *MCPServer) resolveToolName(requested string) (string, bool) {
