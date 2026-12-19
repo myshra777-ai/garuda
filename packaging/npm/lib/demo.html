@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Garuda • The checkout change</title>
+<style>
+:root{--paper:#f6f3ea;--ink:#202e26;--pine:#214535;--muted:#5c6960;--line:#d9ded3;--lime:#d5ecac;--soft:#edf2e7;--rust:#993d27}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+body,button{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:auto;padding:0 clamp(16px,4vw,48px)}
+header,.row,.brand,.actions,.steps,.title{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.row,.title{justify-content:space-between}
+header{padding:20px 0;border-bottom:1px solid #d7d5ca}
+.brand{gap:9px;font:bold 24px/1 system-ui;letter-spacing:-1px}
+.mono,code,pre,.label,.steps b{font-family:ui-monospace,Consolas,monospace}
+.label{font-size:12px;letter-spacing:1.25px;text-transform:uppercase;font-weight:bold;color:var(--pine)}
+button,a{color:var(--pine);font:600 14px system-ui;cursor:pointer;text-underline-offset:4px}
+button,.primary{border:1px solid var(--line);background:#fffef9;border-radius:9px;padding:12px 16px}
+button:hover:not(:disabled){background:var(--soft);border-color:var(--pine)}
+button:disabled{cursor:default;color:#747c74}
+.primary{display:inline-block;background:var(--pine);color:white;border-color:var(--pine);text-decoration:none}
+.primary:hover:not(:disabled){background:#103024}
+:focus-visible{outline:3px solid #c58b31;outline-offset:4px}
+.title{padding:35px 0 25px}
+h1,h2,h3,p{margin:0}
+h1,h2{font:normal clamp(33px,4vw,51px)/1.08 Georgia,serif;letter-spacing:-.042em}
+h1{margin-top:6px}
+h2{font-size:clamp(30px,3.2vw,42px);margin:10px 0 14px}
+h3{font-size:17px}
+p{max-width:63ch;color:var(--muted)}
+.small,footer{font-size:13px;color:var(--muted)}
+.metrics{border-left:2px solid #92ac92;padding:5px 0 5px 16px;max-width:340px}
+.metrics p{margin-top:4px}
+.steps{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+.steps button{padding:14px 4px;display:flex;align-items:center;gap:10px;border:0;border-top:3px solid #d5d6cc;border-radius:0;background:transparent}
+.steps b{font-size:12px}
+.steps button[aria-current]{border-color:var(--pine)}
+.steps button[aria-current] b{background:var(--pine);color:white}
+.steps b{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#e7e8dd}
+main{margin-top:14px;background:#fffef9;border:1px solid var(--line);border-radius:22px;box-shadow:0 14px 48px -36px #24362870;overflow:hidden}
+.stage{display:grid;grid-template-columns:1fr 1.23fr;gap:clamp(18px,3vw,40px);padding:clamp(20px,3vw,36px);align-items:center}
+.stage>*,.title>*{min-width:0}
+.actions{margin-top:22px;gap:10px}
+.actions button{min-height:45px}
+.lab{border-radius:16px;padding:23px;background-color:#112e25;color:#f9f8ee;background-image:radial-gradient(#ffffff13 1px,transparent 1px);background-size:17px 17px;overflow-wrap:anywhere}
+.lab .label,.lab strong{color:var(--lime)}
+.lab p,.lab .small{color:#c7d8cd}
+.lab p{font-size:14px;margin-top:10px}
+.lab svg{display:block;width:100%;margin:14px 0}
+.lab .rule{border-top:1px solid #476055;margin-top:18px;padding-top:16px}
+.lab .bad{color:#ffc2a8}
+.lab button{background:#234939;color:white;border-color:#567062;padding:10px 14px}
+.lab button:hover:not(:disabled),.lab button[aria-pressed=true]{background:var(--lime);color:#173b2c}
+.lab .actions{margin:16px 0}
+.lab .label{letter-spacing:.9px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:18px 13px;background:#0b231c;border:1px solid #486155;border-radius:9px;font-size:14px;line-height:1.8}
+code{font-size:.9em;overflow-wrap:anywhere}
+.lab dl{margin:10px 0}
+.lab dt{font-size:12px;color:#bdcfc3;margin-top:13px}
+.lab dd{margin:0;font-weight:600}
+.digest{font:13px/1.55 monospace;display:block;color:var(--lime);word-break:break-all}
+.callout{background:var(--soft);border-radius:10px;padding:14px 16px;margin-top:18px;font-size:14px;color:var(--pine)}
+.alert{background:#faebe3;color:var(--rust)}
+.bar{border-top:1px solid var(--line);padding:16px clamp(20px,3vw,36px);background:#fbfaf4}
+.bar p{max-width:75ch}
+details{margin-top:16px;border-block:1px solid var(--line);padding:14px 0}
+summary{font-weight:600;font-size:14px;color:var(--pine);cursor:pointer}
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;padding:18px 0;font-size:14px}
+.more p{margin:5px 0 0}
+footer{padding:24px 0 40px}
+footer a{font-size:13px}
+#message:not(:empty){padding:12px 16px;background:#f6e4d6;color:#752e1c;border-radius:8px;margin-top:12px}
+.flow{stroke-dasharray:6 5;animation:send 1.5s linear infinite}
+@keyframes send{to{stroke-dashoffset:-44}}
+@media(prefers-reduced-motion:reduce){.flow{animation:none}}
+@media(max-width:820px){.stage{grid-template-columns:100%}.title{padding:22px 0}.metrics{max-width:none}.steps{grid-template-columns:repeat(3,1fr)}.steps button{padding:8px 2px;font-size:13px;gap:6px}.lab{padding:16px}.title{gap:16px}.brand .label{display:none}header{padding:14px 0}.actions{margin-top:17px}}
+@media(max-width:480px){.wrap{padding:0 12px}header button{font-size:12px;padding:10px 8px}header,.row{gap:8px}.brand{font-size:19px;gap:4px}.steps b{width:21px;height:21px;font-size:10px}.steps button{font-size:11px;gap:4px}.stage{padding:17px}.lab{padding:14px}pre{font-size:12px}.bar{padding:14px}.label{font-size:11px}.actions button{font-size:13px;padding:11px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <div class="brand"><svg width="34" height="29" viewBox="0 0 40 30" aria-hidden="true"><path fill="#214535" d="M1 2L18 10V15L4 8ZM39 2L22 10V15L36 8ZM6 12L17 17L18 24L9 17ZM34 12L23 17L22 24L31 17ZM20 14L22 20L20 29L18 20Z"/></svg>Garuda <span class="label">/ Local demo</span></div>
+ <div class="row"><button id="load">Open checkpoint</button><button id="reset">Restart</button></div>
+ <input type="file" hidden accept=".json,application/json" id="file">
+</header>
+<div class="title">
+ <div><div class="label">acme-pay &nbsp; / &nbsp; Guided exercise</div><h1>The checkout change</h1></div>
+ <div class="metrics" id="metrics"><div class="label">Sample only</div><p class="small">No Engine scan. Explore a built-in payment example.</p></div>
+</div>
+<nav aria-label="Demo steps" class="steps" id="steps"></nav>
+<div role="alert" id="message"></div>
+<main>
+ <div id="stage" class="stage"></div>
+ <div class="bar row"><p class="small" id="scope"></p><button id="back">← Back</button></div>
+</main>
+<details>
+ <summary>What else is in the payment sample?</summary>
+ <div class="more">
+  <div><strong>01 / Checkout</strong><p>The handler writes directly to SQL. In this tour you replace one call and check the route.</p></div>
+  <div><strong>02 / Settlement</strong><p>Two reports disagree by a factor of ten. Compare their unit conversions and keep money in integer minor units.</p></div>
+  <div><strong>03 / Storage</strong><p>The ledger imports payment code. Move shared types into the domain layer so storage can use them directly.</p></div>
+ </div>
+ <p class="small">All three problems were planted in the Go sample. The tour covers the first one. Use the terminal demo to see the full list.</p>
+</details>
+<noscript>Open this local file in a browser with JavaScript enabled to run the exercise.</noscript>
+<footer class="row"><span>Local sandbox · Sample data only · No database or AI calls</span>
+<a href="https://github.com/myshra777-ai/garuda/blob/main/QUICKSTART.md" target="_blank" rel="noopener">Try Garuda on your own code ↗</a></footer>
+</div>
+<script>
+'use strict';
+const measurements = /* local measurements */ null;
+const phases = ['Understand','Anticipate','Prevent','Repair','Prove','Remember'];
+const file = 'internal/payment/checkout.go';
+const original = 'h.rawDB.ExecContext(ctx, query, args...)';
+const fixed = 'h.repo.RecordChargeTx(ctx, req)';
+const rule = 'Checkout must write through PaymentRepository.';
+const revision = 'acme-pay/checkout-v1';
+const byId = id => document.getElementById(id);
+
+// This closed exercise checks one of two predefined calls. No Go parser runs in the browser.
+function evaluate(call) {
+  if (call !== original && call !== fixed) throw Error('Unknown exercise edit.');
+  return {revision, file, rule, call, decision: call === fixed ? 'PASS' : 'BLOCK'};
+}
+async function digest(record) {
+  if (!globalThis.crypto?.subtle) throw Error('Open this file in a modern browser with Web Crypto enabled.');
+  const bytes = new TextEncoder().encode(JSON.stringify(record));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
+}
+async function evidence() {
+  const before = evaluate(original);
+  const after = {...evaluate(fixed), previous:await digest(before)};
+  return {before, after, head:await digest(after)};
+}
+async function checkpoint() {
+  return {format:'garuda-checkout-demo/1', records:await evidence(), next:'Test a duplicate payment request'};
+}
+async function verifyCheckpoint(input) {
+  // Compare every field against this specific sample. Never execute input or render its contents.
+  const expected = await checkpoint();
+  if (JSON.stringify(input) !== JSON.stringify(expected))
+    throw Error('This is not the expected checkout checkpoint. Open an unchanged JSON export from this exercise.');
+  return expected;
+}
+
+const fresh = () => ({page:0, reached:0, route:'direct', checked:false, repaired:false,
+  records:null, verified:false, altered:false, saved:null, resumed:false});
+let state = fresh();
+const action = (id,text,primary=false) =>
+  '<button type="button" data-action="'+id+'" class="'+(primary?'primary':'')+'">'+text+'</button>';
+const tag = text => '<div class="label">'+text+'</div>';
+const note = (text,warning=false) => '<div class="callout'+(warning?' alert':'')+'">'+text+'</div>';
+const choice = (id,text,active) => '<button data-action="'+id+'" aria-pressed="'+active+'">'+text+'</button>';
+
+function diagram(direct) {
+  const stroke = direct ? '#ffc2a8' : '#d5ecac';
+  return `<svg viewBox="0 0 402 192" role="img" aria-label="Checkout calls ${direct?'the database directly':'PaymentRepository, then the database'}">
+  <g fill="#1f4135" stroke="#658575" stroke-width="1.4">
+   <rect x="3" y="10" width="142" height="56" rx="11"/>
+   <rect x="211" y="10" width="188" height="56" rx="11" opacity="${direct ? 0.45 : 1}"/>
+   <rect x="130" y="133" width="142" height="54" rx="11"/>
+  </g>
+  <g fill="#edf6ef" text-anchor="middle" font-family="system-ui,sans-serif" font-size="16" font-weight="600">
+   <text x="74" y="44">Checkout</text>
+   <text x="305" y="44" opacity="${direct ? 0.55 : 1}">PaymentRepository</text>
+   <text x="201" y="166">Ledger</text>
+  </g>
+  <g fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round">
+  ${direct ? '<path class="flow" d="M74 68V102Q74 111 85 111H190Q201 111 201 123V129"/>' :
+  '<path class="flow" d="M148 38H206M305 68V100Q305 111 294 111H212Q201 111 201 123V129"/><path d="M198 31L206 38L198 45"/>'}
+   <path d="M194 122L201 129L208 122"/>
+  </g></svg>`;
+}
+
+function tourScreen(s) {
+  const direct = s.route === 'direct';
+  const buttons = (...items) => '<div class="actions">'+items.join('')+'</div>';
+  switch(s.page) {
+  case 0: return [
+    'Where does a payment go?',
+    'An AI assistant changed checkout to write straight to the ledger. Your team expects every payment to go through the repository first.',
+    note('Your task is to catch the shortcut, fix it and leave evidence for the next reviewer.'),
+    tag('01 / Proposed path')+diagram(true)+'<p>The direct write skips PaymentRepository.</p>',
+    action('next','Explore the impact →',true),
+    'Engine measurements cover the generated Go sample only. All six steps use a separate, simplified exercise.'];
+  case 1: return [
+    'What could this bypass?',
+    'Compare both routes. A direct write skips the place where your team expects to handle repeat requests.',
+    note(direct?'If a customer retries a payment, does the second request create a second charge?':'The approved route restores the review point. You still need a test for duplicate charges.'),
+    tag('Compare paths')+buttons(choice('direct','Direct write',direct),choice('approved','Via repository',!direct))+
+      diagram(direct)+'<p>Preview only · The original edit is unchanged.</p>',
+    action('next','Check the original edit →',true),
+    'These paths illustrate the design rule. This exercise does not infer production traffic or payment behavior.'];
+  case 2: return [
+    'Would you merge this?',
+    rule,
+    s.checked?note('BLOCK · The proposed call writes directly to the database. Ask the assistant to use the repository.',true):note('Run the sample rule to see the decision.'),
+    tag('Simulated AI edit')+'<p>'+file+'</p><pre class="bad">'+original+'</pre><p>ProcessInstantCheckout · simplified call</p>',
+    s.checked?action('next','Review a repair →',true):action('check','Run sample check',true),
+    'This browser check compares two predefined calls. It runs independently of the Engine policy gate.'];
+  case 3: return [
+    'Can we fix the shortcut?',
+    'Replace the raw write with a call to the existing repository. Run the same sample rule again.',
+    s.repaired?note('PASS · This call now uses the repository. Fee rounding and the store dependency still need separate review.'):note('Only the call shown here will change.'),
+    tag(s.repaired?'Applied in this exercise':'Suggested change')+'<p>'+file+'</p><pre><span class="bad">− '+original+'</span>\n<strong>+ '+fixed+'</strong></pre><p>Sample change only. Your files stay untouched.</p>',
+    s.repaired?action('next','Inspect the evidence →',true):action('repair','Apply and recheck',true),
+    'A passing sample rule does not establish that the whole payment flow is correct.'];
+  case 4: return [
+    'Can you spot a changed record?',
+    'The repaired record includes the first decision’s SHA-256 digest. Recompute the chain, then try changing the first decision.',
+    s.altered?note('Mismatch detected · Changing BLOCK to PASS breaks the link to the repaired record.',true):
+      s.verified?note('Match · Both records agree with the locally saved digest.'):note('Verify the saved record to continue.'),
+    tag('Local exercise · SHA-256')+'<dl><dt>01 / Original decision</dt><dd class="bad">'+
+      (s.altered?'PASS · edited copy':'BLOCK · direct write')+'</dd><dt>02 / Repaired decision</dt><dd>PASS · repository call</dd></dl>'+
+      '<div class="rule"><p>Saved chain digest</p><code class="digest" id="chain-head"></code></div>'+
+      (s.altered?'':buttons(action('alter','Change first decision'))),
+    s.verified&&!s.altered?action('next','Prepare a handoff →',true):action('verify',s.altered?'Restore and verify':'Verify both records',true),
+    'Local consistency check only. This is an unsigned teaching example. Engine Merkle receipts require a configured database.'];
+  case 5: return [
+    s.resumed?'Start with the open question.':'What should the next assistant know?',
+    s.resumed?'The reviewer picked up the repaired call and the outstanding retry test. Now you can repeat this workflow on your own code.':
+      'Save the results and the next test. Switch to a simulated reviewer here or export a JSON checkpoint and open it in a fresh tour.',
+    s.resumed?note('Resumed · Send the same payment request twice. Check that the ledger contains one charge.'):
+      note(s.saved?'Checkpoint ready. The sample reviewer can now pick up this task.':'No account, model key or chat transcript required.'),
+    tag(s.resumed?'Simulated reviewer':'Sample handoff')+
+      '<dl><dt>Task</dt><dd>Fix the checkout write</dd><dt>Decision history</dt><dd>BLOCK → PASS</dd><dt>Next test</dt><dd>Test a duplicate payment request</dd></dl>'+
+      (s.saved?buttons(action('export','Download checkpoint ↓')):''),
+    s.resumed?'<a class="primary" href="https://github.com/myshra777-ai/garuda/blob/main/INSTALL.md" target="_blank" rel="noopener">Set up your project ↗</a>':
+      s.saved?action('resume','Resume as reviewer →',true):action('save','Save checkpoint',true),
+    'This checkpoint belongs to the demo. Real assistant handoffs require an authorized Garuda workspace.'];
+  }
+}
+
+function render(focus=true) {
+  const s = state;
+  const [title,copy,status,lab,cta,scope] = tourScreen(s);
+  byId('steps').innerHTML = phases.map((name,i) =>
+    `<button data-action="step-${i}" ${i>s.reached?'disabled':''} ${i===s.page?'aria-current="step"':''}><b>${i<s.reached?'✓':i+1}</b>${name}</button>`).join('');
+  byId('stage').innerHTML = `<div>${tag('Step 0'+(s.page+1)+' / '+phases[s.page])}
+    <h2 id="heading" tabindex="-1">${title}</h2><p>${copy}</p>${status}
+    <div class="actions">${cta}</div></div><div class="lab">${lab}</div>`;
+  if (s.page === 4) byId('chain-head').textContent = s.records.head;
+  byId('scope').textContent=scope;
+  byId('back').disabled=s.page===0;
+  if (focus) byId('heading').focus({preventScroll:true});
+}
+function go(page) {
+  state.page=page;
+  state.reached=Math.max(page,state.reached);
+}
+async function act(id) {
+  const s=state;
+  if (id.startsWith('step-')) {
+    const page = phases.findIndex((_, i) => id === 'step-' + i);
+    if (Number.isInteger(page) && page>=0 && page<=s.reached) go(page);
+  } else if (id==='reset') state=fresh();
+  else if (id==='back') go(Math.max(0,s.page-1));
+  else if (id==='direct'||id==='approved') s.route = id === 'direct' ? 'direct' : 'approved';
+  else if (id==='check') s.checked=evaluate(original).decision==='BLOCK';
+  else if (id==='repair' && s.checked) s.repaired=evaluate(fixed).decision==='PASS';
+  else if (id==='next') {
+    if ((s.page===2 && !s.checked) || (s.page===3 && !s.repaired) ||
+        (s.page===4 && !s.verified) || s.page>=5) return;
+    if (s.page===3 && !s.records) s.records=await evidence();
+    go(s.page+1);
+  } else if (id==='verify'||id==='alter') {
+    const altered=id==='alter' && !s.altered;
+    const first={...s.records.before};
+    if (altered) first.decision='PASS';
+    const matches=await digest(first)===s.records.after.previous && await digest(s.records.after)===s.records.head;
+    s.altered=altered;
+    s.verified=matches;
+    if (!matches) { s.reached=4; s.saved=null; s.resumed=false; }
+  } else if (id==='save' && s.verified) s.saved=await checkpoint();
+  else if (id==='resume' && s.saved) {
+    await verifyCheckpoint(s.saved);
+    s.resumed=true;
+  } else if (id==='export' && s.saved) {
+    const link=document.createElement('a');
+    link.download='garuda-checkout.json';
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(s.saved,null,2)],{type:'application/json'}));
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+}
+let busy=false;
+async function run(task) {
+  if (busy) return;
+  busy=true;
+  const page=state.page;
+  byId('message').textContent='';
+  try {
+    await task();
+    render();
+    if (page!==state.page) byId('steps').scrollIntoView({block:'nearest'});
+  } catch (err) {
+    byId('message').textContent=err instanceof SyntaxError?'Choose a valid demo JSON checkpoint.':err.message;
+  } finally { busy=false; }
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if (!button || button.disabled || busy) return;
+  if (button.id==='load') return byId('file').click();
+  run(()=>act(button.dataset.action||button.id));
+});
+byId('file').addEventListener('change',event=>{
+  const selected=event.target.files[0];
+  event.target.value='';
+  if (!selected) return;
+  run(async()=>{
+    if (selected.size>16384) throw Error('Choose a demo checkpoint smaller than 16 KB.');
+    const saved = await verifyCheckpoint(JSON.parse(await selected.text()));
+    state={...fresh(),page:5,reached:5,checked:true,repaired:true,records:saved.records,
+      verified:true,saved,resumed:true};
+  });
+});
+if (measurements) {
+  byId('metrics').innerHTML=tag('Engine scan · generated Go sample')+'<p class="small">'+
+    measurements.ast_entities+' entities · '+measurements.ast_edges+' relationships · '+measurements.analysis_ms+' ms</p>';
+}
+render(false);
+</script>
+</body>
+</html>

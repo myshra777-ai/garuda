@@ -11,13 +11,38 @@ Run `garuda --version` to confirm your [installed release](https://github.com/my
 
 ## Try the payment demo
 
-With Node.js 18+ and Go installed, run the sample without a database.
+### Interactive walkthrough
+
+Open [the standalone HTML](packaging/npm/lib/demo.html) from a local checkout in a modern browser. Or run the launcher from the repository root with Node.js 18+.
 
 ```bash
-npx garuda-guard demo
+node packaging/npm/bin/garuda.js demo --offline
 ```
 
-If you already built the binary, use `./bin/garuda demo` on macOS or Linux, or `.\bin\garuda.exe demo` on Windows.
+1. Trace the proposed write and compare it with the repository route.
+2. Run the sample rule, apply the suggested change and check it again.
+3. Verify the local SHA-256 chain. Change the first record, observe the mismatch, then restore it.
+4. Save and download the demo checkpoint. Open it in a new tour to resume as a simulated reviewer.
+
+The page runs locally with no server, API keys or database. Its one rule compares two preset calls. The hash chain illustrates consistency only. It is unsigned, has no independent trust anchor and cannot replace an Engine receipt. The demo JSON works only in this walkthrough. No assistant is contacted and no project files are edited.
+
+### npm and terminal modes
+
+The published 2.1.0 package still uses the terminal. With the updated launcher installed, `npx garuda-guard demo` opens the tour in an interactive terminal. It tries to measure the generated Go project when Go is installed. The first measured run downloads and verifies the Engine archive. Use `--offline` to skip this download. npm itself may need a network connection to obtain the package.
+
+| Launcher arguments after `demo` | Result |
+|---|---|
+| `--offline` | Built-in exercise only, no Engine download or Go requirement |
+| `--no-open` | Print the temporary HTML file URL without launching a browser |
+| `--web` | Generate the tour even when output is redirected or CI is set |
+| `--terminal` | Run the existing native demo |
+| `--json` | Preserve the Engine JSON report |
+
+Combine the first three options as needed. By default, redirected output and CI keep the terminal behavior. Delete the printed temporary tour directory after use. The dashboard does not need a background process.
+
+### Native terminal demo
+
+Use `./bin/garuda demo` on macOS or Linux, or `.\bin\garuda.exe demo` on Windows. The native command requires Go for analysis.
 
 This spins up `acme-pay` (4 Go files, ~200 lines) with 3 intentional violations:
 1. **`[CRITICAL]` Direct `database/sql` bypass in Payment Handler** (`internal/payment/checkout.go:5`)
