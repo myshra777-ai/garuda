@@ -5,9 +5,9 @@
 <h1 align="center">Garuda</h1>
 
 <p align="center">
-  <strong>Institutional Software Intelligence, Knowledge &amp; Governance</strong><br>
-  <em>Garuda connects software, business logic, infrastructure and engineering knowledge so organizations understand what changes affect and govern humans and AI agents independently of model providers.</em><br>
-  <strong>Understand</strong> the full graph &middot; <strong>Anticipate</strong> what changes affect &middot; <strong>Build</strong> with deterministic, zero-token verification and RFC 6962 Merkle receipts.
+  <strong>Don’t guess. Verify the code you and your AI write.</strong><br>
+  See what your change could break. Check it against your team’s rules before you merge.<br>
+  <strong>Deterministic checks. A tamper-evident audit trail.</strong>
 </p>
 
 <p align="center">
@@ -30,30 +30,30 @@
   <a href="https://www.npmjs.com/package/garuda-guard"><img src="https://img.shields.io/npm/v/garuda-guard.svg?label=npm" alt="npm: garuda-guard"></a>
 </p>
 
-<p align="center">
-  <img src="assets/screenshots/about-garuda.png" alt="The Garuda dashboard: a map of your system, with the guard switched on" width="900">
-</p>
-
----
-
 ## Start here
 
-**Garuda is an institutional software intelligence, knowledge and governance platform.** It maps supported code relationships, finds checkable engineering rules, shows affected code and owners, and verifies proposed changes against evidence. It reports uncertainty rather than pretending to understand every dependency.
+**Your AI says the refactor is safe. What can you verify?** Suppose it changed a payment handler to write directly to the database. If your team has enabled a rule against that shortcut, Garuda can point to the offending line. Fix it, rerun the check and see whether the violation is gone.
 
-- [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
-- [Release history](https://github.com/myshra777-ai/garuda/releases) — all stable releases and earlier prereleases. Read the [v2.1.0 release notes](RELEASE_NOTES.md) for the published release scope.
-- [Documentation hub](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Quick start](QUICKSTART.md) · [Prompt Guide](docs/PROMPT_GUIDE.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
-- [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Garuda progress over time](GARUDA_PROGRESS.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
+| Ask Garuda | What you get |
+|---|---|
+| What calls this function? | A list of callers Garuda found, so you know where to look for side effects. |
+| Did this change break a rule? | New violations separated from existing ones, with source locations and gaps in coverage. |
+| Can another assistant pick this up? | A compatible assistant can retrieve saved context and recorded decisions from the same workspace. |
+| What can I show a reviewer? | A change brief and, for supported saved checks, a cryptographic receipt that lets reviewers detect changes to the recorded evidence. |
+
+With the same Engine version, inputs, rules and configuration, deterministic checks give the same verdict. A receipt covers what Garuda recorded. Keep running your tests and review anything Garuda couldn't check.
+
+[Try the sample](#quick-start) · [Check your own project](QUICKSTART.md) · [Explore use cases](docs/USE_CASES_AND_EDGE_CASES.md)
 
 ## Quick start
 
 > [!TIP]
-> Try the sample project before setting up a database. The demo contains deliberately planted problems; it is not a production audit.
+> Try the sample project before setting up a database. The demo shows three planted problems. It skips policy checks and doesn’t issue a receipt.
 
 **Try it in one minute, no database:**
 
 ```bash
-npx garuda-guard demo        # needs Node 18 or newer
+npx garuda-guard demo        # requires Node 18+ and Go
 ```
 
 **Install** (starts a local database and the dashboard, then prints your login):
@@ -77,6 +77,12 @@ garuda check . --diff HEAD      # checks what you just changed
 ```
 
 Then open the dashboard at **http://localhost:8080/login**. If anything looks off, run `garuda doctor`. The full walkthrough, with rule templates and importing rules from ArchUnit, Dependency-Cruiser or Import Linter, is in [`QUICKSTART.md`](QUICKSTART.md).
+
+<p align="center">
+  <img src="assets/screenshots/about-garuda.png" alt="The Garuda dashboard: a map of your system, with the guard switched on" width="900">
+</p>
+
+---
 
 ## Vision: software that remembers why
 
@@ -318,6 +324,11 @@ Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.m
 - **Security reports:** see [`SECURITY.md`](SECURITY.md). Please do not open a public issue.
 
 ## Learn more
+
+- [Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) — free and open source.
+- [Release history](https://github.com/myshra777-ai/garuda/releases) — all stable releases and earlier prereleases. Read the [v2.1.0 release notes](RELEASE_NOTES.md) for the published release scope.
+- [Documentation hub](docs/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Quick start](QUICKSTART.md) · [Prompt Guide](docs/PROMPT_GUIDE.md) · [Capabilities by edition](docs/EDITIONS.md) · [Known limitations](docs/LIMITATIONS.md).
+- [Research record](docs/benchmarks/RESEARCH_RECORD.md) · [Growth charts](docs/benchmarks/GROWTH.md) · [Garuda progress over time](GARUDA_PROGRESS.md) · [Competitor register](docs/benchmarks/COMPETITOR_REGISTER.md).
 
 Start at the [documentation hub](docs/README.md) for an overview of the complete public guide.
 
