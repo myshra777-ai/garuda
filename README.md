@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Don’t guess. Verify the code you and your AI write.</strong><br>
-  See what your change could break. Check it against your team’s rules before you merge.<br>
+  See what might break. Check the change against your rules. Show your reviewer the evidence.<br>
   <strong>Deterministic checks. A tamper-evident audit trail.</strong>
 </p>
 
@@ -14,6 +14,7 @@
   <a href="https://getgaruda.in"><strong>Website</strong></a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#start">Get started</a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#talk">Book a demo</a> &nbsp;|&nbsp;
+  <a href="#custom-software">Request custom software</a> &nbsp;|&nbsp;
   <a href="https://getgaruda.in/#faq">FAQ</a> &nbsp;|&nbsp;
   <a href="docs/README.md"><strong>Documentation</strong></a> &nbsp;|&nbsp;
   <a href="docs/USE_CASES_AND_EDGE_CASES.md">Use cases &amp; edge cases</a> &nbsp;|&nbsp;
@@ -29,6 +30,14 @@
   <a href="action.yml"><img src="https://img.shields.io/badge/GitHub_Action-PR_gate-0f172a.svg" alt="GitHub Action"></a>
   <a href="https://www.npmjs.com/package/garuda-guard"><img src="https://img.shields.io/npm/v/garuda-guard.svg?label=npm" alt="npm: garuda-guard"></a>
 </p>
+
+## Software intelligence you can use before you merge
+
+![Code → Cloud → LLM → Your dashboard. Find dependencies, add runtime traces, brief your AI and review the evidence.](assets/garuda-intelligence-flow.svg)
+
+**You changed one function. Which requests could it affect?** Trace the callers in your code, add traces from your cloud environment to see which paths actually ran, then ask your AI to explain the impact. Open [your dashboard](docs/DASHBOARD_WALKTHROUGH.md) to review the evidence and see what still needs a test.
+
+Cloud traces and AI are optional. You can check code locally without either.
 
 ## Start here
 
@@ -86,7 +95,15 @@ Then open the dashboard at **http://localhost:8080/login**. If anything looks of
 
 ## Vision: software that remembers why
 
-Your software. Your rules. Any compatible AI agent. Garuda is building model-independent, code-verified institutional memory, connecting historical decisions to current software evidence. The Knowledge Base is planned, not a released connector product.
+**Change your model. Keep your knowledge.**
+
+Imagine closing one assistant on Friday and opening another on Monday. Its first question is *“Did the retry fix pass the test that failed on Friday?”* You skip the recap and get back to work.
+
+**Today**, compatible assistants can use [saved context and recorded evidence](#cross-agent-continuity-the-context-is-bound-to-the-graph-not-to-the-model) in the same workspace.
+
+**Our goal** is for any LLM you choose to pick up exactly where the last one stopped. Reuse a scan while its inputs are still valid. Recheck what changed. Remember which fixes failed and why, so the next assistant can avoid the same mistake.
+
+Your team earned that knowledge. It should belong to you, wherever you take your work. The broader Knowledge Base is planned.
 
 [Vision](VISION.md) · [Public roadmap](ROADMAP.md) · [Knowledge Base design](docs/KNOWLEDGE_BASE.md)
 
@@ -317,6 +334,14 @@ Paid pilots are subject to commercial security and recovery acceptance. An offli
 
 Details: [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
+## Custom software
+
+**What do you still have to check by hand on every pull request?**
+
+Tell us about the workflow you want to automate. We can scope a custom integration, a dashboard designed for your team or software built around your requirements.
+
+[**Request custom software**](mailto:contact@getgaruda.in?subject=Custom%20software%20request&body=What%20we%20need%20to%20build%3A%0A%0AHow%20we%20do%20it%20today%3A%0A%0ATools%20and%20integrations%3A%0A%0AWhat%20success%20looks%20like%3A%0A) · [contact@getgaruda.in](mailto:contact@getgaruda.in)
+
 ## Talk to us
 
 - **Questions and demos:** [getgaruda.in](https://getgaruda.in) or [contact@getgaruda.in](mailto:contact@getgaruda.in)
@@ -343,5 +368,18 @@ Start at the [documentation hub](docs/README.md) for an overview of the complete
 - [`docs/DASHBOARD_WALKTHROUGH.md`](docs/DASHBOARD_WALKTHROUGH.md): every dashboard page
 - [`docs/DATA_AND_LOGIC_AUDIT_GUIDE.md`](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md): checks for numbers that disagree
 - [`INSTALL.md`](INSTALL.md) · [`docs/API.md`](docs/API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`docs/adr/`](docs/adr/)
+
+---
+
+## Why Garuda?
+
+In Hindu tradition, Garuda is the divine eagle who carries Vishnu, the preserver. For us, the name stands for strength, precision and the responsibility to act with integrity.
+
+That responsibility belongs to everyone who ships code. When an AI says “fixed,” you should be able to ask **what changed, what was checked and what remains uncertain**. Garuda exists to put those answers in your hands.
+
+<p align="center">
+  <strong>सत्यमेव जयते</strong><br>
+  <em>Satyamev Jayate · Truth alone triumphs.</em>
+</p>
 
 <p align="center">Released under the <a href="LICENSE">Apache 2.0 License</a>.</p>
