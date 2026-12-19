@@ -85,11 +85,23 @@ async function ensureInstalled() {
 }
 
 async function main(binary) {
+  const args = process.argv.slice(2);
+  const demo = require('./demo');
+  const interactive = !!process.stdout.isTTY && !process.env.CI;
+  const tour = demo.mode(binary, args, interactive);
+  if (tour) {
+    const offline = tour.offline || cp.spawnSync('go', ['version'], {
+      stdio: 'ignore', timeout: 5000, env: { ...process.env, GOTOOLCHAIN: 'local' }
+    }).status !== 0;
+    if (offline) return demo.dashboard(tour, null);
+  }
+  if (binary === 'garuda' && args[0] === 'demo' && args[1] === '--terminal') args.splice(1, 1);
   const binDir = await ensureInstalled();
   const ext = process.platform === 'win32' ? '.exe' : '';
   const exe = path.join(binDir, binary + ext);
   if (process.platform !== 'win32') { try { fs.chmodSync(exe, 0o755); } catch (_) { /* best effort */ } }
-  const r = cp.spawnSync(exe, process.argv.slice(2), { stdio: 'inherit' });
+  if (tour) return demo.dashboard(tour, exe);
+  const r = cp.spawnSync(exe, args, { stdio: 'inherit' });
   if (r.error) fail(`could not start ${exe}: ${r.error.message}`);
   process.exit(r.status === null ? 1 : r.status);
 }
