@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/garuda-logo.png" width="120" alt="Garuda logo">
+</p>
+
 <h1 align="center">Garuda</h1>
 
 <p align="center">
@@ -8,7 +12,7 @@
 
 <p align="center">
   <strong>Change your model. Keep your knowledge.</strong><br><br>
-  <img src="assets/garuda-vision.gif" width="390" alt="Garuda’s vision is a continuous loop. Build, verify, remember what worked and resume with the model you choose.">
+  <img src="assets/garuda-vision.gif" width="290" alt="Garuda’s vision is a continuous loop. Build, verify, remember what worked and resume with the model you choose.">
 </p>
 
 <p align="center">
@@ -228,6 +232,10 @@ The free Engine exposes persisted task/checkpoint operations through `garuda.cre
 This is model-independent engineering context, not a transfer of hidden model state, chat transcripts or model weights. Context must be refreshed when code or policies change. An agent's reasoning and generated changes can still differ. Cross-provider production recovery and authorization remain acceptance gates; the weekday scenario illustrates the intended workflow, not a completed four-client benchmark.
 
 ## How it works
+
+<p align="center">
+  <img src="assets/garuda-sketch.gif" width="840" alt="Garuda checks an edit against your code and rules. Trace affected callers, find rule violations and inspect the receipt for a saved check.">
+</p>
 
 1. **Understand.** Garuda indexes the code, ranks the riskiest symbols, and reads the team's documents to find the rules that apply.
 2. **Brief.** Before an edit, the agent asks Garuda what the code it is about to change affects and which rules govern it.
