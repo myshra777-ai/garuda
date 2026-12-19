@@ -1,12 +1,19 @@
 # Garuda documentation
 
-Garuda is an institutional software intelligence, knowledge and governance platform. Start with the [platform vision](../VISION.md), [current editions](EDITIONS.md) and [implementation boundaries](LIMITATIONS.md). For business metric review, use the [Data & Logic Audit guide](DATA_AND_LOGIC_AUDIT_GUIDE.md) and [Finance/RevOps workflow](FINANCE_AND_AUDIT_GUIDE.md). For research, see the [December engineering update](benchmarks/DECEMBER_2026_UPDATE.md).
-
-**Understand the system. Anticipate change. Build with evidence.**
-
-![Platform architecture](../assets/garuda-platform-dec11.svg)
+**What could this change break, and how can I show I checked?** Start with the code you or your AI just edited. Garuda shows which callers it found, which rules the change violates and what still needs review.
 
 ## Start with your goal
+
+| I want to… | Start here |
+|---|---|
+| See an example before installing | [Try the payment demo](../README.md#quick-start) |
+| Find out who calls a function before I change it | [Ask about your code](PROMPT_GUIDE.md) |
+| Check an AI edit against my team’s rules | [Run a check on your project](../QUICKSTART.md) |
+| Resume work with a different assistant | [See what carries over](../README.md#cross-agent-continuity-the-context-is-bound-to-the-graph-not-to-the-model) |
+| Give a reviewer evidence | [Check a pull request](../README.md#gate-pull-requests) and [understand the limits of a receipt](LIMITATIONS.md) |
+| Investigate two reports that disagree | [Compare figures](DATA_AND_LOGIC_AUDIT_GUIDE.md) · [Review definitions with Finance](FINANCE_AND_AUDIT_GUIDE.md) |
+
+## Setup and reference
 
 | I want to… | Read |
 |---|---|
@@ -28,7 +35,9 @@ Garuda is an institutional software intelligence, knowledge and governance platf
 
 ## Release status
 
-The latest stable Engine is [v2.0.0](https://github.com/myshra777-ai/garuda/releases/tag/v2.0.0) (published 14 December 2026); see the [release notes](../RELEASE_NOTES.md). Building `main` may give you newer development source. The [December evidence summary](benchmarks/DECEMBER_2026_UPDATE.md) records the candidate measurements that came before the release. Teams and Harness are commercial development tracks. Knowledge Base is a separately offered planned subscription.
+[Download the latest stable Engine](https://github.com/myshra777-ai/garuda/releases/latest) or read the [release notes](../RELEASE_NOTES.md). The main branch may include unreleased features. Teams and Harness are commercial development tracks. Knowledge Base is a separately offered planned subscription.
+
+![Platform architecture](../assets/garuda-platform-dec11.svg)
 
 ![Candidate progress](../assets/garuda-evidence-dec11.svg)
 
