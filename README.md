@@ -62,13 +62,15 @@ With the same Engine version, inputs, rules and configuration, deterministic che
 ## Quick start
 
 > [!TIP]
-> Try the sample project before setting up a database. The demo shows three planted problems. It skips policy checks and doesn’t issue a receipt.
+> **Would you merge an AI edit that bypasses the payment repository?** [Download the standalone walkthrough](https://raw.githubusercontent.com/myshra777-ai/garuda/main/packaging/npm/lib/demo.html) and open the saved HTML in a browser. Compare routes, repair the sample and hand it off to a simulated reviewer. No API key or database required.
 
-**Try it in one minute, no database:**
+**From a source checkout** (Node 18+):
 
 ```bash
-npx garuda-guard demo        # requires Node 18+ and Go
+node packaging/npm/bin/garuda.js demo --offline
 ```
+
+The npm launcher in this branch opens the tour with `npx garuda-guard demo` once published. Version 2.1.0 still shows the terminal example. [See demo modes and what each check proves](QUICKSTART.md#try-the-payment-demo).
 
 **Install** (starts a local database and the dashboard, then prints your login):
 
