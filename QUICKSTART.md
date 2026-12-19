@@ -1,26 +1,23 @@
-# 🦅 Garuda Quickstart: Your First 3 Rules in 10 Minutes
+# Check your first change with Garuda
 
-This guide covers the available open-source Engine. Teams and Harness have separate availability boundaries; the proposed institutional-memory connectors are roadmap work, not prerequisites for this guide. See [editions](docs/EDITIONS.md) and [roadmap](ROADMAP.md).
+**Find out whether an edit breaks a team rule before you merge it.** Use the free, open-source Engine to set up rules, check a change and review the result.
 
-Garuda governs autonomous coding agents (Claude Code, Cursor, OpenAI Codex, Windsurf) and CI/CD pipelines using **compiler-grade AST call graphs**, an **Auto-Synthesized Base Rulebook**, **weighted multi-team formula disambiguation (`0.0–1.0`)**, and an **RFC 6962 SHA-256 Merkle ledger**.
-
----
+- **Just exploring?** Run the payment demo below. It shows what a problem looks like and how to fix it.
+- **Checking your own code?** [Install Garuda](INSTALL.md) with its database, then skip to [setting up rules](#set-up-your-first-rules). Review the reported violations and any gaps in coverage before deciding to merge.
 
 ## Before you begin
 
-For business-logic review, explicitly supply both figures and validate the underlying definitions with human domain review. See [Data & Logic Audit](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md).
+Run `garuda --version` to confirm your [installed release](https://github.com/myshra777-ai/garuda/releases/latest). If you’re upgrading an existing workspace, back it up and test the upgrade first.
 
-Use the [latest published stable artifact](https://github.com/myshra777-ai/garuda/releases/latest) (v2.1.0) for a release-backed setup. See the [release notes](RELEASE_NOTES.md) for what changed since v1.9.16. Confirm your version with `garuda --version`, review applicable rules, and do not interpret partial evidence as approval. For an existing workspace, back up and rehearse upgrades before enforcing changes.
+## Try the payment demo
 
-![Garuda workflow and product boundaries](assets/garuda-platform-dec11.svg)
-
-## ⚡ Try It in 60 Seconds (Zero Setup Demo)
-
-Want to see what Garuda is built to catch, on a 200-line sample fintech microservice, before configuring anything? The demo needs no database.
+With Node.js 18+ and Go installed, run the sample without a database.
 
 ```bash
-./bin/garuda demo          # Windows: .\bin\garuda.exe demo
+npx garuda-guard demo
 ```
+
+If you already built the binary, use `./bin/garuda demo` on macOS or Linux, or `.\bin\garuda.exe demo` on Windows.
 
 This spins up `acme-pay` (4 Go files, ~200 lines) with 3 intentional violations:
 1. **`[CRITICAL]` Direct `database/sql` bypass in Payment Handler** (`internal/payment/checkout.go:5`)
@@ -30,6 +27,8 @@ This spins up `acme-pay` (4 Go files, ~200 lines) with 3 intentional violations:
 The demo writes this sample, runs the real Garuda Go analyzer on it (the entity and relationship counts and the timing are measured, and analyzing Go code needs a Go toolchain), and lists the three planted problems with the repair instructions an agent would receive. It does not evaluate policies or seal a Merkle receipt: those need a database. Finish [INSTALL.md](INSTALL.md), then use the steps below to see real checks.
 
 ---
+
+<a id="set-up-your-first-rules"></a>
 
 ## 🚀 Your First 3 Rules in 10 Minutes (The Happy Path)
 
