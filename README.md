@@ -216,19 +216,11 @@ Paste any of these into a connected MCP-capable assistant. Garuda works with com
 
 ## Cross-agent continuity: the context is bound to the graph, not to the model
 
-Claude Code can make an edit on Monday. Codex can review it on Tuesday. Cursor can address a BLOCK on Wednesday. Gemini or Antigravity can inspect the next change. Each authorized client can retrieve the same graph-derived facts, applicable rules and recorded evidence for an equivalent repository revision, workspace, policy and build configuration — without importing another model's conversation.
+Claude Code edits a payment handler. You save a checkpoint in Garuda. Codex can then resume the task and review the change using the same workspace, rules and recorded evidence.
 
-```mermaid
-flowchart TD
-    A[Claude Code: edit] --> G[Garuda: shared graph and rules]
-    B[Codex: review] --> G
-    C[Cursor: repair] --> G
-    D[Gemini / Antigravity: verify] --> G
-    G --> E[Evidence and persisted checkpoints]
-    E --> H[Harness: portable run manifests]
-    H -. authorized resume .-> B
-    H -. authorized resume .-> D
-```
+<p align="center">
+  <img src="assets/garuda-handoff.png" width="640" alt="Claude Code edits the code. Garuda saves a checkpoint. An authorized Codex session resumes the task in the shared workspace.">
+</p>
 
 The free Engine exposes persisted task/checkpoint operations through `garuda.create_task`, `garuda.handoff` and `garuda.resume` (write authorization required). A handoff transfers task ownership and creates a resumable checkpoint; resume consumes that checkpoint. Harness extends this with portable run manifests and supported CLI adapters. See [MCP API](docs/API.md) and [product editions](docs/EDITIONS.md).
 
@@ -370,6 +362,15 @@ Start at the [documentation hub](docs/README.md) for an overview of the complete
 - [`INSTALL.md`](INSTALL.md) · [`docs/API.md`](docs/API.md) · [`SECURITY.md`](SECURITY.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`docs/adr/`](docs/adr/)
 
 ---
+
+## Our vision
+
+<p align="center">
+  <strong>Change your model. Keep your knowledge.</strong><br><br>
+  <img src="assets/garuda-vision.gif" width="360" alt="Garuda’s vision is a continuous loop. Build, verify, remember what worked and resume with the model you choose.">
+</p>
+
+Imagine switching assistants mid-task. The next one knows which test failed, which fix you ruled out and why. It reuses checks that still apply and picks up at the first unanswered question.
 
 ## Why Garuda?
 
