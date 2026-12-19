@@ -143,8 +143,10 @@ async function checkpoint() {
 }
 async function verifyCheckpoint(input) {
   // Compare every field against this specific sample. Never execute input or render its contents.
-  if (JSON.stringify(input) !== JSON.stringify(await checkpoint()))
+  const expected = await checkpoint();
+  if (JSON.stringify(input) !== JSON.stringify(expected))
     throw Error('This is not the expected checkout checkpoint. Open an unchanged JSON export from this exercise.');
+  return expected;
 }
 
 const fresh = () => ({page:0, reached:0, route:'direct', checked:false, repaired:false,
@@ -216,7 +218,7 @@ function tourScreen(s) {
       s.verified?note('Match · Both records agree with the locally saved digest.'):note('Verify the saved record to continue.'),
     tag('Local exercise · SHA-256')+'<dl><dt>01 / Original decision</dt><dd class="bad">'+
       (s.altered?'PASS · edited copy':'BLOCK · direct write')+'</dd><dt>02 / Repaired decision</dt><dd>PASS · repository call</dd></dl>'+
-      '<div class="rule"><p>Saved chain digest</p><code class="digest">'+s.records.head+'</code></div>'+
+      '<div class="rule"><p>Saved chain digest</p><code class="digest" id="chain-head"></code></div>'+
       (s.altered?'':buttons(action('alter','Change first decision'))),
     s.verified&&!s.altered?action('next','Prepare a handoff →',true):action('verify',s.altered?'Restore and verify':'Verify both records',true),
     'Local consistency check only. This is an unsigned teaching example. Engine Merkle receipts require a configured database.'];
@@ -243,6 +245,7 @@ function render(focus=true) {
   byId('stage').innerHTML = `<div>${tag('Step 0'+(s.page+1)+' / '+phases[s.page])}
     <h2 id="heading" tabindex="-1">${title}</h2><p>${copy}</p>${status}
     <div class="actions">${cta}</div></div><div class="lab">${lab}</div>`;
+  if (s.page === 4) byId('chain-head').textContent = s.records.head;
   byId('scope').textContent=scope;
   byId('back').disabled=s.page===0;
   if (focus) byId('heading').focus({preventScroll:true});
@@ -254,11 +257,11 @@ function go(page) {
 async function act(id) {
   const s=state;
   if (id.startsWith('step-')) {
-    const page=Number(id.slice(5));
+    const page = phases.findIndex((_, i) => id === 'step-' + i);
     if (Number.isInteger(page) && page>=0 && page<=s.reached) go(page);
   } else if (id==='reset') state=fresh();
   else if (id==='back') go(Math.max(0,s.page-1));
-  else if (id==='direct'||id==='approved') s.route=id;
+  else if (id==='direct'||id==='approved') s.route = id === 'direct' ? 'direct' : 'approved';
   else if (id==='check') s.checked=evaluate(original).decision==='BLOCK';
   else if (id==='repair' && s.checked) s.repaired=evaluate(fixed).decision==='PASS';
   else if (id==='next') {
@@ -312,8 +315,7 @@ byId('file').addEventListener('change',event=>{
   if (!selected) return;
   run(async()=>{
     if (selected.size>16384) throw Error('Choose a demo checkpoint smaller than 16 KB.');
-    const saved=JSON.parse(await selected.text());
-    await verifyCheckpoint(saved);
+    const saved = await verifyCheckpoint(JSON.parse(await selected.text()));
     state={...fresh(),page:5,reached:5,checked:true,repaired:true,records:saved.records,
       verified:true,saved,resumed:true};
   });

@@ -141,3 +141,14 @@ test('DOM event routes handle clicks, reset and checkpoint imports',async()=>{
     assert.equal(!!element('message').textContent,data!==json);
   }
 });
+
+test('the evidence digest stays in a text node and never enters the stage markup', async () => {
+  const {exec, act, element} = tour();
+  await act('next', 'next', 'check', 'next', 'repair', 'next');
+  assert.match(element('chain-head').textContent, /^[a-f0-9]{64}$/);
+  exec("state.records.head = '<b>plain text</b>'; render()");
+  assert.equal(element('chain-head').textContent, '<b>plain text</b>');
+  assert.ok(!element('stage').innerHTML.includes('<b>plain text</b>'));
+  await act('verify');
+  assert.equal(exec('state.verified'), false);
+});
