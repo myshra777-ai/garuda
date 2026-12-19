@@ -1,13 +1,14 @@
-<p align="center">
-  <img src="assets/garuda-logo.png" width="120" alt="Garuda logo">
-</p>
-
 <h1 align="center">Garuda</h1>
 
 <p align="center">
   <strong>Don’t guess. Verify the code you and your AI write.</strong><br>
   See what might break. Check the change against your rules. Show your reviewer the evidence.<br>
   <strong>Deterministic checks. A tamper-evident audit trail.</strong>
+</p>
+
+<p align="center">
+  <strong>Change your model. Keep your knowledge.</strong><br><br>
+  <img src="assets/garuda-vision.gif" width="390" alt="Garuda’s vision is a continuous loop. Build, verify, remember what worked and resume with the model you choose.">
 </p>
 
 <p align="center">
@@ -33,7 +34,7 @@
 
 ## Software intelligence you can use before you merge
 
-![Code → Cloud → LLM → Your dashboard. Find dependencies, add runtime traces, brief your AI and review the evidence.](assets/garuda-intelligence-flow.svg)
+![Code → Cloud → LLM → Your dashboard. Find dependencies, add runtime traces, brief your AI and review the evidence.](assets/garuda-intelligence-flow.gif)
 
 **You changed one function. Which requests could it affect?** Trace the callers in your code, add traces from your cloud environment to see which paths actually ran, then ask your AI to explain the impact. Open [your dashboard](docs/DASHBOARD_WALKTHROUGH.md) to review the evidence and see what still needs a test.
 
@@ -134,7 +135,7 @@ Your team earned that knowledge. It should belong to you, wherever you take your
 
 ## The Garuda Platform: Engine · Teams · Harness · Knowledge Base
 
-![Garuda platform boundaries](assets/garuda-platform-dec11.svg)
+![The open-source Engine checks changes. Teams handles approvals, Harness guides agents and the planned Knowledge Base preserves decisions.](assets/garuda-platform.gif)
 
 | Edition | Availability | What it is for |
 |---|---|---|
@@ -219,7 +220,7 @@ Paste any of these into a connected MCP-capable assistant. Garuda works with com
 Claude Code edits a payment handler. You save a checkpoint in Garuda. Codex can then resume the task and review the change using the same workspace, rules and recorded evidence.
 
 <p align="center">
-  <img src="assets/garuda-handoff.png" width="640" alt="Claude Code edits the code. Garuda saves a checkpoint. An authorized Codex session resumes the task in the shared workspace.">
+  <img src="assets/garuda-handoff.gif" width="640" alt="Claude Code edits the code. Garuda saves a checkpoint. An authorized Codex session resumes the task in the shared workspace.">
 </p>
 
 The free Engine exposes persisted task/checkpoint operations through `garuda.create_task`, `garuda.handoff` and `garuda.resume` (write authorization required). A handoff transfers task ownership and creates a resumable checkpoint; resume consumes that checkpoint. Harness extends this with portable run manifests and supported CLI adapters. See [MCP API](docs/API.md) and [product editions](docs/EDITIONS.md).
@@ -363,16 +364,11 @@ Start at the [documentation hub](docs/README.md) for an overview of the complete
 
 ---
 
-## Our vision
+## Why Garuda?
 
 <p align="center">
-  <strong>Change your model. Keep your knowledge.</strong><br><br>
-  <img src="assets/garuda-vision.gif" width="360" alt="Garuda’s vision is a continuous loop. Build, verify, remember what worked and resume with the model you choose.">
+  <img src="assets/garuda-logo.png" width="120" alt="Garuda logo">
 </p>
-
-Imagine switching assistants mid-task. The next one knows which test failed, which fix you ruled out and why. It reuses checks that still apply and picks up at the first unanswered question.
-
-## Why Garuda?
 
 In Hindu tradition, Garuda is the divine eagle who carries Vishnu, the preserver. For us, the name stands for strength, precision and the responsibility to act with integrity.
 
