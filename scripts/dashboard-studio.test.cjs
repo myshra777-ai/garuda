@@ -129,3 +129,50 @@ test('large selection budgets only the animation and leaves all relationships av
     assert.equal(frames.size,0);
     assert.ok(ctx.studioMotion.paths.every(p => !p.el.d));
 });
+
+test('motion mode does not overwrite chosen appearance', () => {
+    const {ctx} = fixture();
+    const root = ctx.document.documentElement;
+    for (const appearance of ['light', 'dark']) {
+        root.dataset.theme = appearance;
+        ctx.chooseStudioMode(true);
+        assert.equal(root.dataset.theme, appearance);
+        assert.equal(root.dataset.studio, 'command');
+        ctx.chooseStudioMode(false);
+        assert.equal(root.dataset.theme, appearance);
+        assert.equal(root.dataset.studio, 'work');
+    }
+});
+
+test('Studio palette text, actions, statuses and wave lines have contrast in both appearances', () => {
+    const css = fs.readFileSync(require('node:path').join(__dirname, '../internal/api/static/dashboard.css'), 'utf8');
+    function tokens(selector) {
+        const offset = css.indexOf(selector + ' {', css.indexOf('/* Studio: appearance'));
+        assert.ok(offset >= 0);
+        const block = css.slice(offset, css.indexOf('}', offset));
+        return Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*(#[a-f0-9]{6});/gi)].map(m => [m[1], m[2]]));
+    }
+    const light = tokens('html[data-studio]');
+    const dark = {...light, ...tokens('html[data-theme="dark"][data-studio]')};
+    const lum = hex => {
+        assert.match(hex, /^#[a-f0-9]{6}$/i);
+        const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+            .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+        return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    };
+    function check(p, fg, bg, min = 4.5) {
+        const a = lum(p[fg]), b = lum(p[bg]);
+        const ratio = (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+        assert.ok(ratio >= min, fg + ' / ' + bg + ': ' + ratio.toFixed(2));
+    }
+    for (const p of [light, dark]) {
+        for (const fg of ['--text','--text-2','--muted']) {
+            for (const bg of ['--bg','--bg-subtle','--surface','--surface-2','--surface-3']) check(p, fg, bg);
+        }
+        for (const [fg,bg] of [['--action-ink','--action-bg'], ['--brand-accent-ink','--brand-accent-soft'],
+            ['--studio-accent','--brand-accent-soft'], ['--green','--green-bg'], ['--amber','--amber-bg'], ['--red','--red-bg']]) check(p,fg,bg);
+        check(p,'--studio-line','--bg',3);
+        check(p,'--studio-alert','--bg',4.5);
+    }
+    assert.match(css, /--text-1:\s*var\(--text\)/);
+});
