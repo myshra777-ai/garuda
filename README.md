@@ -49,11 +49,13 @@ The film illustrates the [offline sample](packaging/npm/lib/demo.html). It compa
 
 ## Quick start
 
-**Try the story locally** with Node.js 18+ from a source checkout. Open the printed file URL. No database, model or API key is needed.
+**Try the story locally** with Node.js 18+. The tour opens in your browser from a local file. No clone, database, model or API key is needed.
 
 ```bash
-node packaging/npm/bin/garuda.js demo --offline --web --no-open
+npx garuda-guard demo --offline
 ```
+
+In a non-interactive shell it prints the file URL instead of opening it. From a source checkout, run `node packaging/npm/bin/garuda.js demo --offline`.
 
 **Check your own change** with the free [Apache 2.0](LICENSE) Engine. [Install Garuda and PostgreSQL](INSTALL.md), then run the wizard in your Git repository.
 
@@ -96,7 +98,7 @@ Ask a connected assistant to pick up the review.
 <details>
 <summary><strong>Set up Claude Code, Codex, Cursor or another MCP client</strong></summary>
 
-After installation, configure your local Model Context Protocol client to run `garuda-mcp` over stdio. Use `garuda-mcp --toolset core` for a smaller set of coding tools. The default server advertises **60 tools**. Garuda also includes **6 skills**.
+After installation, configure your local Model Context Protocol client to run `garuda-mcp` over stdio, or `npx -y -p garuda-guard garuda-mcp` to fetch the matching release binary on first run. Use `garuda-mcp --toolset core` (or `GARUDA_MCP_TOOLSET=core`) for a smaller set of 13 coding tools. The default server advertises **60 tools**. Garuda also includes **6 skills**.
 
 [Claude Code](.claude-plugin/plugin.json) · [Codex](.codex-plugin/plugin.json) · [MCP setup by URL](docs/MCP_HTTP.md) · [Prompt guide](docs/PROMPT_GUIDE.md) · [Editor integration](docs/IDE_INTEGRATION.md)
 
@@ -157,7 +159,7 @@ Reflection, dependency injection and framework hooks can hide calls from the gra
 
 ## What's new
 
-**[Engine v2.1.1](RELEASE_NOTES.md) · 24 December 2026** fixes missed Python definitions, incorrect attribution of Go calls and a JavaScript cache issue. Graph fingerprints now stay consistent across checkout paths. MCP tools reject undeclared arguments.
+**[Engine v2.1.1](RELEASE_NOTES.md) · 24 December 2026** fixes missed Python definitions, incorrect attribution of Go calls and a JavaScript cache issue. Graph fingerprints now stay consistent across checkout paths. MCP tools reject undeclared arguments. Also on npm as [`garuda-guard` 2.1.1](https://www.npmjs.com/package/garuda-guard).
 
 Upgrading from the previous release? Install the new binaries and run `garuda analyze --save` in each workspace to refresh stored fingerprints. [Release history](docs/RELEASE_HISTORY.md)
 
