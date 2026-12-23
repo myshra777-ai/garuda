@@ -38,6 +38,9 @@ type Class struct {
 	LineEnd    int
 	IsExported bool
 	Methods    []Function
+	// FieldTypes holds class-level annotations (`repo: Repo` -> "self.repo":
+	// "Repo") for call resolution, whether or not the class gets an __init__.
+	FieldTypes map[string]string
 }
 
 type CallSite struct {
@@ -59,6 +62,7 @@ type Function struct {
 	Calls      []string
 	CallSites  []CallSite
 	LocalTypes map[string]string // variable name → instantiated class/type name or "call:<fn>"
+	Synthetic  bool              // generated __init__ of a dataclass-like class, not written in source
 }
 
 type Import struct {
@@ -202,6 +206,12 @@ func Parse(src, path, moduleName string) (*Module, error) {
 			if len(stack) > 0 && stack[len(stack)-1].kind == "class" {
 				ci := stack[len(stack)-1].classIdx
 				fn.Receiver = m.Classes[ci].Name
+				// A class that writes its own __init__ replaces the generated one.
+				if fn.Name == "__init__" && len(m.Classes[ci].Methods) > 0 && m.Classes[ci].Methods[0].Synthetic {
+					m.Classes[ci].Methods[0] = fn
+					stack = append(stack, analysisFrame{kind: "def", indent: indent, classIdx: ci, funcIdx: 0})
+					continue
+				}
 				m.Classes[ci].Methods = append(m.Classes[ci].Methods, fn)
 				stack = append(stack, analysisFrame{kind: "def", indent: indent, classIdx: ci, funcIdx: len(m.Classes[ci].Methods) - 1})
 			} else {
@@ -222,21 +232,22 @@ func Parse(src, path, moduleName string) (*Module, error) {
 						if !strings.HasPrefix(fieldName, "self.") && !strings.HasPrefix(fieldName, "cls.") {
 							fieldName = "self." + fieldName
 						}
-						// Store as synthetic __class_fields__ method entry or propagate when methods parse
-						if len(m.Classes[ci].Methods) == 0 {
+						if m.Classes[ci].FieldTypes == nil {
+							m.Classes[ci].FieldTypes = make(map[string]string)
+						}
+						m.Classes[ci].FieldTypes[fieldName] = fieldType
+						// Only dataclass-like classes get a generated __init__; a plain
+						// class with annotations has none, and one that writes its own
+						// keeps that (540 phantom __init__ across a 6,171-file corpus).
+						if len(m.Classes[ci].Methods) == 0 && generatesInit(m.Classes[ci]) {
 							m.Classes[ci].Methods = append(m.Classes[ci].Methods, Function{
 								Name:       "__init__",
 								Receiver:   m.Classes[ci].Name,
 								LineStart:  ln.LineNum,
 								LineEnd:    ln.LineNum,
 								IsExported: false,
-								LocalTypes: map[string]string{fieldName: fieldType},
+								Synthetic:  true,
 							})
-						} else {
-							if m.Classes[ci].Methods[0].LocalTypes == nil {
-								m.Classes[ci].Methods[0].LocalTypes = make(map[string]string)
-							}
-							m.Classes[ci].Methods[0].LocalTypes[fieldName] = fieldType
 						}
 					}
 				}
@@ -1176,4 +1187,30 @@ func resolveRelativePackageTarget(pkgCtx, rel string) string {
 		parts = append(parts, rest)
 	}
 	return strings.Trim(strings.Join(parts, "."), ".")
+}
+
+// generatesInit reports whether Python generates __init__ for the class from
+// its annotated fields: @dataclass and attrs-style decorators, or a
+// NamedTuple base.
+func generatesInit(c Class) bool {
+	for _, d := range c.Decorators {
+		name := d
+		if i := strings.IndexByte(name, '('); i >= 0 {
+			name = name[:i]
+		}
+		switch name {
+		case "dataclass", "dataclasses.dataclass", "attr.s", "attr.attrs", "attr.define", "attr.frozen", "attr.mutable",
+			"attrs.define", "attrs.frozen", "attrs.mutable", "define", "frozen", "mutable":
+			return true
+		}
+	}
+	for _, b := range c.Bases {
+		if i := strings.IndexByte(b, '['); i >= 0 {
+			b = b[:i]
+		}
+		if b == "NamedTuple" || b == "typing.NamedTuple" {
+			return true
+		}
+	}
+	return false
 }
