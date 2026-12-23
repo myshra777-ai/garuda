@@ -451,6 +451,9 @@ func AnalyzeDirectory(rootPath, repoID, workspaceID string) (*Result, error) {
 		classResolvedBases := make(map[string][]string) // cls.Name → qualified base class names (e.g. "db.BaseRepo")
 		for _, cls := range m.Classes {
 			ft := make(map[string]string)
+			for k, v := range cls.FieldTypes {
+				ft["self."+strings.TrimPrefix(strings.TrimPrefix(k, "self."), "cls.")] = resolveTypeBinding(cls.Name, v)
+			}
 			for _, mth := range cls.Methods {
 				for k, v := range mth.LocalTypes {
 					if strings.HasPrefix(k, "self.") || strings.HasPrefix(k, "cls.") {
