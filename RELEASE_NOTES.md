@@ -40,7 +40,16 @@ v2.1.1 is a correctness patch. Engine stops silently losing or misattributing co
 - **Python differential run** (#257, #260): 6,896 stdlib and site-packages files, before and after, with no regressed file.
 - **Truth suite:** the 20-fixture suite is unchanged (entity P/R 100/100, relationship P/R 94.6/100).
 - **Cross-backend cache, end to end** (#261): after a CGO build warms a shared cache, v2.1.0's shipped binary loses a JavaScript function; v2.1.1's keeps it.
-- **Release check (CI, release pull request):** pending; results will be recorded here before tagging.
+- **Release check (CI, release pull request #264, head `8aaafb0`, run 51407707431, against v2.1.0):** all 13 jobs passed.
+
+| Target | Outcome | Policy | Coverage | Analysed | Net-new |
+|---|---|---|---|---|---|
+| linux/amd64 · linux/arm64 · darwin/amd64 · darwin/arm64 · windows/amd64 · windows/arm64 | REVIEW | ALLOW | PARTIAL | 18/68 | 0 |
+
+  - **Strict evaluation:** every target was indexed fresh in the shipped no-cgo configuration. REVIEW comes from partial coverage; there was no BLOCK and no net-new violation.
+  - **Expected tests:** all 17 tests defined in Go test files changed since v2.1.0 passed, uncached. The receipt qualifies.
+  - **Schema upgrade:** upgrading from the v2.1.0 migrator succeeded.
+  - **G2 boundary cases:** 9/9 passed.
 
 ## 5. Availability and upgrade
 - **Archives:** Linux, macOS and Windows on amd64 and arm64; `release.yml` installs each archive natively before publication. FreeBSD amd64 and Android Termux arm64 are cross-built only.
