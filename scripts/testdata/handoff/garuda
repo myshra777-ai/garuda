@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+# Copyright 2026 Rohit Mishra
+# SPDX-License-Identifier: Apache-2.0
+"""Stub of `garuda analyze REPO [--no-cache] -o OUT` for agent_handoff tests."""
+import hashlib, json, os, re, subprocess, sys
+
+args = sys.argv[1:]
+repo, out = args[1], args[args.index("-o") + 1]
+files = subprocess.run(["git", "-C", repo, "ls-files"], capture_output=True, text=True).stdout.split()
+h, entities = hashlib.sha256(), []
+for f in sorted(files):
+    data = open(os.path.join(repo, f), "rb").read()
+    h.update(f.encode() + b"\0" + data)
+    for m in re.finditer(rb"^(?:func|def) (\w+)", data, re.M):
+        entities.append({"name": m.group(1).decode(), "file": os.path.join(os.path.abspath(repo), f)})
+json.dump({"fingerprint": h.hexdigest(), "entities": entities}, open(out, "w"))
