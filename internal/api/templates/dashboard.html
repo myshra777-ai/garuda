@@ -2,17 +2,17 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8"> <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#090B10"> <meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f7f6f2"> <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes"> <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/icon.svg"> <title>Garuda dashboard</title>
-<link rel="stylesheet" href="/static/dashboard.css?v=2.1.1-studio1"> </head>
+<link rel="stylesheet" href="/static/dashboard.css?v=2.1.1-studio2"> </head>
 <body>
 <div class="app"> 
     <aside class="sidebar"> <div class="brand">
             <div class="brand-left"> <div class="brand-mark">G</div>
                 <div class="brand-text"> <div class="brand-name">GARUDA</div>
                     <div class="brand-subtitle">{{ .Version }}</div></div> </div>
-            <div style="display:flex; gap:5px; align-items:center;"><button class="footer-link-btn" onclick="toggleTheme()" id="theme-toggle-btn" title="Switch Light / Graphite Dark Mode">☀</button><button type="button" class="sidebar-toggle-btn" id="sidebar-collapse-btn" onclick="toggleSidebarCollapse()" title="Collapse Sidebar (⌘B)">«</button></div> </div>
+            <div style="display:flex; gap:5px; align-items:center;"><button class="footer-link-btn" onclick="toggleTheme()" id="theme-toggle-btn" title="Switch light or dark appearance" aria-label="Switch light or dark appearance">☀</button><button type="button" class="sidebar-toggle-btn" id="sidebar-collapse-btn" onclick="toggleSidebarCollapse()" title="Collapse Sidebar (⌘B)">«</button></div> </div>
         <div class="user-identity-box" id="sidebar-user-identity">
             <div class="user-identity-top">
                 <span class="user-identity-name" id="sidebar-user-name">Authenticated User</span>
@@ -29,8 +29,8 @@
                     <span class="badge-pill neutral" id="sidebar-ws-status">—</span> </div>
                 <div class="workspace-mini-meta" id="sidebar-meta">Loading workspace index...</div>
                 <div class="studio-modes" role="group" aria-label="Dashboard style">
-                    <button type="button" data-studio-mode="work" onclick="chooseStudioMode(false)">Work</button>
-                    <button type="button" data-studio-mode="command" onclick="chooseStudioMode(true)">Command</button>
+                    <button type="button" data-studio-mode="work" onclick="chooseStudioMode(false)" title="Still document graph">Work</button>
+                    <button type="button" data-studio-mode="command" onclick="chooseStudioMode(true)" title="Animated document graph">Command</button>
                 </div> <select id="workspace-picker" class="workspace-picker" onchange="switchWorkspace(this.value)" aria-label="Switch workspace"></select> <button type="button" class="ws-create-btn" onclick="openCreateWorkspaceModal()" title="Create a new workspace or index a repository from the Dashboard">+ New Workspace</button>
             </div></div> <button class="cmd-trigger-btn" onclick="openCommandPalette()">
             <span>⌕ Jump or run command…</span> <span class="kbd-chip kbd-mod-k">⌘K</span>
@@ -794,19 +794,19 @@
   </div>
   <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;font-size:12px;line-height:1.5;">
     <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
-      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Engine <span style="color:#166534;font-size:10.5px;">(Free)</span></div>
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Engine <span style="color:var(--green);font-size:10.5px;">(Free)</span></div>
       <div style="color:var(--text-2,#4a4d48);">60 MCP tools, AST graph, P5 contract scan, P6 overview, P7 OTel reconcile, Merkle receipts, Detailed Summary PDF.</div>
     </div>
     <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
-      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Teams <span style="color:#854d0e;font-size:10.5px;">($35/dev/mo)</span></div>
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Teams <span style="color:var(--amber);font-size:10.5px;">($35/dev/mo)</span></div>
       <div style="color:var(--text-2,#4a4d48);">PR Change Briefs, P4 multi-repo org graph, Slack/MS Teams/Outlook alerts, P9 compliance, P11 history &amp; filtered reports.</div>
     </div>
     <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
-      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Cloud Intelligence <span style="color:#854d0e;font-size:10.5px;">(Paid)</span></div>
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Cloud Intelligence <span style="color:var(--amber);font-size:10.5px;">(Paid)</span></div>
       <div style="color:var(--text-2,#4a4d48);">Deterministic AWS/IaC graph, Code-to-IAM checks, 3-way drift, collapsible brief &amp; defensive attacker-impact analysis.</div>
     </div>
     <div style="padding:12px;border:1px solid var(--border,#e2e2da);border-radius:10px;background:var(--bg,#f7f7f3);">
-      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Harness <span style="color:#334155;font-size:10.5px;">($65 Platform)</span></div>
+      <div style="font-weight:700;color:var(--text,#191b19);margin-bottom:4px;">Garuda Harness <span style="color:var(--text-2);font-size:10.5px;">($65 Platform)</span></div>
       <div style="color:var(--text-2,#4a4d48);">4-role leased agent orchestration, monotonic repair loops, zero-transcript RunManifest v1 &amp; human-ratified firewall.</div>
     </div>
   </div>
@@ -1096,9 +1096,9 @@
                             <button type="button" id="studio-pause" hidden onclick="pauseStudioWaves()">Pause waves</button>
                         </div>
                         <div class="docs-graph-stage"> <div class="docs-graph-canvas" id="docs-graph-wrap">
-                                <div class="legend-bar"> <span class="legend-item"><span class="legend-dot" style="background:#10B981;"></span> Document</span>
-                                    <span class="legend-item"><span class="legend-dot" style="background:#F59E0B;"></span> Extracted Rule</span> <span class="legend-item"><span class="legend-dot" style="background:#4F46E5;"></span> Talon Guardrail</span>
-                                    <span class="legend-item"><span class="legend-dot" style="background:#0F172A;"></span> Code Symbol</span> </div>
+                                <div class="legend-bar"> <span class="legend-item"><span class="legend-dot" style="background:#38634f;"></span> Document</span>
+                                    <span class="legend-item"><span class="legend-dot" style="background:#80521e;"></span> Extracted Rule</span> <span class="legend-item"><span class="legend-dot" style="background:#48556c;"></span> Talon Guardrail</span>
+                                    <span class="legend-item"><span class="legend-dot" style="background:#4e626b;"></span> Code Symbol</span> </div>
                                 <svg id="docs-graph-svg"></svg> <div class="graph-controls">
                                     <button class="graph-control" onclick="zoomDocsGraph(1.25)">+</button> <button class="graph-control" onclick="zoomDocsGraph(0.8)">−</button>
                                     <button class="graph-control" onclick="fitDocsGraph()">⌂</button> </div></div>
@@ -1225,7 +1225,7 @@
                  
             <section id="view-review" class="surface" style="display:none;">
                 <div class="issue-kicker"> <span class="issue-kicker-dot"></span>
-                    <span>06 · CHANGE REVIEW</span> </div>
+                    <span>Change review</span> </div>
                 <div class="hero"> <div>
                         <h1 class="hero-title">Change Review</h1> <div class="hero-subtitle">Pick a change or a piece of code to see what depends on it, which rules apply and what was actually checked.</div></div>
                     <div class="pill-group"> <button class="btn-secondary" onclick="showView('audit')">⚖️ Compare Formula Weights</button>
@@ -1233,7 +1233,7 @@
                 <div class="workbench-grid">
                     <div class="card" style="overflow:hidden;">
                         <div class="wb-pane-header"> <div>
-                                <div class="wb-pane-kicker">01 · CHANGE CONTEXT</div> <div class="wb-pane-title">Target &amp; Scope</div></div>
+                                <div class="wb-pane-kicker">Change context</div> <div class="wb-pane-title">Target &amp; Scope</div></div>
                         </div> <div class="wb-pane-body">
                             <div class="detail-section"> <div class="detail-section-title">Target Symbol or Check</div>
                                 <select id="review-target-picker" class="workspace-picker" style="height:32px;" onchange="selectReviewTarget(this.value)"></select> </div>
@@ -1247,12 +1247,12 @@
                         </div></div>
                     <div class="card" style="overflow:hidden;">
                         <div class="wb-pane-header"> <div>
-                                <div class="wb-pane-kicker">02 · IMPACT MAP</div> <div class="wb-pane-title" id="rev-center-title">Affected Graph Neighborhood &amp; Dependency Paths</div></div>
+                                <div class="wb-pane-kicker">Impact map</div> <div class="wb-pane-title" id="rev-center-title">Affected Graph Neighborhood &amp; Dependency Paths</div></div>
                             <span class="kbd-chip" id="rev-blast-summary">0 callers · 0 callees</span> </div>
                         <div class="wb-pane-body" id="review-impact-stage"></div></div>
                     <div class="card" style="overflow:hidden;">
                         <div class="wb-pane-header"> <div>
-                                <div class="wb-pane-kicker">03 · DECISION &amp; EVIDENCE</div> <div class="wb-pane-title">What was checked</div></div>
+                                <div class="wb-pane-kicker">Decision &amp; evidence</div> <div class="wb-pane-title">What was checked</div></div>
                         </div> <div class="wb-pane-body">
                             <div class="state-triad"> <div class="triad-box">
                                     <div class="triad-label">1. Evidence</div> <span class="badge-pill state-supported" id="rev-triad-epistemic">SUPPORTED</span>
@@ -1276,7 +1276,7 @@
                 <div class="card" style="overflow:hidden; margin-top:16px;" id="rev-pr-brief-card">
                     <div class="wb-pane-header">
                         <div>
-                            <div class="wb-pane-kicker">05 · SERVICE &amp; ENTRYPOINT IMPACT (PR CHANGE BRIEF)</div>
+                            <div class="wb-pane-kicker">Service &amp; entrypoint impact</div>
                             <div class="wb-pane-title">Impacted Services, Reverse Call Paths &amp; Owners</div>
                         </div>
                         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
@@ -1289,7 +1289,7 @@
                 <div class="two-column" style="margin-top:16px;">
                     <div class="card" style="overflow:hidden;">
                         <div class="wb-pane-header"> <div>
-                                <div class="wb-pane-kicker">04 · LATEST DIFF CHECK</div> <div class="wb-pane-title">Coverage and what the change can affect</div></div>
+                                <div class="wb-pane-kicker">Latest diff check</div> <div class="wb-pane-title">Coverage and what the change can affect</div></div>
                             <span class="kbd-chip" id="rev-latest-when">—</span> </div>
                         <div class="wb-pane-body" id="rev-latest-check"><div class="row-meta">Loading the latest check…</div></div></div>
                     <div class="card teams-card">
@@ -2394,6 +2394,6 @@ if ("serviceWorker" in navigator) {
   }
 }
 </script>
-<script src="/static/dashboard.js?v=2.1.1-studio1"></script>
+<script src="/static/dashboard.js?v=2.1.1-studio2"></script>
 </body>
 </html>

@@ -780,10 +780,6 @@ var studioMotion = {
 
 function studioMode(command) {
     document.documentElement.dataset.studio = command ? "command" : "work";
-    if (command) {
-        document.documentElement.dataset.theme = "dark";
-        updateThemeButton("dark");
-    }
     document.querySelectorAll("[data-studio-mode]").forEach(function(btn) {
         btn.setAttribute("aria-pressed", String(btn.dataset.studioMode === document.documentElement.dataset.studio));
     });
@@ -792,9 +788,6 @@ function studioMode(command) {
 }
 
 function chooseStudioMode(command) {
-    document.documentElement.dataset.theme = "dark";
-    try { localStorage.setItem("garuda_theme", "dark"); } catch (_) {}
-    updateThemeButton("dark");
     studioMode(command);
 }
 
@@ -930,8 +923,8 @@ function nextStudioConflict() {
 
 function initTheme() {
     initSidebarCollapseState();
-    var saved = "dark";
-    try { saved = localStorage.getItem("garuda_theme") || "dark"; } catch (e) {}
+    var saved = "light";
+    try { saved = localStorage.getItem("garuda_theme") === "dark" ? "dark" : "light"; } catch (e) {}
     document.documentElement.setAttribute("data-theme", saved);
     updateThemeButton(saved);
     initStudio();
@@ -943,7 +936,6 @@ function toggleTheme() {
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("garuda_theme", next); } catch (e) {}
     updateThemeButton(next);
-    studioMode(false);
     showToast("Switched to " + (next === "dark" ? "Graphite Dark" : "Warm Paper Light") + " mode");
     if (state.currentView === "graph" && state.graphData) {
         renderGraph(state.graphData);
@@ -957,6 +949,9 @@ function updateThemeButton(theme) {
     var btn = document.getElementById("theme-toggle-btn");
     if (btn) {
         btn.textContent = theme === "light" ? "☀" : "☾";
+        var label = theme === "light" ? "Switch to dark appearance" : "Switch to light appearance";
+        btn.setAttribute("aria-label", label);
+        btn.title = label;
     }
 }
 
@@ -1970,8 +1965,8 @@ function renderDocsD3Graph(filteredDocs, filteredComps) {
         .attr("fill", "none")
         .attr("stroke", function(d) {
             if (d.status === "CONTRADICTED") return "#991B1B";
-            if (d.type === "ENFORCES_GUARDRAIL" || d.type === "ENFORCED_BY_POLICY") return "#137333";
-            return "#8A8E85";
+            if (d.type === "ENFORCES_GUARDRAIL" || d.type === "ENFORCED_BY_POLICY") return "#38634f";
+            return "var(--muted)";
         })
         .attr("stroke-width", function(d) { return d.type === "DEFINES_RULE" ? 1.6 : 1.4; })
         .attr("marker-end", "url(#dg-arrow)");
@@ -2009,15 +2004,15 @@ function renderDocsD3Graph(filteredDocs, filteredComps) {
             return 11;
         })
         .attr("fill", function(d) {
-            if (d.kind === "document") return "#137333";
-            if (d.kind === "doc_component") return "#B06000";
-            if (d.kind === "policy_guardrail") return "#191B19";
-            return "#2E5A44";
+            if (d.kind === "document") return "#38634f";
+            if (d.kind === "doc_component") return "#80521e";
+            if (d.kind === "policy_guardrail") return "#48556c";
+            return "#4e626b";
         })
         .attr("stroke", function(d) {
-            if (d.kind === "policy_guardrail") return "#D5E66A";
+            if (d.kind === "policy_guardrail") return "#d6dce4";
             if (d.kind === "document") return "#CEEAD6";
-            if (d.kind === "doc_component") return "#FDD663";
+            if (d.kind === "doc_component") return "#dbc49b";
             return "#FFFFFF";
         })
         .attr("stroke-width", 2.5);
@@ -2030,7 +2025,7 @@ function renderDocsD3Graph(filteredDocs, filteredComps) {
         .style("font-weight", "700")
         .style("pointer-events", "none")
         .attr("fill", function(d) {
-            return d.kind === "policy_guardrail" ? "#D5E66A" : "#FFFFFF";
+            return d.kind === "policy_guardrail" ? "#d6dce4" : "#FFFFFF";
         })
         .text(function(d) {
             if (d.kind === "document") return "DOC";
@@ -4002,7 +3997,7 @@ function selectReviewTarget(val) {
 
         var stageHTML = '<div class="neighborhood-diagram" style="padding:10px 0;">' +
             '<div class="selected-fn-card">' +
-                '<div class="wb-pane-kicker" style="color:var(--brand-accent); margin-bottom:4px;">INSPECTED CHANGE TARGET</div>' +
+                '<div class="wb-pane-kicker" style="color:var(--brand-accent); margin-bottom:4px;">Inspected change target</div>' +
                 '<div class="selected-fn-title mono">' + escapeHTML(targetName) + '</div>' +
                 '<div class="selected-fn-loc">' + escapeHTML(pkgName) + ' · ' + escapeHTML(shortenPath(filePath)) + '</div>' +
             '</div>' +
@@ -6937,7 +6932,7 @@ document.addEventListener("keydown", function(e) {
           return '<div class="cloud-finding-row">' +
             '<div><span class="cloud-sev-pill cloud-sev-' + esc(f.severity) + '">' + esc(f.severity) + '</span><strong>' + esc(f.rule_id) + '</strong> — ' + esc(f.title) + '</div>' +
             '<div style="margin-top:4px;">' + esc(f.detail) + '</div>' +
-            '<div style="margin-top:4px;color:#166534;"><strong>Fix:</strong> ' + esc(f.recommendation) + '</div>' +
+            '<div style="margin-top:4px;color:var(--green);"><strong>Fix:</strong> ' + esc(f.recommendation) + '</div>' +
             '</div>';
         }).join("");
       }
@@ -6957,7 +6952,7 @@ document.addEventListener("keydown", function(e) {
           '<div class="cloud-finding-row">' +
           '<div><span class="cloud-sev-pill cloud-sev-' + esc(f.severity) + '">' + esc(f.rule_id) + '</span><strong>' + esc(tm.vector) + '</strong></div>' +
           '<div style="margin-top:4px;"><strong>How an attacker or fault exploits this:</strong> ' + esc(tm.how) + '</div>' +
-          '<div style="margin-top:4px;color:#166534;"><strong>Defensive Fix:</strong> ' + esc(tm.mitigation) + '</div>' +
+          '<div style="margin-top:4px;color:var(--green);"><strong>Defensive Fix:</strong> ' + esc(tm.mitigation) + '</div>' +
           '</div>'
         );
       });
@@ -7257,7 +7252,7 @@ document.addEventListener("keydown", function(e) {
           return '<div class="cloud-finding-row">' +
             '<div><span class="cloud-sev-pill cloud-sev-' + esc(f.severity) + '">' + esc(f.severity) + '</span><strong>' + esc(f.rule_id) + '</strong> — ' + esc(f.title) + '</div>' +
             '<div style="margin-top:4px;">' + esc(f.detail) + '</div>' +
-            '<div style="margin-top:4px;color:#166534;"><strong>Fix:</strong> ' + esc(f.recommendation) + '</div>' +
+            '<div style="margin-top:4px;color:var(--green);"><strong>Fix:</strong> ' + esc(f.recommendation) + '</div>' +
             '</div>';
         }).join("");
       }
@@ -7277,7 +7272,7 @@ document.addEventListener("keydown", function(e) {
           '<div class="cloud-finding-row">' +
           '<div><span class="cloud-sev-pill cloud-sev-' + esc(f.severity) + '">' + esc(f.rule_id) + '</span><strong>' + esc(tm.vector) + '</strong></div>' +
           '<div style="margin-top:4px;"><strong>How an attacker or fault exploits this:</strong> ' + esc(tm.how) + '</div>' +
-          '<div style="margin-top:4px;color:#166534;"><strong>Defensive Fix:</strong> ' + esc(tm.mitigation) + '</div>' +
+          '<div style="margin-top:4px;color:var(--green);"><strong>Defensive Fix:</strong> ' + esc(tm.mitigation) + '</div>' +
           '</div>'
         );
       });
@@ -7594,7 +7589,7 @@ document.addEventListener("keydown", function(e) {
     var html = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">' +
       '<div style="font-size:12px;color:var(--text-2);">Workspace: <strong>' + escH(ws || data.workspace || "active") + '</strong>' +
       (p11State.head ? ' · HEAD <code>' + escH(p11State.head.slice(0, 12)) + '</code>' : '') +
-      (p11State.isShallow ? ' · <span style="color:#b45309;font-weight:600;">Shallow clone (click Rescan &amp; Unshallow for full 0 → HEAD history)</span>' : ' · <span style="color:#15803d;">Full history</span>') +
+      (p11State.isShallow ? ' · <span style="color:var(--amber);font-weight:600;">Shallow clone (click Rescan &amp; Unshallow for full 0 → HEAD history)</span>' : ' · <span style="color:var(--green);">Full history</span>') +
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
       '<button type="button" class="btn-secondary" onclick="loadTeamsHistoryPane(true)">↻ Rescan' + (p11State.isShallow ? ' &amp; Unshallow' : ' History') + '</button>' +
