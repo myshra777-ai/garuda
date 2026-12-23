@@ -19,7 +19,7 @@
 <p align="center">
   <a href="https://github.com/myshra777-ai/garuda/blob/61117ca05532ef1ac14c28ecc539314697ab3d83/assets/garuda-checkout.mp4"><img src="assets/garuda-checkout.gif" width="900" alt="Checkout bypasses PaymentRepository. The sample blocks the direct write and passes the repaired call. Watch the full story for the evidence check and handoff."></a>
 </p>
-<p align="center"><sub>Animated sample · <a href="assets/garuda-checkout.mp4">Full video</a> · <a href="https://getgaruda.in/#walkthrough">Watch the dashboard tour</a></sub></p>
+<p align="center"><sub>Animated sample · <a href="https://raw.githubusercontent.com/myshra777-ai/garuda/61117ca05532ef1ac14c28ecc539314697ab3d83/assets/garuda-checkout.mp4">Download MP4</a> · <a href="https://getgaruda.in/#walkthrough">Watch the dashboard tour</a></sub></p>
 
 ## Start here
 
