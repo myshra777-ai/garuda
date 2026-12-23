@@ -537,9 +537,9 @@ func stripAndClean(src string) []cleanLine {
 	bufferLineNum := 0
 	bufferIndent := 0
 
-	for i, raw := range rawLines {
+	for i := 0; i < len(rawLines); i++ {
 		lineNum := i + 1
-		line := strings.TrimRight(raw, " \t\r")
+		line := strings.TrimRight(rawLines[i], " \t\r")
 
 		if inTripleQuote {
 			idx := strings.Index(line, tripleDelim)
@@ -562,6 +562,23 @@ func stripAndClean(src string) []cleanLine {
 				continue
 			}
 			line = strings.Repeat(" ", bufferIndent) + line[idx+3:]
+		}
+
+		// Python joins a physical line ending in an unescaped backslash with
+		// the one after it. Treating them separately left `def continued \` as
+		// a header without a parameter list, so reDef never matched and the
+		// definition vanished from the graph without any error. A line that
+		// opens a triple-quoted string is left alone: there the backslash sits
+		// inside the string (`_SCRIPT = """\`), and joining would hide the
+		// opening delimiter from the check below and spill the string body
+		// into the code stream (typing.py's `Callable.__doc__ = \`).
+		for i+1 < len(rawLines) && hasLineContinuation(line) {
+			if p, _ := openTripleQuote(line); p >= 0 {
+				break
+			}
+			i++
+			next := strings.TrimSpace(strings.TrimRight(rawLines[i], " \t\r"))
+			line = strings.TrimRight(line[:len(line)-1], " \t") + " " + next
 		}
 
 		// A triple-quoted string that opens after code on the same line
@@ -678,26 +695,103 @@ func openTripleQuote(line string) (int, string) {
 	return -1, ""
 }
 
-func stripComment(line string) string {
-	inSingle, inDouble := false, false
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if c == '\\' && i+1 < len(line) {
-			i++
+// hasLineContinuation reports whether this physical line ends in a backslash
+// that Python reads as a line join. A backslash inside a comment does not
+// continue the line, and an even run of trailing backslashes is an escaped
+// backslash rather than a continuation.
+func hasLineContinuation(line string) bool {
+	if !strings.HasSuffix(line, `\`) {
+		return false
+	}
+	// If the backslash does not survive comment stripping it sat inside a
+	// comment, where Python does not continue the line.
+	if !strings.HasSuffix(stripComment(line), `\`) {
+		return false
+	}
+	n := 0
+	for j := len(line) - 1; j >= 0 && line[j] == '\\'; j-- {
+		n++
+	}
+	return n%2 == 1
+}
+
+// isFStringQuote reports whether the quote at line[q] opens an f-string, by
+// reading back over the literal's prefix. The prefix must be a complete token:
+// in `elif"x"` the trailing `f` belongs to the keyword, not to a prefix.
+func isFStringQuote(line string, q int) bool {
+	for n := 2; n >= 1; n-- {
+		if q-n < 0 {
 			continue
 		}
-		if !inSingle && !inDouble {
-			if end, ok := skipTripleQuoted(line, i); ok {
-				i = end
+		switch strings.ToLower(line[q-n : q]) {
+		case "f", "fr", "rf":
+		default:
+			continue
+		}
+		return q-n == 0 || !isPyIdentChar(line[q-n-1])
+	}
+	return false
+}
+
+func isPyIdentChar(c byte) bool {
+	return c == '_' || c == '.' ||
+		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+// skipQuoted returns the index of the last character on this line of the
+// string literal whose opening quote is at line[q], or the last index of the
+// line when the literal does not close here.
+//
+// For f-strings it tracks replacement-field nesting so that PEP 701 strings
+// reusing the outer delimiter — `f"{mapping["("]}"` — are consumed whole.
+// Toggling quote state per character ended that literal at the inner quote,
+// counted its `(` as real code and left the bracket depth open, so every
+// definition after it was swallowed into one statement.
+func skipQuoted(line string, q int, isF bool) int {
+	c := line[q]
+	if end, ok := skipTripleQuoted(line, q); ok {
+		return end
+	}
+	depth := 0 // open replacement fields
+	for j := q + 1; j < len(line); j++ {
+		switch {
+		// Only a quote or another backslash is escaped for the purpose of
+		// finding the literal's end. Consuming the character after every
+		// backslash swallowed the first brace of `rf'...\{{'`, where the
+		// backslash is literal, and left a replacement field open for the
+		// rest of the line (yt_dlp's jsinterp.py lost 10 definitions).
+		case line[j] == '\\' && j+1 < len(line) &&
+			(line[j+1] == '\\' || line[j+1] == '"' || line[j+1] == '\''):
+			j++
+		case isF && line[j] == '{':
+			if depth == 0 && j+1 < len(line) && line[j+1] == '{' {
+				j++ // `{{` is a literal brace
 				continue
 			}
+			depth++
+		case isF && line[j] == '}':
+			if depth > 0 {
+				depth--
+			} else if j+1 < len(line) && line[j+1] == '}' {
+				j++ // `}}` is a literal brace
+			}
+		case isF && depth > 0 && (line[j] == '"' || line[j] == '\''):
+			j = skipQuoted(line, j, isFStringQuote(line, j))
+		case line[j] == c && depth == 0:
+			return j
 		}
-		switch {
-		case c == '\'' && !inDouble:
-			inSingle = !inSingle
-		case c == '"' && !inSingle:
-			inDouble = !inDouble
-		case c == '#' && !inSingle && !inDouble:
+	}
+	return len(line) - 1
+}
+
+func stripComment(line string) string {
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\' && i+1 < len(line):
+			i++
+		case c == '"' || c == '\'':
+			i = skipQuoted(line, i, isFStringQuote(line, i))
+		case c == '#':
 			return line[:i]
 		}
 	}
@@ -729,26 +823,12 @@ func skipTripleQuoted(line string, i int) (int, bool) {
 
 func bracketDelta(line string) int {
 	depth := 0
-	inSingle, inDouble := false, false
 	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if c == '\\' && i+1 < len(line) {
+		switch c := line[i]; {
+		case c == '\\' && i+1 < len(line):
 			i++
-			continue
-		}
-		if !inSingle && !inDouble {
-			if end, ok := skipTripleQuoted(line, i); ok {
-				i = end
-				continue
-			}
-		}
-		switch {
-		case c == '\'' && !inDouble:
-			inSingle = !inSingle
-		case c == '"' && !inSingle:
-			inDouble = !inDouble
-		case inSingle || inDouble:
-			continue
+		case c == '"' || c == '\'':
+			i = skipQuoted(line, i, isFStringQuote(line, i))
 		case c == '(' || c == '[' || c == '{':
 			depth++
 		case c == ')' || c == ']' || c == '}':
