@@ -18,6 +18,11 @@ import (
 type Parser struct{}
 
 // NewParser constructs a pure-Go TypeScript parser.
+// tsParserBackend is part of every cache key: the tree-sitter and fallback
+// parsers extract different modules from the same source, and both builds
+// share one cache directory.
+const tsParserBackend = "fallback"
+
 func NewParser() *Parser {
 	return &Parser{}
 }

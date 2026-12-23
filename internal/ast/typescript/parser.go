@@ -21,6 +21,11 @@ type Parser struct {
 }
 
 // NewParser constructs a TypeScript parser.
+// tsParserBackend is part of every cache key: the tree-sitter and fallback
+// parsers extract different modules from the same source, and both builds
+// share one cache directory.
+const tsParserBackend = "tree-sitter"
+
 func NewParser() *Parser {
 	return &Parser{
 		inner: treesitter.Wrap(treesitter.LanguageTypeScript, typescript.GetLanguage()),
