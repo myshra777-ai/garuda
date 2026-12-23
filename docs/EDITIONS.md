@@ -8,7 +8,7 @@ Garuda Engine is free forever under Apache-2.0. Commercial products extend the E
 
 | Edition | Availability | Purpose |
 |---|---|---|
-| Engine | Released: v2.1.1 (16 December 2026) | Local software intelligence and change control |
+| Engine | Released: v2.1.1 (24 December 2026) | Local software intelligence and change control |
 | Teams | Paid design-partner track; acceptance pending | Shared organizational governance |
 | Cloud Intelligence | Intended paid Teams module; AWS static MVP | Code-to-cloud impact and drift |
 | Harness | Paid development candidate | Bounded AI-agent execution |
