@@ -495,6 +495,9 @@ var state = {
 function bumpWorkspaceRequestEpoch() {
     state.workspaceRequestEpoch = (state.workspaceRequestEpoch || 0) + 1;
     state.graphCache = {};
+    clearStudioTrace();
+    state.docsSelectedNode = null;
+    state.docsSelectedDocId = "";
     state.docsGraphData = null;
     state.talonHubData = null;
     state.humanDecisionHub = null;
@@ -768,12 +771,170 @@ function refreshAllWithToast() {
     loadAll();
 }
 
+// Studio uses the existing docs simulation. Wave paths are decorative copies,
+// never graph edges, verification results or indicators of network activity.
+var studioMotion = {
+    frame: 0, paths: [], paused: false, visible: true,
+    reduced: window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null
+};
+
+function studioMode(command) {
+    document.documentElement.dataset.studio = command ? "command" : "work";
+    if (command) {
+        document.documentElement.dataset.theme = "dark";
+        updateThemeButton("dark");
+    }
+    document.querySelectorAll("[data-studio-mode]").forEach(function(btn) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.studioMode === document.documentElement.dataset.studio));
+    });
+    try { localStorage.setItem("garuda_studio_mode", document.documentElement.dataset.studio); } catch (_) {}
+    syncStudioMotion();
+}
+
+function chooseStudioMode(command) {
+    document.documentElement.dataset.theme = "dark";
+    try { localStorage.setItem("garuda_theme", "dark"); } catch (_) {}
+    updateThemeButton("dark");
+    studioMode(command);
+}
+
+function initStudio() {
+    var command = false;
+    try {
+        command = localStorage.getItem("garuda_studio_mode") === "command";
+        studioMotion.paused = localStorage.getItem("garuda_wave_pause") === "yes";
+    } catch (_) {}
+    studioMode(command);
+    document.addEventListener("visibilitychange", syncStudioMotion);
+    if (studioMotion.reduced) {
+        if (studioMotion.reduced.addEventListener) studioMotion.reduced.addEventListener("change", syncStudioMotion);
+        else if (studioMotion.reduced.addListener) studioMotion.reduced.addListener(syncStudioMotion);
+    }
+    var wrap = document.getElementById("docs-graph-wrap");
+    if (wrap && window.IntersectionObserver) {
+        new IntersectionObserver(function(entries) {
+            studioMotion.visible = entries[entries.length - 1].isIntersecting;
+            syncStudioMotion();
+        }).observe(wrap);
+    }
+}
+
+function pauseStudioWaves() {
+    studioMotion.paused = !studioMotion.paused;
+    try { localStorage.setItem("garuda_wave_pause", studioMotion.paused ? "yes" : "no"); } catch (_) {}
+    syncStudioMotion();
+}
+
+function studioCurve(edge, phase) {
+    var a = edge.source, b = edge.target;
+    var dx = b.x - a.x, dy = b.y - a.y;
+    var length = Math.hypot(dx, dy);
+    if (!Number.isFinite(length) || length < 1) return "";
+    var amp = Math.min(10, length * 0.055);
+    var path = "M" + a.x + "," + a.y;
+    // Taper at both ends to keep the moving line attached during drag.
+    var breath = 0.78 + 0.22 * Math.sin(phase * 0.53);
+    for (var i = 1; i < 32; i++) {
+        var t = i / 32, ease = t * t * (3 - 2 * t);
+        var wave = amp * breath * Math.sin(Math.PI * t) * Math.sin(4 * Math.PI * t - phase);
+        var x = a.x + dx * (1.5 * t - 0.5 * ease) - dy / length * wave;
+        var y = a.y + dy * ease + dx / length * wave;
+        path += "L" + x.toFixed(1) + "," + y.toFixed(1);
+    }
+    return path + "L" + b.x + "," + b.y;
+}
+
+function syncStudioMotion() {
+    var m = studioMotion, pane = document.getElementById("dg-pane-graph");
+    var reduced = m.reduced && m.reduced.matches;
+    var command = document.documentElement.dataset.studio === "command";
+    var control = document.getElementById("studio-pause");
+    if (control) {
+        control.hidden = !command;
+        control.disabled = !!reduced || !m.paths.length;
+        control.textContent = reduced ? "Reduced motion" : m.paused ? "Resume waves" : "Pause waves";
+    }
+    if (m.frame) cancelAnimationFrame(m.frame);
+    m.frame = 0;
+    var run = command && !reduced && !m.paused && m.visible && !document.hidden &&
+        state.currentView === "docsgraph" && pane && pane.classList.contains("active") && m.paths.length;
+    if (!run) {
+        m.paths.forEach(function(p) { p.el.removeAttribute("d"); });
+        return;
+    }
+    var last = -100;
+    function draw(now) {
+        if (now - last >= 40) {
+            last = now;
+            m.paths.forEach(function(p, i) {
+                p.el.setAttribute("d", studioCurve(p.edge, now * 0.00165 + i * 0.32));
+            });
+        }
+        m.frame = requestAnimationFrame(draw);
+    }
+    m.frame = requestAnimationFrame(draw);
+}
+
+function clearStudioTrace() {
+    studioMotion.paths.forEach(function(p) { p.el.remove(); });
+    studioMotion.paths = [];
+    syncStudioMotion();
+}
+
+function traceStudioNode(center, edges) {
+    clearStudioTrace();
+    var layer = document.getElementById("studio-traces");
+    if (!layer) return;
+    // A document reaches code through its own clauses. Never follow a shared
+    // symbol back into a different document's unrelated clauses.
+    var rules = new Set();
+    edges.forEach(function(e) {
+        if (e.type === "DEFINES_RULE" && e.source.id === center.id) rules.add(e.target.id);
+    });
+    var count = 0;
+    edges.forEach(function(e) {
+        var related = e.source.id === center.id || e.target.id === center.id || rules.has(e.source.id);
+        e.studioFocus = related;
+        if (!related) return;
+        count++;
+        if (studioMotion.paths.length >= 24) return;
+        var el = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        el.setAttribute("class", e.status === "CONTRADICTED" ? "studio-wave conflict" : "studio-wave");
+        layer.appendChild(el);
+        studioMotion.paths.push({ el: el, edge: e });
+    });
+    state.docsGraphGroup.selectAll(".studio-edge").classed("studio-focus", function(e) { return e.studioFocus; });
+    setText("studio-summary", count ? count + (count === 1 ? " relationship" : " relationships") +
+        " in focus · Links show recorded associations, not runtime traffic." : "No links in this selection. Check the current filters.");
+    syncStudioMotion();
+}
+
+function studioConflicts() {
+    return ((state.docsGraphData || {})._renderedNodes || []).filter(function(n) {
+        return (n.kind === "doc_component" || n.kind === "policy_guardrail") && n.status === "CONTRADICTED";
+    });
+}
+
+function nextStudioConflict() {
+    var items = studioConflicts();
+    if (!items.length) return;
+    var index = items.indexOf(state.docsSelectedNode);
+    var next = items[(index + 1) % items.length];
+    inspectDocsNodeById(next.id);
+    var wrap = document.getElementById("docs-graph-wrap");
+    if (wrap && Number.isFinite(next.x) && Number.isFinite(next.y)) {
+        var transform = d3.zoomIdentity.translate(wrap.clientWidth / 2 - next.x, (wrap.clientHeight - 38) / 2 - next.y);
+        state.docsGraphSvg.call(state.docsGraphZoom.transform, transform);
+    }
+}
+
 function initTheme() {
     initSidebarCollapseState();
-    var saved = "light";
-    try { saved = localStorage.getItem("garuda_theme") || "light"; } catch (e) {}
+    var saved = "dark";
+    try { saved = localStorage.getItem("garuda_theme") || "dark"; } catch (e) {}
     document.documentElement.setAttribute("data-theme", saved);
     updateThemeButton(saved);
+    initStudio();
 }
 
 function toggleTheme() {
@@ -782,12 +943,13 @@ function toggleTheme() {
     document.documentElement.setAttribute("data-theme", next);
     try { localStorage.setItem("garuda_theme", next); } catch (e) {}
     updateThemeButton(next);
+    studioMode(false);
     showToast("Switched to " + (next === "dark" ? "Graphite Dark" : "Warm Paper Light") + " mode");
     if (state.currentView === "graph" && state.graphData) {
         renderGraph(state.graphData);
     }
     if (state.currentView === "docsgraph" && state.docsGraphData) {
-        renderDocsD3Graph();
+        renderDocsGraphAndTables();
     }
 }
 
@@ -930,8 +1092,9 @@ function switchSurfaceSubTab(sectionId, paneId, btnEl) {
             b.classList.toggle("active", b === btnEl);
         });
     }
+    if (sectionId === "view-docs-graph") syncStudioMotion();
     if (paneId === "dg-pane-graph" && state.docsGraphData) {
-        setTimeout(function() { renderDocsD3Graph(); }, 40);
+        setTimeout(function() { if (state.docsGraphData) renderDocsGraphAndTables(); }, 40);
     }
 }
 
@@ -941,6 +1104,7 @@ function showView(view) {
 
     if (!viewToSection[view]) return;
     state.currentView = view;
+    syncStudioMotion();
 
     Object.keys(viewToSection).forEach(function(key) {
         var el = document.getElementById(viewToSection[key]);
@@ -1486,7 +1650,7 @@ function renderScannedRepos(repoStats, fallbackList) {
    04 — DOCS & RULES GRAPH: DOCUMENT-TO-CODE LINEAGE HUB
    ============================================================================ */
 async function loadDocsGraph() {
-    if (!state.docsGraphData) {
+    if (!state.docsGraphData || state.docsGraphData.unavailable) {
         var reqEpoch = state.workspaceRequestEpoch;
         var reqWs = WORKSPACE;
         try {
@@ -1496,10 +1660,11 @@ async function loadDocsGraph() {
             if (!res.ok) throw new Error("docs-graph HTTP " + res.status);
             var data = await res.json();
             if (isStaleWorkspaceResponse(reqEpoch, reqWs, data)) return;
-            state.docsGraphData = data || { workspace: WORKSPACE, stats: {}, documents: [], components: [], graph: { nodes: [], edges: [] } };
+            if (!data || !data.stats) throw new Error("Missing document summary");
+            state.docsGraphData = data;
         } catch (err) {
             if (isStaleWorkspaceResponse(reqEpoch, reqWs, null)) return;
-            state.docsGraphData = { workspace: WORKSPACE, stats: {}, documents: [], components: [], graph: { nodes: [], edges: [] } };
+            state.docsGraphData = { workspace: WORKSPACE, unavailable: true, stats: {}, documents: [], components: [], graph: { nodes: [], edges: [] } };
         }
     }
     renderDocsGraphAndTables();
@@ -1565,6 +1730,11 @@ function renderDocsGraphAndTables() {
         }
     }
     setText("nav-badge-docsgraph", String(docsArr.length) + " Docs");
+    if (dg.unavailable) {
+        ["dg-stat-total-docs", "dg-stat-docs-foot", "dg-stat-total-comps", "dg-stat-code-nodes", "dg-stat-edges",
+            "dg-stat-enforced", "dg-stat-broken", "nav-badge-docsgraph"].forEach(function(id) { setText(id, "—"); });
+        setText("dg-stat-verdict-badge", "UNAVAILABLE");
+    }
     renderDocCoverage(dg.document_coverage);
 
     var searchVal = ((document.getElementById("docs-filter-search") && document.getElementById("docs-filter-search").value) || "").toLowerCase().trim();
@@ -1584,7 +1754,11 @@ function renderDocsGraphAndTables() {
     var docsGrid = document.getElementById("ingested-docs-grid");
     if (docsGrid) {
         docsGrid.innerHTML = "";
-        if (filteredDocs.length === 0) {
+        if (dg.unavailable) {
+            docsGrid.textContent = "Documents unavailable. Refresh to retry.";
+        } else if (!filteredDocs.length && docsArr.length) {
+            docsGrid.textContent = "No matching documents. Clear your search or change the filter.";
+        } else if (filteredDocs.length === 0) {
             docsGrid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-title">No documents or rules in this workspace yet</div><div class="empty-state-sub">Click <strong>+ Ingest Document / ADR</strong> to add an ADR, Design Spec, or Guardrail Rule to workspace <code>' + escapeHTML(WORKSPACE) + '</code>.</div></div>';
         }
         filteredDocs.forEach(function(d) {
@@ -1697,6 +1871,7 @@ function renderDocsGraphAndTables() {
 }
 
 function renderDocsD3Graph(filteredDocs, filteredComps) {
+    clearStudioTrace();
     if (state.docsGraphSimulation) {
         state.docsGraphSimulation.stop();
         state.docsGraphSimulation = null;
@@ -1714,16 +1889,19 @@ function renderDocsD3Graph(filteredDocs, filteredComps) {
     var nodeById = {};
     nodes.forEach(function(n) { nodeById[n.id] = n; });
 
+    // Preserve the server's relationship semantics when narrowing the graph.
+    var recorded = new Map((dg.graph && dg.graph.edges || []).map(function(e) { return [e.id, e]; }));
     var edges = (subGraph.edges || []).filter(function(e) {
         return nodeById[e.from] && nodeById[e.to];
     }).map(function(e) {
+        var actual = recorded.get(e.id) || e;
         return {
             id: e.id,
             source: nodeById[e.from],
             target: nodeById[e.to],
-            type: e.type,
-            label: e.label,
-            status: e.status
+            type: actual.type || e.type,
+            label: actual.label || e.label,
+            status: actual.status || e.status
         };
     });
 
@@ -1798,9 +1976,20 @@ function renderDocsD3Graph(filteredDocs, filteredComps) {
         .attr("stroke-width", function(d) { return d.type === "DEFINES_RULE" ? 1.6 : 1.4; })
         .attr("marker-end", "url(#dg-arrow)");
 
+    link.classed("studio-edge", true);
+    zoomLayer.append("g").attr("id", "studio-traces").attr("aria-hidden", "true");
     var node = zoomLayer.append("g").selectAll("g")
         .data(nodes).enter().append("g")
         .attr("class", "graph-node-group")
+        .attr("role", "button").attr("tabindex", 0)
+        .attr("aria-label", function(d) { return (d.label || d.id) + " · " + (d.status || "not checked"); })
+        .on("keydown", function(event, d) {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                populateDocsInspector(d, nodes, edges);
+            }
+        })
         .style("cursor", "pointer")
         .call(d3.drag()
             .on("start", function(event, d) {
@@ -1871,10 +2060,27 @@ function renderDocsD3Graph(filteredDocs, filteredComps) {
     state.docsGraphData._renderedNodes = nodes;
     state.docsGraphData._renderedEdges = edges;
 
-    if (nodes.length > 0) {
-        populateDocsInspector(nodes[0], nodes, edges);
+    var jump = document.getElementById("studio-conflict");
+    var broken = studioConflicts();
+    if (jump) {
+        jump.hidden = !broken.length;
+        jump.textContent = broken.length > 1 ? "Next conflict (" + broken.length + ")" : "Inspect conflict";
     }
-    setTimeout(fitDocsGraph, 400);
+    if (!nodes.length) {
+        state.docsSelectedNode = null;
+        setText("dg-insp-title", "No selection");
+        setText("dg-insp-subtitle", "");
+        setText("dg-insp-body", "");
+        setText("studio-summary", dg.unavailable ? "Document data unavailable. Refresh to retry." :
+            (dg.documents || []).length ? "No matches. Clear your search or change the filter." : "Add a document to explore its links.");
+        return;
+    }
+    var previous = state.docsSelectedNode;
+    var selected = nodes.find(function(n) { return previous && n.id === previous.id; });
+    populateDocsInspector(selected || nodes[0], nodes, edges);
+    setTimeout(function() {
+        if (state.docsGraphSimulation === simulation && state.docsSelectedNode === (selected || nodes[0])) fitDocsGraph();
+    }, 400);
 }
 
 function inspectDocsNodeById(nodeId) {
@@ -1884,13 +2090,14 @@ function inspectDocsNodeById(nodeId) {
     var found = nodes.find(function(n) { return n.id === nodeId; });
     if (found) {
         populateDocsInspector(found, nodes, edges);
-        showToast("Focused lineage dot: " + shortenLabel(found.label, 36));
+        showToast("Selected: " + shortenLabel(found.label, 36));
     }
 }
 
 function populateDocsInspector(centerNode, nodes, edges) {
     if (!centerNode) return;
     state.docsSelectedNode = centerNode;
+    traceStudioNode(centerNode, edges || []);
 
     var tierLabel = centerNode.kind === "document" ? "TIER 1 · SOURCE DOCUMENT" :
                     centerNode.kind === "doc_component" ? "TIER 2 · EXTRACTED RULE / CLAIM" :
@@ -1916,10 +2123,15 @@ function populateDocsInspector(centerNode, nodes, edges) {
     html += propertyRow("Node Tier", tierLabel);
     html += propertyRow("Scope / Package", centerNode.package || "workspace");
     if (centerNode.file) html += propertyRow("Source Location", centerNode.file);
-    html += propertyRow("Enforcement Status", centerNode.status || "—");
+    if (["document", "doc_component", "policy_guardrail"].includes(centerNode.kind)) {
+        html += propertyRow("Recorded status", centerNode.status || "Not checked");
+    }
+    var component = ((state.docsGraphData || {}).components || []).find(function(c) { return c.id === centerNode.id; });
+    if (component && component.statement) html += propertyRow("Rule", component.statement);
+    if (component && component.reason) html += propertyRow("Why", component.reason);
     html += '</div>';
 
-    html += '<div class="detail-section-title">Connected Dots in Graph (' + connected.length + ')</div>';
+    html += '<div class="detail-section-title">Direct connections (' + connected.length + ')</div>';
     if (connected.length === 0) {
         html += '<div style="color:var(--muted); font-size:11.5px; margin-top:4px;">No direct edges in current filter.</div>';
     } else {
@@ -2016,6 +2228,8 @@ async function submitIngestDoc() {
         return;
     }
 
+    var ingestEpoch = state.workspaceRequestEpoch;
+    var ingestWorkspace = WORKSPACE;
     var ingestedViaServer = false;
     try {
         var res = await fetch("/api/v1/dashboard/docs-ingest?workspace=" + encodeURIComponent(WORKSPACE), {
@@ -2031,6 +2245,7 @@ async function submitIngestDoc() {
         });
         var payload = await res.json().catch(function() { return {}; });
         if (!res.ok) throw new Error((payload && payload.error) || ("HTTP " + res.status));
+        if (isStaleWorkspaceResponse(ingestEpoch, ingestWorkspace, payload && payload.docs_graph)) return;
         if (payload && payload.docs_graph && payload.docs_graph.documents) {
             state.docsGraphData = payload.docs_graph;
             ingestedViaServer = true;
@@ -2150,8 +2365,13 @@ async function submitIngestDoc() {
 
 async function rescanWorkspaceDocs() {
     showToast("Scanning docs/adr, docs/specs, policies, and .garudarules…");
+    clearStudioTrace();
     state.docsGraphData = null;
     await loadDocsGraph();
+    if (!state.docsGraphData || state.docsGraphData.unavailable) {
+        showToast("Document sync unavailable. Refresh to retry.");
+        return;
+    }
     showToast("✓ Synchronized " + (state.docsGraphData.documents.length) + " documents and " + (state.docsGraphData.components.length) + " rules with AST!");
 }
 

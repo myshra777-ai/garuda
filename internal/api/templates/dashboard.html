@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#090B10"> <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes"> <link rel="manifest" href="/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/icon.svg"> <title>Garuda dashboard</title>
-<link rel="stylesheet" href="/static/dashboard.css?v=1.9.7"> </head>
+<link rel="stylesheet" href="/static/dashboard.css?v=2.1.1-studio1"> </head>
 <body>
 <div class="app"> 
     <aside class="sidebar"> <div class="brand">
@@ -27,7 +27,11 @@
         <div class="workspace-switcher-box"> <div class="workspace-mini">
                 <div class="workspace-mini-header"> <div class="workspace-mini-name" id="sidebar-workspace">{{ .WorkspaceName }}</div>
                     <span class="badge-pill neutral" id="sidebar-ws-status">—</span> </div>
-                <div class="workspace-mini-meta" id="sidebar-meta">Loading workspace index...</div> <select id="workspace-picker" class="workspace-picker" onchange="switchWorkspace(this.value)" aria-label="Switch workspace"></select> <button type="button" class="ws-create-btn" onclick="openCreateWorkspaceModal()" title="Create a new workspace or index a repository from the Dashboard">+ New Workspace</button>
+                <div class="workspace-mini-meta" id="sidebar-meta">Loading workspace index...</div>
+                <div class="studio-modes" role="group" aria-label="Dashboard style">
+                    <button type="button" data-studio-mode="work" onclick="chooseStudioMode(false)">Work</button>
+                    <button type="button" data-studio-mode="command" onclick="chooseStudioMode(true)">Command</button>
+                </div> <select id="workspace-picker" class="workspace-picker" onchange="switchWorkspace(this.value)" aria-label="Switch workspace"></select> <button type="button" class="ws-create-btn" onclick="openCreateWorkspaceModal()" title="Create a new workspace or index a repository from the Dashboard">+ New Workspace</button>
             </div></div> <button class="cmd-trigger-btn" onclick="openCommandPalette()">
             <span>⌕ Jump or run command…</span> <span class="kbd-chip kbd-mod-k">⌘K</span>
         </button> <nav class="sidebar-nav" aria-label="Primary Working Surfaces">
@@ -1061,7 +1065,7 @@
                     <span>04 · DOCS &amp; RULES</span> </div>
                 <div class="card" style="padding:16px 20px; margin-bottom:16px;">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px;"> <div>
-                            <h1 class="hero-title" style="font-size:20px;">Docs, Specs &amp; Base Rulebook Graph</h1> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                            <h1 class="hero-title" style="font-size:20px;">Which rules connect to your code?</h1> <div style="font-size:12.5px; color:var(--text-secondary); margin-top:4px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                                 <span><strong class="mono" id="dg-stat-total-docs">0</strong> documents (<span id="dg-stat-docs-foot">0 ADRs · 0 Specs · 0 Policies</span>)</span> <span>·</span>
                                 <span><strong class="mono" id="dg-stat-total-comps">0</strong> extracted rules</span> <span>·</span>
                                 <span><strong class="mono" id="dg-stat-code-nodes">0</strong> code symbols (<span id="dg-stat-edges">0</span> edges)</span> <span>·</span>
@@ -1075,7 +1079,7 @@
                             <button class="btn-primary" onclick="openIngestDocModal()">+ Ingest Document / ADR</button>
                         </div></div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;"> <div class="surface-tabs" role="tablist">
-                            <button class="surface-tab-btn active" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-graph', this)">01 · Interactive 4-Tier Graph</button> <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-rulebook', this)">02 · Base Rulebook Studio</button>
+                            <button class="surface-tab-btn active" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-graph', this)">Document map</button> <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-rulebook', this)">02 · Base Rulebook Studio</button>
                             <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-docs', this)">03 · Ingested Documents</button> <button class="surface-tab-btn" onclick="switchSurfaceSubTab('view-docs-graph', 'dg-pane-matrix', this)">04 · Extracted Rules Matrix (<span id="dg-table-count-chip">0</span>)</button>
                         </div> <div style="display:flex; gap:8px; align-items:center;">
                             <input id="docs-filter-search" class="arch-search-input" style="height:28px; width:220px;" placeholder="Filter docs, rules, or symbols…" oninput="renderDocsGraphAndTables()"> <button class="btn-secondary" style="height:28px;" onclick="fitDocsGraph()">Fit Graph</button>
@@ -1085,6 +1089,12 @@
                             <button class="filter-pill active" data-doc-filter="ALL" onclick="filterDocsGraph('ALL', this)">All Docs &amp; Rules</button> <button class="filter-pill" data-doc-filter="ADR" onclick="filterDocsGraph('ADR', this)">ADRs</button>
                             <button class="filter-pill" data-doc-filter="SPEC" onclick="filterDocsGraph('SPEC', this)">Specs &amp; Invariants</button> <button class="filter-pill" data-doc-filter="POLICY" onclick="filterDocsGraph('POLICY', this)">YAML Policies</button>
                             <button class="filter-pill" data-doc-filter="ENFORCED" onclick="filterDocsGraph('ENFORCED', this)">Enforced by Talon</button> </div>
+                        <div class="studio-tools">
+                            <span id="studio-summary" role="status">Loading document links…</span>
+                            <button type="button" id="studio-conflict" hidden onclick="nextStudioConflict()">Inspect conflict</button>
+                            <button type="button" id="studio-enable" onclick="chooseStudioMode(true)">Animate links</button>
+                            <button type="button" id="studio-pause" hidden onclick="pauseStudioWaves()">Pause waves</button>
+                        </div>
                         <div class="docs-graph-stage"> <div class="docs-graph-canvas" id="docs-graph-wrap">
                                 <div class="legend-bar"> <span class="legend-item"><span class="legend-dot" style="background:#10B981;"></span> Document</span>
                                     <span class="legend-item"><span class="legend-dot" style="background:#F59E0B;"></span> Extracted Rule</span> <span class="legend-item"><span class="legend-dot" style="background:#4F46E5;"></span> Talon Guardrail</span>
@@ -2384,6 +2394,6 @@ if ("serviceWorker" in navigator) {
   }
 }
 </script>
-<script src="/static/dashboard.js?v=1.9.7"></script>
+<script src="/static/dashboard.js?v=2.1.1-studio1"></script>
 </body>
 </html>
