@@ -354,7 +354,13 @@ func Parse(src, path, moduleName string) (*Module, error) {
 			mod := fm[1]
 			names := []string{}
 			aliases := make(map[string]string)
-			for _, rawSpec := range splitTopLevel(fm[2], ',') {
+			// `from m import (a, b,)` wraps the whole list in parentheses;
+			// splitting at top-level commas first made it one name "a, b,".
+			specList := strings.TrimSpace(fm[2])
+			if strings.HasPrefix(specList, "(") && strings.HasSuffix(specList, ")") {
+				specList = specList[1 : len(specList)-1]
+			}
+			for _, rawSpec := range splitTopLevel(specList, ',') {
 				spec := strings.TrimSpace(rawSpec)
 				spec = strings.Trim(spec, "()")
 				spec = strings.TrimSpace(spec)
@@ -546,6 +552,13 @@ func stripAndClean(src string) []cleanLine {
 			// call, and losing it left the bracket open, so the rest of the
 			// file was swallowed into one statement.
 			if bracketDepth == 0 {
+				// `""" + PART + """` closes one string and opens the next;
+				// missing the reopen inverted string state for the rest of
+				// the file (Graphify's hooks.py lost its last 23 functions).
+				if _, reopen := openTripleQuote(line[idx+3:]); reopen != "" {
+					inTripleQuote = true
+					tripleDelim = reopen
+				}
 				continue
 			}
 			line = strings.Repeat(" ", bufferIndent) + line[idx+3:]
@@ -673,6 +686,12 @@ func stripComment(line string) string {
 			i++
 			continue
 		}
+		if !inSingle && !inDouble {
+			if end, ok := skipTripleQuoted(line, i); ok {
+				i = end
+				continue
+			}
+		}
 		switch {
 		case c == '\'' && !inDouble:
 			inSingle = !inSingle
@@ -685,6 +704,29 @@ func stripComment(line string) string {
 	return line
 }
 
+// skipTripleQuoted reports whether a triple-quoted string starts at line[i]
+// and returns the index of its last character on this line. Toggling quote
+// state per character read r"""import\(['"]x['"]\)""" as a closed string
+// followed by an unclosed bracket, and the rest of the file was swallowed
+// into one statement: Graphify's 15,593-line extract.py lost every function
+// after line 3,096.
+func skipTripleQuoted(line string, i int) (int, bool) {
+	if i+2 >= len(line) || (line[i] != '"' && line[i] != '\'') || line[i+1] != line[i] || line[i+2] != line[i] {
+		return 0, false
+	}
+	delim := line[i : i+3]
+	for j := i + 3; j+2 < len(line); j++ {
+		if line[j] == '\\' {
+			j++
+			continue
+		}
+		if line[j:j+3] == delim {
+			return j + 2, true
+		}
+	}
+	return len(line) - 1, true
+}
+
 func bracketDelta(line string) int {
 	depth := 0
 	inSingle, inDouble := false, false
@@ -693,6 +735,12 @@ func bracketDelta(line string) int {
 		if c == '\\' && i+1 < len(line) {
 			i++
 			continue
+		}
+		if !inSingle && !inDouble {
+			if end, ok := skipTripleQuoted(line, i); ok {
+				i = end
+				continue
+			}
 		}
 		switch {
 		case c == '\'' && !inDouble:
