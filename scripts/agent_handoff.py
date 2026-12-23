@@ -72,7 +72,7 @@ def policy_digest(repo):
 
 def repo_facts(repo):
     a = analysis(repo)
-    status = git(repo, "status", "--porcelain")
+    status = git(repo, "status", "--porcelain", "--untracked-files=no")
     return {
         "repository": git(repo, "config", "--get", "remote.origin.url"),
         "branch": git(repo, "rev-parse", "--abbrev-ref", "HEAD"),
