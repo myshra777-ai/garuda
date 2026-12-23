@@ -163,7 +163,7 @@ func (c *Collector) sendBatch(events []TelemetryEvent) error {
 		Events  []TelemetryEvent `json:"events"`
 		Count   int              `json:"count"`
 	}{
-		Version: "2.1.0",
+		Version: "2.1.1",
 		Events:  events,
 		Count:   len(events),
 	}
