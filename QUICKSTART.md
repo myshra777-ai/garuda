@@ -16,8 +16,10 @@ Run `garuda --version` to confirm your [installed release](https://github.com/my
 Open [the standalone HTML](packaging/npm/lib/demo.html) from a local checkout in a modern browser. Or run the launcher from the repository root with Node.js 18+.
 
 ```bash
-node packaging/npm/bin/garuda.js demo --offline
+node packaging/npm/bin/garuda.js demo --offline --web --no-open
 ```
+
+Open the printed file URL in your browser.
 
 1. Trace the proposed write and compare it with the repository route.
 2. Run the sample rule, apply the suggested change and check it again.
@@ -28,7 +30,7 @@ The page runs locally with no server, API keys or database. Its one rule compare
 
 ### npm and terminal modes
 
-The published 2.1.0 package still uses the terminal. With the updated launcher installed, `npx garuda-guard demo` opens the tour in an interactive terminal. It tries to measure the generated Go project when Go is installed. The first measured run downloads and verifies the Engine archive. Use `--offline` to skip this download. npm itself may need a network connection to obtain the package.
+With the v2.1.1 launcher, `npx garuda-guard demo` opens the tour in an interactive terminal. It tries to measure the generated Go project when Go is installed. The first measured run downloads and verifies the Engine archive. Use `--offline` to skip this download. npm itself may need a network connection to obtain the package.
 
 | Launcher arguments after `demo` | Result |
 |---|---|
