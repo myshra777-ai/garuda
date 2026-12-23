@@ -1395,3 +1395,129 @@ main section[id^="view-"] { transition: opacity 0.15s ease; will-change: opacity
 .developer-start-card:focus-visible { outline: 2px solid var(--brand-accent-border); outline-offset: 3px; }
 .sidebar-nav .nav-num { display: none; }
 @media (max-width: 640px) { .developer-start-grid { grid-template-columns: 1fr; } }
+
+/* Studio: keep the original light theme and every existing workspace surface. */
+html[data-studio] {
+    --studio-accent: #745411;
+    --studio-line: #916914;
+    --studio-alert: #9a4216;
+}
+html[data-theme="dark"][data-studio] {
+    --studio-accent: #eac778;
+    --studio-line: #eac778;
+    --studio-alert: #ffd16d;
+    --bg: #111419;
+    --surface: #1b1f25;
+    --surface-2: #222831;
+    --text: #f2f0eb;
+    --muted: #afb6bf;
+    --border: #373d45;
+    --bg-primary: var(--bg);
+    --bg-subtle: var(--bg);
+    --bg-elevated: var(--surface);
+    --bg-hover: var(--surface-2);
+    --text-primary: var(--text);
+    --text-secondary: var(--muted);
+    --text-2: var(--muted);
+    --about-ink: var(--text);
+    --about-bg: var(--bg);
+    --about-surface: var(--surface);
+    --about-accent: var(--studio-accent);
+    --brand: var(--studio-accent);
+    --brand-accent: var(--studio-accent);
+    --brand-accent-ink: var(--studio-accent);
+    --brand-accent-soft: rgb(234 199 120 / 10%);
+    --brand-accent-border: rgb(234 199 120 / 35%);
+}
+html[data-theme="dark"][data-studio="command"] {
+    --studio-accent: #49dcf7;
+    --studio-line: #49dcf7;
+    --bg: #080f1a;
+    --surface: #0d1a29;
+    --surface-2: #13253a;
+    --border: #255068;
+    --text: #dcf5fc;
+    --muted: #a3bdcd;
+    --brand-accent-soft: rgb(73 220 247 / 10%);
+    --brand-accent-border: rgb(73 220 247 / 35%);
+}
+html[data-studio] .hero-title {
+    font-family: "Open Sans", "Segoe UI", var(--font-sans) !important;
+    font-weight: 350 !important;
+    font-size: clamp(22px, 2vw, 30px) !important;
+    letter-spacing: -.025em !important;
+    line-height: 1.25 !important;
+}
+html[data-studio] .nav-btn, html[data-studio] .surface-tab-btn { font-weight: 450; }
+html[data-studio] .card { border-radius: 6px; box-shadow: none; }
+.studio-modes, .studio-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0;
+}
+.studio-modes button, .studio-tools button {
+    font: 500 13px/1.45 var(--font-sans);
+    cursor: pointer;
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--surface);
+    padding: 6px 10px;
+}
+.studio-modes button { flex: 1; padding-inline: 5px; }
+.studio-modes button[aria-pressed="true"], .studio-tools button:hover {
+    border-color: var(--studio-accent);
+    color: var(--studio-accent);
+    background: var(--brand-accent-soft);
+}
+.studio-tools button:disabled { cursor: default; color: var(--muted); }
+.studio-tools [hidden], html[data-studio="command"] #studio-enable { display: none; }
+#studio-summary { flex: 1 1 230px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+#studio-conflict { color: var(--studio-alert); }
+.studio-modes button:focus-visible, .studio-tools button:focus-visible {
+    outline: 2px solid var(--studio-accent);
+    outline-offset: 3px;
+}
+html[data-studio="command"] .docs-graph-stage {
+    border-radius: 2px;
+    outline: 1px solid var(--brand-accent-border);
+}
+html[data-studio="command"] .docs-graph-canvas {
+    background-color: var(--bg);
+    background-image: radial-gradient(#1c3446 0.8px, transparent 1px);
+    background-size: 22px 22px;
+}
+#docs-graph-svg .studio-edge.studio-focus:not(.violation) {
+    stroke: var(--studio-line);
+    stroke-opacity: .78;
+}
+#docs-graph-svg .studio-edge.violation {
+    stroke: var(--studio-alert) !important;
+    animation: none !important;
+}
+#studio-traces { pointer-events: none; }
+.studio-wave {
+    stroke: var(--studio-line);
+    stroke-width: 1.7;
+    stroke-opacity: .92;
+    fill: none;
+    vector-effect: non-scaling-stroke;
+}
+.studio-wave.conflict { stroke: var(--studio-alert); }
+#docs-graph-svg .graph-node-label {
+    font: 450 13px var(--font-sans);
+    paint-order: stroke;
+    stroke: var(--bg);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+}
+#docs-graph-svg .graph-node-group:focus-visible .dg-node-circle {
+    stroke: var(--studio-accent);
+    stroke-width: 5px;
+}
+@media (prefers-reduced-motion: reduce) {
+    #studio-traces { display: none; }
+    #docs-graph-svg * { transition: none !important; animation: none !important; }
+}
