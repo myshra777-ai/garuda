@@ -1,84 +1,106 @@
 <p align="center">
-  <img src="assets/garuda-logo.png" width="96" alt="Garuda logo">
+  <img src="assets/garuda-logo.png" width="212" alt="Garuda">
 </p>
 
-<h1 align="center">Garuda</h1>
-
-<p align="center">
-  <strong>Don’t guess. Verify the code you and your AI write.</strong><br>
-  Trace affected callers, check your team’s rules and see what still needs review.
-</p>
+<h1 align="center">Know what your change could break.</h1>
 
 <p align="center">
-  <a href="https://getgaruda.in/demo.html"><strong>Try the interactive demo</strong></a> ·
-  <a href="https://getgaruda.in/#walkthrough">Watch the 49-second tour</a> ·
-  <a href="INSTALL.md">Install</a> ·
-  <a href="docs/README.md">Docs</a> ·
-  <a href="https://github.com/myshra777-ai/garuda/releases/latest">Download</a>
+  Garuda shows who calls the code you changed, which team rules it breaks,<br>
+  and what your reviewer still needs to check.
 </p>
+
+<p align="center">
+  <a href="https://github.com/myshra777-ai/garuda/blob/61117ca05532ef1ac14c28ecc539314697ab3d83/assets/garuda-checkout.mp4"><strong>▶ Watch the 25-second story</strong></a> &nbsp; · &nbsp;
+  <a href="https://getgaruda.in/demo.html"><strong>Try the product lab</strong></a> &nbsp; · &nbsp;
+  <a href="#quick-start">Check your code</a> &nbsp; · &nbsp;
+  <a href="docs/README.md">Docs</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/myshra777-ai/garuda/blob/61117ca05532ef1ac14c28ecc539314697ab3d83/assets/garuda-checkout.mp4"><img src="assets/garuda-checkout.gif" width="900" alt="Checkout bypasses PaymentRepository. The sample blocks the direct write and passes the repaired call. Watch the full story for the evidence check and handoff."></a>
+</p>
+<p align="center"><sub>Animated sample · <a href="assets/garuda-checkout.mp4">Full video</a> · <a href="https://getgaruda.in/#walkthrough">Watch the dashboard tour</a></sub></p>
 
 ## Start here
 
-A payment handler now writes directly to the database. The tests pass. Your team requires every payment to go through the repository layer. **Would you catch the shortcut in review?**
+**Your AI just changed checkout. The tests pass. Would you merge?**
 
-With that rule enabled, Garuda can flag the new call, show its file and line, and separate it from older violations. Route the write through the repository and rerun the check to see whether the finding clears.
+A customer taps Pay twice. Your team wants every charge to go through `PaymentRepository`, where you can review how retries are handled. The proposed edit writes straight to the database.
 
-The free [Apache 2.0](LICENSE) Engine runs locally. You can check code without an AI subscription or cloud traces.
+```diff
+- h.rawDB.ExecContext(ctx, query, args...)
++ h.repo.RecordChargeTx(ctx, req)
+```
+
+| What happened | What the reviewer learned |
+| --- | --- |
+| **🔴 BLOCK** · Original edit | The call in `internal/payment/checkout.go` bypassed the repository. |
+| **🟢 PASS** · Repaired edit | The replacement follows the required path. |
+| **🟠 Still open** · Retry test | Could the same request create a second charge? The routing rule alone can’t answer that. |
+
+**That last question travels with the fix.** In the [guided exercise](QUICKSTART.md#try-the-payment-demo), change the first decision and watch verification fail. Restore it, save a checkpoint and resume as the reviewer. The next test is waiting for you.
+
+<details>
+<summary>What does the animation demonstrate?</summary>
+
+The film illustrates the [offline sample](packaging/npm/lib/demo.html). It compares two preset calls and links two records with local hashes. The exercise uses a simulated reviewer. Its PASS label applies only to the sample rule. The Engine reports ALLOW, WARN, REVIEW or BLOCK. A real saved receipt covers the evidence recorded by a supported check.
+
+</details>
 
 ## Quick start
 
-**Try the sample.** [Open the product lab](https://getgaruda.in/demo.html) in your browser, or run this from a source checkout with Node.js 18 or newer.
+**Try the story locally** with Node.js 18+ from a source checkout. Open the printed file URL. No database, model or API key is needed.
 
 ```bash
 node packaging/npm/bin/garuda.js demo --offline --web --no-open
 ```
 
-Open the printed file URL. Compare the two payment paths, apply the repair and check again. This guided exercise uses preset data. It never scans your project or creates an Engine receipt. [More demo options](QUICKSTART.md#try-the-payment-demo)
-
-**Check your own code.** [Install the Engine and PostgreSQL](INSTALL.md). With `garuda` on your PATH, run these commands from your Git repository.
+**Check your own change** with the free [Apache 2.0](LICENSE) Engine. [Install Garuda and PostgreSQL](INSTALL.md), then run the wizard in your Git repository.
 
 ```bash
-garuda --version
 garuda init . --wizard
 ```
 
-Review the policies and local integrations created by the wizard. Make a small edit to a tracked file, then run the following before committing.
+Review the generated policies and integrations. Edit a tracked file and check it before committing.
 
 ```bash
 garuda check . --diff HEAD
 ```
 
-Read the **verdict and coverage** together. Check the locations of new findings, then inspect any files Garuda skipped. Run your tests before merging.
+Look for new violations and any files the check skipped. Run your tests before merging.
 
-> **Why can a passing policy check still need review?** In the [v2.1.1 release check](RELEASE_NOTES.md), Garuda found zero new violations on all six targets. It could analyse only 18 of 68 files on each target. The policy result was `ALLOW`, but the strict gate returned `REVIEW`.
-
-[First rules](QUICKSTART.md#set-up-your-first-rules) · [Dashboard walkthrough](docs/DASHBOARD_WALKTHROUGH.md) · [CLI guide](docs/CLI_DECISION_GUIDE.md)
+[Download the Engine](https://github.com/myshra777-ai/garuda/releases/latest) · [Set up rules](QUICKSTART.md#set-up-your-first-rules) · [Open the dashboard](docs/DASHBOARD_WALKTHROUGH.md) · [CLI guide](docs/CLI_DECISION_GUIDE.md)
 
 ## How it works
 
+### Find the callers before you edit
+
+Changing a shared function? Follow its callers back to the requests that may depend on it. Add optional OpenTelemetry traces to see which paths ran. Share the relevant code and rules with your assistant.
+
 <p align="center">
-  <img src="assets/garuda-intelligence-flow.gif" width="760" alt="Garuda maps dependencies, adds optional runtime traces and shares evidence with your assistant and dashboard.">
+  <img src="assets/garuda-intelligence-flow.gif" width="780" alt="Code dependencies and optional runtime traces feed a brief for your assistant and a dashboard for review.">
 </p>
 
-| Question | Where to look |
-| --- | --- |
-| What calls this function? | The dependency graph shows callers Garuda could resolve. Supplied OpenTelemetry traces can show which paths ran. |
-| Which rules apply? | Review candidate rules from documents such as `AGENTS.md` and architecture decisions. Choose which checks to enforce. |
-| Did the change break a rule? | The diff check separates new violations from the existing baseline and reports gaps in analysis. |
-| Who should review it? | A PR brief maps affected services and owners using `services.yaml` and `CODEOWNERS` when configured. |
-| Can I verify the record later? | A tamper-evident receipt for a supported saved check lets you detect changes to the recorded evidence. Coverage tells you what the check included. |
+### Give reviewers a place to start
+
+[See a real Garuda PR brief](https://github.com/myshra777-ai/garuda/pull/219#issuecomment-7704221838). It connects a changed symbol to a service, an entrypoint and an owner. Configure `services.yaml` and `CODEOWNERS` to map those relationships in your project.
 
 [Architecture](docs/ARCHITECTURE.md) · [Talon checks](docs/TALON.md) · [Data and logic audits](docs/DATA_AND_LOGIC_AUDIT_GUIDE.md) · [Use cases](docs/USE_CASES_AND_EDGE_CASES.md)
 
 ## Connect your AI assistant
 
-After installation, configure a local Model Context Protocol (MCP) client to run `garuda-mcp` over stdio. For a smaller set of coding tools, use `garuda-mcp --toolset core`. The full server advertises **60 tools** by default. Garuda also includes **6 skills**.
+Ask a connected assistant to pick up the review.
 
-Try this prompt in a connected assistant.
+> Find the callers of checkout. Show me where we handle duplicate payments, which tests cover retries and what you couldn’t verify.
 
-> Before editing the payment handler, list its callers and the rules that apply. After the edit, show new violations, skipped files and the tests I should run.
+<details>
+<summary><strong>Set up Claude Code, Codex, Cursor or another MCP client</strong></summary>
+
+After installation, configure your local Model Context Protocol client to run `garuda-mcp` over stdio. Use `garuda-mcp --toolset core` for a smaller set of coding tools. The default server advertises **60 tools**. Garuda also includes **6 skills**.
 
 [Claude Code](.claude-plugin/plugin.json) · [Codex](.codex-plugin/plugin.json) · [MCP setup by URL](docs/MCP_HTTP.md) · [Prompt guide](docs/PROMPT_GUIDE.md) · [Editor integration](docs/IDE_INTEGRATION.md)
+
+</details>
 
 <a id="cross-agent-continuity-the-context-is-bound-to-the-graph-not-to-the-model"></a>
 
@@ -92,6 +114,28 @@ Save a task checkpoint in Garuda. Another authorized assistant can resume it in 
 
 Connected assistants may send repository context to their providers. Review permissions and client settings before connecting sensitive code. [MCP API](docs/API.md)
 
+## Benchmarks and evidence
+
+### What changed on a real codebase?
+
+On Graphify at `10e7522`, an earlier parser silently skipped Python definitions. The [v2.1.1 release evaluation](RELEASE_NOTES.md) checked the same source against Python’s own parser.
+
+| What Garuda found | Before | v2.1.1 |
+| --- | ---: | ---: |
+| Python functions at the correct file and line | 2,720 / 3,020 | **3,020 / 3,020** |
+| Production callers of `extractors.base._make_id` | 181 / 222 | **222 / 222** |
+
+That’s 41 more callers a reviewer can inspect on this revision. Results vary by codebase.
+
+> **What if the check finds nothing?** On Garuda’s own release diff, the strict check found zero new violations across six targets. Only 18 of 68 files were analysed per target. The policy result was `ALLOW`, and the overall verdict was `REVIEW` because coverage was partial.
+
+[Reproduce the research](docs/benchmarks/RESEARCH_RECORD.md) · [Benchmark report](BENCHMARKS.md) · [Open-source audit](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md)
+
+## Guides and limits
+
+<details>
+<summary><strong>Require a check before merge</strong></summary>
+
 ## Gate pull requests
 
 For a committed branch based on `main`, run `garuda pr-brief --diff main...HEAD` to prepare a review summary. Substitute your base branch as needed.
@@ -99,6 +143,11 @@ For a committed branch based on `main`, run `garuda pr-brief --diff main...HEAD`
 The [GitHub Action](action.yml) fails on `BLOCK` by default. Set `fail-on-review: true` to stop on `REVIEW` too. Use `coverage-gate: strict` to flag any coverage gap for review. Make the check required in GitHub to enforce it before merge.
 
 [Example workflow](.github/workflows/garuda-gate.yml) · [Real PR brief](https://github.com/myshra777-ai/garuda/pull/219#issuecomment-7704221838)
+
+</details>
+
+<details>
+<summary><strong>Supported languages and coverage gaps</strong></summary>
 
 ## Languages and limits
 
@@ -112,11 +161,7 @@ Reflection, dependency injection and framework hooks can hide calls from the gra
 
 Upgrading from the previous release? Install the new binaries and run `garuda analyze --save` in each workspace to refresh stored fingerprints. [Release history](docs/RELEASE_HISTORY.md)
 
-## Benchmarks and evidence
-
-In the [December research runs](docs/benchmarks/DECEMBER_2026_UPDATE.md), all **90 fingerprint comparisons** matched. Only **20 of 30 repositories** reported complete analysis. A graph can be repeatable and still miss code. These figures describe a frozen research build.
-
-[Benchmark report](BENCHMARKS.md) · [Reproduction steps](docs/benchmarks/RESEARCH_RECORD.md) · [Open-source audit](docs/case-studies/OPEN_SOURCE_AUDIT_2026.md)
+</details>
 
 ## For teams and enterprises
 
@@ -139,7 +184,7 @@ For sensitive reports, follow the [private reporting instructions](SECURITY.md).
 ## Why Garuda?
 
 <p align="center">
-  <img src="assets/garuda-logo.png" width="88" alt="Garuda logo">
+  <img src="assets/garuda-logo.png" width="155" alt="Garuda logo">
 </p>
 
 In Hindu tradition, Garuda carries Vishnu, the preserver. For us, the name is a reminder to show what changed, what we checked and what remains uncertain.
