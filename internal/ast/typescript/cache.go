@@ -33,8 +33,18 @@ func astCacheDir() string {
 }
 
 func moduleCachePath(cacheDir, rootPath, relPath, moduleName string, src []byte) string {
+	return moduleCachePathFor(tsParserBackend, cacheDir, rootPath, relPath, moduleName, src)
+}
+
+// moduleCachePathFor keys an entry by the parser backend that produced it. A
+// CGO build (tree-sitter, which `go test` uses by default) once cached a
+// module without an arrow function that the shipped fallback parser finds,
+// and every later fallback run served that entry.
+func moduleCachePathFor(backend, cacheDir, rootPath, relPath, moduleName string, src []byte) string {
 	h := sha256.New()
 	h.Write([]byte(tsParserCacheVersion))
+	h.Write([]byte("|"))
+	h.Write([]byte(backend))
 	h.Write([]byte("|"))
 	h.Write([]byte(filepath.Clean(rootPath)))
 	h.Write([]byte("|"))
