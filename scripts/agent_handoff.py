@@ -14,7 +14,7 @@ the newest active checkpoint for the task alias with garuda.resume (inspect_only
 verify re-derives the facts from the receiver's view of the repository and checks
 each code claim against Garuda's deterministic graph of the stated commit.
 """
-import argparse, hashlib, json, os, subprocess, sys, tempfile, time, uuid
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time, uuid
 
 GARUDA = os.environ.get("GARUDA_BIN", "garuda")
 GARUDA_MCP = os.environ.get("GARUDA_MCP_BIN", os.path.join(os.path.dirname(GARUDA), "garuda-mcp") if os.path.dirname(GARUDA) else "garuda-mcp")
@@ -29,6 +29,10 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+class Unavailable(Exception):
+    """The handoff store (garuda-mcp and its database) could not answer."""
+
+
 def mcp(calls):
     """Run tool calls against one garuda-mcp process; returns parsed tool results."""
     msgs = [{"jsonrpc": "2.0", "id": 0, "method": "initialize",
@@ -36,8 +40,12 @@ def mcp(calls):
             {"jsonrpc": "2.0", "method": "notifications/initialized"}]
     for i, (name, args) in enumerate(calls, 1):
         msgs.append({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args}})
-    out = subprocess.run([GARUDA_MCP], input="\n".join(json.dumps(m) for m in msgs) + "\n",
-                         capture_output=True, text=True, cwd=MCP_CWD or REPO_FOR_MCP, timeout=120).stdout
+    try:
+        proc = subprocess.run([GARUDA_MCP], input="\n".join(json.dumps(m) for m in msgs) + "\n",
+                              capture_output=True, text=True, cwd=MCP_CWD or REPO_FOR_MCP, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Unavailable(f"{GARUDA_MCP}: {e}")
+    out = proc.stdout
     res = {}
     for line in out.splitlines():
         try:
@@ -49,7 +57,19 @@ def mcp(calls):
                 res[d["id"]] = {"error": d["error"].get("message")}
             else:
                 res[d["id"]] = json.loads(d["result"]["content"][0]["text"])
+    if not res:
+        raise Unavailable(f"{GARUDA_MCP} exited {proc.returncode} without answering: {proc.stderr.strip()[-300:] or 'no output'}")
     return [res.get(i, {"error": "no response"}) for i in range(1, len(calls) + 1)]
+
+
+def envelope(r, task):
+    """The handoff envelope inside a resume reply, or None. A server without a
+    database answers resume with status 'restored' and a placeholder state;
+    that is not a handoff."""
+    state = r.get("state") or {}
+    if state.get("schema_version") != "garuda.continuity/v1" or not state.get("repo_revision"):
+        return None
+    return state
 
 
 def analysis(repo):
@@ -115,19 +135,21 @@ def publish(a):
 
 def latest(a):
     r = mcp([("garuda.resume", {"agent_id": a.agent, "checkpoint_id": a.task, "inspect_only": True})])[0]
-    state = r.get("state") or {}
-    if a.json or not state.get("summary_markdown"):
+    state = envelope(r, a.task)
+    if state is None:
+        sys.exit(f"no handoff envelope for {a.task}: {json.dumps(r)[:300]}")
+    if a.json:
         print(json.dumps(r, indent=2))
     else:
-        print(state["summary_markdown"])
+        print(state.get("summary_markdown") or json.dumps(state, indent=2))
     return r
 
 
 def verify(a):
     r = mcp([("garuda.resume", {"agent_id": a.agent, "checkpoint_id": a.task, "inspect_only": True})])[0]
-    env = r.get("state") or {}
-    if not env.get("repo_revision"):
-        sys.exit(f"no active handoff for {a.task}: {json.dumps(r)[:300]}")
+    env = envelope(r, a.task)
+    if env is None:
+        sys.exit(f"no handoff envelope for {a.task}: {json.dumps(r)[:300]}")
     repo, sha, checks = a.repo, env["repo_revision"], []
 
     def check(name, ok, detail=""):
@@ -167,10 +189,26 @@ def verify(a):
             continue
         files = entities.get(sym, set())
         check(f"claim {sym} in {f}", f in files, ", ".join(sorted(files)[:3]) or "symbol not in graph")
+    conflicts = scope_conflicts(env)
+    check("scope consistent with pending work", not conflicts, "; ".join(conflicts))
+    for item in env.get("evidence", []):
+        path = item if isinstance(item, str) else ""
+        if path.startswith("/"):
+            check(f"evidence exists: {path}", os.path.exists(path.split()[0]))
     out = {"task": a.task, "from": env.get("owner_agent_id"), "commit": sha,
            "passed": sum(c["ok"] for c in checks), "total": len(checks), "checks": checks}
     print(json.dumps(out, indent=2))
     sys.exit(0 if out["passed"] == out["total"] else 3)
+
+
+FORBID = re.compile(r"(?:do not|don't|must not|never|NOT)\s+(?:modify|edit|change|touch)\s+([\w./-]+\.\w+|[\w./-]+/)", re.I)
+
+
+def scope_conflicts(env):
+    """Paths the scope forbids that the pending work or next actions still need."""
+    scope = " ".join(map(str, env.get("assigned_scope", [])))
+    work = " ".join(map(str, env.get("pending_work", []) + env.get("next_actions", [])))
+    return [f"scope forbids {p} but pending work mentions it" for p in FORBID.findall(scope) if p in work]
 
 
 def render(e):
@@ -204,7 +242,11 @@ def main():
     a = p.parse_args()
     global REPO_FOR_MCP
     REPO_FOR_MCP = os.path.abspath(a.repo)
-    {"publish": publish, "latest": latest, "verify": verify}[a.cmd](a)
+    try:
+        {"publish": publish, "latest": latest, "verify": verify}[a.cmd](a)
+    except Unavailable as e:
+        print(f"handoff store unavailable: {e}", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":
