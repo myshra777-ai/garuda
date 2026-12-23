@@ -19,6 +19,9 @@ func TestQuoteCorpus(t *testing.T) {
 		name   string
 		source string
 		want   []functionStart
+		// defect names a reproduced parser bug and skips the fixture until it
+		// is fixed, so the corpus can record a defect without failing the
+		// suite. Empty for every fixture the parser currently gets right.
 		defect string
 	}{
 		{
@@ -37,8 +40,7 @@ async def after():
 def after():
     pass
 `,
-			want:   []functionStart{{"render", 1}, {"after", 3}},
-			defect: "same-delimiter f-string expressions hide subsequent definitions",
+			want: []functionStart{{"render", 1}, {"after", 3}},
 		},
 		{
 			name: "nested_quotes_in_single_line_strings",
@@ -101,8 +103,38 @@ def continued \
 def after():
     pass
 `,
-			want:   []functionStart{{"before", 1}, {"continued", 3}, {"after", 6}},
-			defect: "explicit backslash continuation in a def header loses the definition",
+			want: []functionStart{{"before", 1}, {"continued", 3}, {"after", 6}},
+		},
+		{
+			// Reduced from CPython's typing.py (`Callable.__doc__ = \`). The
+			// joined line opens the triple-quoted string, so the join has to
+			// happen before the string is detected or the docstring body
+			// spills into the code stream.
+			name: "backslash_continuation_into_triple_quote",
+			source: `def before():
+    pass
+DOC = \
+    """Prose with [(# and
+def hidden(): pass
+"""
+def after():
+    pass
+`,
+			want: []functionStart{{"before", 1}, {"after", 7}},
+		},
+		{
+			// Reduced from yt_dlp's jsinterp.py. In a raw f-string the
+			// backslash is literal, so `\{{` is an escaped brace and must not
+			// leave a replacement field open across the closing quote.
+			name: "raw_fstring_escaped_brace",
+			source: `NAME = "x"
+def before():
+    pass
+pattern = rf'catch\s*(?P<err>\(\s*{NAME}\s*\))?\{{'
+def after():
+    pass
+`,
+			want: []functionStart{{"before", 2}, {"after", 5}},
 		},
 		{
 			name: "docstring_followed_by_def_at_same_indent",
