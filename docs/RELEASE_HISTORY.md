@@ -4,6 +4,30 @@ Each Garuda release records user-visible capability boundaries, changes, verific
 
 ---
 
+## v2.1.1 — 2026-12-24 (Python and JavaScript accuracy, reproducible fingerprints, stricter MCP arguments)
+
+The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md); the changes are listed in the [changelog](../CHANGELOG.md).
+
+### 1. What was broken
+- **Silent Python code loss.** Five parser defects dropped every definition after a construct the line scanner mis-read, with no diagnostic. On Graphify @ `10e7522`, v2.1.0 found 2,720 of 3,020 functions.
+- **Misattributed Go calls.** Calls in package-level initializers were dropped or credited to the wrong function.
+- **Unreproducible evidence.** Fingerprints depended on the checkout path, and a shared TS/JS parse cache could serve a module produced by the other parser.
+- **Silent MCP arguments.** Unknown arguments were ignored, turning a lookup into an unfiltered dump.
+
+### 2. What changed
+- Python parser fixes (#254, #257, #260); Go call attribution (#242); location-independent fingerprints (#240); parser-backend cache keys (#261); unknown-argument rejection (#241).
+
+### 3. What new capability was introduced
+- Opt-in MCP core toolset with a schema budget gate (#243).
+- Agent handoff script (#256, #258).
+- Offline guided tour in the npm launcher (#249).
+
+### 4. Verification and release status
+- Graphify @ `10e7522`, compared with CPython's `ast`: 3,020/3,020 functions; production callers of `extractors.base._make_id` 222/222 (v2.1.0: 181).
+- A 6,896-file stdlib and site-packages differential run for #257/#260 showed no regressed file.
+- The 20-fixture truth suite is unchanged (entity P/R 100/100, relationship P/R 94.6/100).
+- The release check runs in CI on the release pull request.
+
 ## v2.1.0 — 2026-12-16 (every language in a repository, Talon beyond Go, test-file evidence, release check in CI)
 
 The full notes are in [RELEASE_NOTES.md](../RELEASE_NOTES.md); the changes are listed in the [changelog](../CHANGELOG.md).

@@ -4,6 +4,35 @@ All notable changes to Garuda (`github.com/myshra777-ai/garuda`) are documented 
 
 ## [Unreleased]
 
+## [v2.1.1] - 2026-12-24 — Python and JavaScript accuracy, reproducible fingerprints, stricter MCP arguments
+
+A correctness patch. Engine stops silently losing or misattributing code, graph fingerprints are reproducible across checkouts, and the MCP server rejects arguments it would previously have ignored.
+
+### Fixed
+- Python: code after an inline triple-quoted string holding the other quote and a bracket (`r"""import\(['"]x['"]\)"""`) was buffered as one statement and lost; Graphify's 15,593-line `extract.py` lost every function after line 3,096 (#254).
+- Python: a line that closes one triple-quoted string and opens the next (`""" + PART + """`) inverted string state for the rest of the file (#254).
+- Python: parenthesised imports (`from m import (a, b,)`) were read as one name, so calls fell back to name guessing and could bind to a different function with the same name (#254).
+- Python: f-strings that reuse their delimiter inside a replacement field (3.12+) and `def` headers continued with a backslash hid the definitions that followed (#257, #260).
+- Go: calls inside package-level `var`/`const` initializers (every cobra `RunE`) were dropped or credited to the preceding function; on this repository 386 edges were added and 257 misattributed ones removed (#242).
+- The graph fingerprint included the absolute checkout path, so the same commit analysed from two directories reported different fingerprints (#240).
+- TypeScript/JavaScript: the parse cache was shared by the tree-sitter (CGO) and fallback parsers without recording which one produced an entry. A CGO build (including `go test`) could cache a module missing a function, and shipped binaries then served it (#261).
+- MCP: an argument a tool does not accept was dropped silently; `find_entity({"query": …})` returned the workspace's top 50 entities instead of an error (#241).
+
+### Added
+- MCP `GARUDA_MCP_TOOLSET=core` / `--toolset core` advertises 13 tools (about 2.3k tokens of schema instead of 9.1k), `garuda-mcp --schema-costs` lists each tool's schema size, and a CI budget gate keeps both toolsets from growing unnoticed. The default stays `full` (#243).
+- `scripts/agent_handoff.py`: publish, discover and verify agent-to-agent handoffs through the existing continuity tools; tested Claude → Codex → Claude (#256, #258).
+- The npm launcher's offline guided tour (`garuda-guard demo --offline`) needs no server, database or API key (#249).
+- Dashboard: workspace overview by default and navigation grouped by task (#244).
+
+### Changed
+- MCP `tools/call` now rejects unrecognised arguments with an error listing the accepted ones. Clients that sent extra keys must drop them (#241).
+- README and docs lead with verifying your own and AI changes (#245–#248).
+- `golang.org/x/crypto` 0.62.0 (#253).
+
+### Upgrade notes
+- Stored graph fingerprints change once (#240); re-index each workspace after upgrading.
+- The TypeScript/JavaScript parse cache is rebuilt on first use (#261).
+
 ## [v2.1.0] - 2026-12-16 — Every language in a repository, Talon beyond Go, test-file evidence, release check in CI
 
 A correctness release: Engine now sees more of each repository, and release evidence is produced in CI.

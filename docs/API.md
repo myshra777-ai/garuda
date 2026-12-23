@@ -4,9 +4,9 @@ This reference documents the complete command-line interface (`bin/garuda` and `
 
 ---
 
-## Reference (v2.1.0)
+## Reference (v2.1.1)
 
-The generated MCP catalog below is the canonical 60-tool surface (47 read-only, 13 mutating). v2.1.0 includes canonical and portable naming profiles, expanded local document queries, incremental analysis, structured inspection and Talon parity. Check `garuda --version` and the command help if you run an older release.
+The generated MCP catalog below is the canonical 60-tool surface (47 read-only, 13 mutating). v2.1.1 includes canonical and portable naming profiles, expanded local document queries, incremental analysis, structured inspection and Talon parity. Check `garuda --version` and the command help if you run an older release.
 
 ```bash
 garuda --version
