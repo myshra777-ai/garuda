@@ -55,7 +55,9 @@ def mcp(calls):
 def analysis(repo):
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "a.json")
-        subprocess.run([GARUDA, "analyze", repo, "-o", out], capture_output=True, text=True, cwd=repo, timeout=600)
+        # --no-cache: a stale parse cache once dropped a JS function from one
+        # checkout's graph, so the fingerprints of identical trees differed.
+        subprocess.run([GARUDA, "analyze", repo, "--no-cache", "-o", out], capture_output=True, text=True, cwd=repo, timeout=600)
         return json.load(open(out))
 
 
@@ -157,8 +159,14 @@ def verify(a):
     for e in analysis(repo)["entities"]:
         entities.setdefault(e["name"], set()).add(os.path.relpath(e.get("file", ""), os.path.abspath(repo)) if os.path.isabs(e.get("file", "")) else e.get("file", ""))
     for c in env.get("code_claims", []):
-        files = entities.get(c.get("symbol"), set())
-        check(f"claim {c.get('symbol')} in {c.get('file')}", c.get("file") in files, ", ".join(sorted(files)[:3]) or "symbol not in graph")
+        sym, f = c.get("symbol", ""), c.get("file", "")
+        if f.endswith(("_test.go", ".test.ts", ".spec.ts", ".test.js")) or os.path.basename(f).startswith("test_"):
+            # Test files are not in Garuda's graph; confirm the declaration in the stated commit instead.
+            found = subprocess.run(["git", "-C", repo, "grep", "-qwF", sym, sha, "--", f]).returncode == 0
+            check(f"claim {sym} in {f}", found, "git grep at stated commit (test files are not indexed)")
+            continue
+        files = entities.get(sym, set())
+        check(f"claim {sym} in {f}", f in files, ", ".join(sorted(files)[:3]) or "symbol not in graph")
     out = {"task": a.task, "from": env.get("owner_agent_id"), "commit": sha,
            "passed": sum(c["ok"] for c in checks), "total": len(checks), "checks": checks}
     print(json.dumps(out, indent=2))
